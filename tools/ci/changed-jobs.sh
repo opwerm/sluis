@@ -88,7 +88,7 @@ judge_restore() {
         tools/harness/ca/* | tools/harness/config-seed/* | tools/harness/kclogin/* | tools/harness/upstream-subjects/*) ;;
 
         # What cannot affect them: pages, the website, the prose and what only GitHub or a release reads.
-        docs/* | site/* | .claude/*.md | .github/ISSUE_TEMPLATE/* | lychee.toml | renovate.json) return 0 ;;
+        docs/* | site/* | console/* | .claude/*.md | .github/ISSUE_TEMPLATE/* | lychee.toml | renovate.json) return 0 ;;
         AGENTS.md | CHANGELOG.md | CLAUDE.md | CONTRIBUTING.md | GOVERNANCE.md | README.md | SECURITY.md | LICENSE) return 0 ;;
         .github/workflows/* | .github/actions/* | .github/devbox/* | .github/dependabot.yaml) return 0 ;;
         .golangci.yaml | .goreleaser.yaml | tools/ci/*) return 0 ;;
@@ -146,6 +146,9 @@ judge() {
         docs/*.md | docs/*.mdx) ;;
         site/*.go) mark go tools rust -- "$said" ;;
         site/*) ;;
+        # The pages of the console: no Go or Rust program is built of them, and their own job runs always.
+        console/*.go) mark go tools rust -- "$said" ;;
+        console/*) ;;
         AGENTS.md | CHANGELOG.md | CLAUDE.md | CONTRIBUTING.md | GOVERNANCE.md | README.md | SECURITY.md | LICENSE) ;;
         .claude/*.md | .github/ISSUE_TEMPLATE/* | lychee.toml | renovate.json) ;;
         # The requirements catalogue: a Go test reads it.
@@ -153,7 +156,7 @@ judge() {
 
         # Other workflows, and the devbox files of other workflows: tests of the main Go module read them.
         .github/workflows/* | .github/dependabot.yaml) mark go -- "$said" ;;
-        .github/devbox/packages/* | .github/devbox/rules/* | .github/devbox/site/* | .github/devbox/site-check/* | .github/devbox/workflows/*)
+        .github/devbox/packages/* | .github/devbox/rules/* | .github/devbox/site/* | .github/devbox/site-check/* | .github/devbox/console/* | .github/devbox/workflows/*)
             mark go -- "$said" ;;
 
         # Generated Go: the other modules import the messages of the configuration (config, and buf/validate), the programs
