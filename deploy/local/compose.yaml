@@ -637,6 +637,12 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     tmpfs: ["/tmp"]
+    healthcheck:
+      test: ["CMD", "/sluis", "check", "--boundary", "dev", "--front", "console", "--socket", "/run/sluis/entry/dev-console.sock", "--socket-gid", "61027", "--bundle", "/usr/share/sluis/console"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
     restart: "on-failure"
     depends_on:
       init: { condition: service_completed_successfully }
@@ -763,7 +769,7 @@ services:
       init: { condition: service_completed_successfully }
       entry: { condition: service_started }
       entry-audit: { condition: service_started }
-      entry-console: { condition: service_started }
+      entry-console: { condition: service_healthy }
 
   idp-loopback:
     image: alpine/socat@sha256:466c8a0383e16463fabdb7df01008292fb78d07da60224a46cb5d3142ce122ed

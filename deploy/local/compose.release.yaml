@@ -139,6 +139,8 @@ services:
     build: !reset null
     pull_policy: missing
     entrypoint: ["/usr/libexec/sluis/actors/entry"]
+    healthcheck:
+      test: ["CMD", "/usr/libexec/sluis/actors/entry", "check", "--boundary", "dev", "--front", "console", "--socket", "/run/sluis/entry/dev-console.sock", "--socket-gid", "61027", "--bundle", "/usr/share/sluis/console"]
 
   exchange:
     image: ${SLUIS_IMAGE_actor_exchange:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-exchange:${SLUIS_LOCAL_VERSION:-unset}}
