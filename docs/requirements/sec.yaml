@@ -616,7 +616,7 @@ requirements:
     rationale: "The prefix keeps the cookie on one host, with Secure, Path=/ and no Domain (ADR 0027, ADR 0018)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards: []

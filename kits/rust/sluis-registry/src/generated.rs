@@ -2427,6 +2427,7 @@ pub(crate) static STORE_RULES: &[(&str, &str, u32)] = &[
     ("console", "front-host", 0x0000_0043), // get list watch
     ("console", "grant-vocabulary", 0x0000_0043), // get list watch
     ("console", "held-change", 0x0000_0003), // get list
+    ("console", "installation-client", 0x0000_0043), // get list watch
     ("console", "issued-certificate", 0x0000_0003), // get list
     ("console", "issued-ssh-certificate", 0x0000_0003), // get list
     ("console", "lease", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)

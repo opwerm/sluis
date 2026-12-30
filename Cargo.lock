@@ -1063,6 +1063,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "console"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "aws-lc-rs",
+ "base64 0.23.1",
+ "buffa",
+ "buffa-types",
+ "clap",
+ "connectrpc",
+ "http",
+ "rustix",
+ "sluis-kit",
+ "sluis-proto",
+ "sluis-store",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "const-oid"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
