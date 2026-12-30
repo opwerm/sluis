@@ -140,16 +140,20 @@ func (s *Server) generationOf(ctx context.Context, of owner) (g uint32, first bo
 	// A remembered number below the least one is looked up again: another node may have made the next generation since, and this one
 	// opened a value under it.
 	if !ok || s.least.Load() == nil || g < least {
-		makers, err := s.makers(ctx)
+		makers, pairs, err := s.makers(ctx)
 		if err != nil {
 			return 0, false, unavailable(reasonStore)
 		}
 		least = max(opened, s.plannedLeast(of)) // makers has read the KeyPlan
+		out, err := s.withdrawnOf(ctx, pairs)
+		if err != nil {
+			return 0, false, err
+		}
 		items, err := s.listWraps(ctx, "", of.purpose(), store.Linearizable())
 		if err != nil {
 			return 0, false, unavailable(reasonStore)
 		}
-		if g, ok = s.newestGenerations(items, makers)[of]; ok {
+		if g, ok = s.newestGenerations(ctx, items, s.believed(makers, out))[of]; ok {
 			s.cache.putNewest(of, g)
 		} else {
 			// Not remembered: the key is made next, by this node or by another. When this process has opened one before, the whole key
@@ -157,7 +161,7 @@ func (s *Server) generationOf(ctx context.Context, of owner) (g uint32, first bo
 			g, first = max(sealGeneration, opened+1), true
 		}
 	}
-	if g < least {
+	if g == 0 || g < least {
 		s.auditGone(ctx, of)
 		return 0, false, unavailable(reasonWrap)
 	}
@@ -165,7 +169,7 @@ func (s *Server) generationOf(ctx context.Context, of owner) (g uint32, first bo
 }
 
 // leastOf is the least generation that may seal for a KV store or a key of a program: that of the KeyPlan as it was last read, or
-// the highest that this process has opened. 0 is none.
+// the highest that this process has opened and that was not too far above the others (cache.put). 0 is none.
 func (s *Server) leastOf(of owner) uint32 {
 	return max(s.cache.openedOf(of), s.plannedLeast(of))
 }
@@ -194,11 +198,42 @@ func (s *Server) auditGone(ctx context.Context, of owner) {
 	s.auditFound(ctx, keyRef{purpose: of.purpose(), generation: s.leastOf(of), store: of.store, program: of.program}, whatGenerationGone, "")
 }
 
+// maxGenerationStep is how far above the one before it a generation may be. Numbers only go up and none is used twice, so there must
+// always be room for the next rotations (ADR 0112).
+//
+// The rule: of the key of one KV store or program, a generation is taken as the newest only when it is at most 1024 above the highest lower
+// generation that this node takes. The first one is held to the greatest of 1, the least generation of the KeyPlan, and the highest one that
+// this node has opened and that was itself within the rule. What lies further is passed over, by a seal and by a rotation, and is reported.
+// It still opens what was sealed under it, and that changes nothing of what is taken.
+//
+// When every generation lies further, the node does not start a second key beside them. With no least generation and none opened, it goes up
+// from the lowest of them instead, and reports that one. Else it takes none and refuses to seal: the ones that it was held to are gone, and
+// what is left may be the key of a node that was withdrawn.
+const maxGenerationStep = 1024
+
+// withinStep says whether a generation is at most maxGenerationStep above base. No base is below the first generation.
+func withinStep(g, base uint32) bool {
+	return uint64(g) <= uint64(max(sealGeneration, base))+maxGenerationStep
+}
+
+// newestWithin is the newest of some generations that maxGenerationStep lets a node take, going up from base, 0 when none; and the lowest of
+// those that it passes over, 0 when none. It sorts them.
+func newestWithin(generations []uint32, base uint32) (newest, far uint32) {
+	slices.Sort(generations)
+	for _, g := range generations {
+		if !withinStep(g, max(base, newest)) {
+			return newest, g
+		}
+		newest = g
+	}
+	return newest, 0
+}
+
 // nextGeneration is the first generation above base that has no item at all: where one is, a new key would not be written. It is 0 when
-// there is none.
+// there is none that maxGenerationStep allows: the nodes would pass it over.
 func nextGeneration(items []wrapItem, of owner, base uint32) uint32 {
 	have := wrapsByKey("", items)
-	for g := base; g < math.MaxUint32; {
+	for g := base; g < math.MaxUint32 && withinStep(g+1, base); {
 		g++
 		if have[keyRef{purpose: of.purpose(), generation: g, store: of.store, program: of.program}] == nil {
 			return g
@@ -208,20 +243,43 @@ func nextGeneration(items []wrapItem, of owner, base uint32) uint32 {
 }
 
 // newestGenerations is, for the key of each KV store and each key of a program among the items, the newest generation that has a wrap
-// for this node by one of the makers and did not fail to open. So a generation that does not open does not stop the node from
-// sealing. When there is no such generation it is the newest of all: a node that has no wrap yet makes no key beside those.
-func (s *Server) newestGenerations(items []wrapItem, makers map[string]*wrap.PairPublic) map[owner]uint32 {
-	newest, opens := map[owner]uint32{}, map[owner]uint32{}
+// for this node by one of the makers, did not fail to open and is not too far above the others (maxGenerationStep). So a generation that does
+// not open does not stop the node from sealing. When there is no such generation it is the newest of all that are not too far: a node that
+// has no wrap yet makes no key beside those. When all are too far it is the newest going up from the lowest of them, or 0 when the node is
+// held to a generation that is not there.
+func (s *Server) newestGenerations(ctx context.Context, items []wrapItem, makers map[string]*wrap.PairPublic) map[owner]uint32 {
+	all, opens := map[owner][]uint32{}, map[owner][]uint32{}
 	for ref, k := range wrapsByKey("", items) {
 		of := ref.owner()
 		if of.scope() == "" {
 			continue
 		}
-		newest[of] = max(newest[of], ref.generation)
+		all[of] = append(all[of], ref.generation)
 		if _, closed := s.shutAt.Load(ref); !closed && k.made() && s.opensHere(ref, k, makers) {
-			opens[of] = max(opens[of], ref.generation)
+			opens[of] = append(opens[of], ref.generation)
 		}
 	}
-	maps.Copy(newest, opens)
+	newest := map[owner]uint32{}
+	for of, generations := range all {
+		base := s.leastOf(of)
+		g, far := newestWithin(generations, base)
+		open, farOpen := newestWithin(opens[of], base)
+		if farOpen != 0 {
+			far = farOpen
+		}
+		switch {
+		case open != 0:
+			g, far = open, farOpen
+		case g != 0 || base != 0:
+		case farOpen != 0:
+			g, _ = newestWithin(opens[of], farOpen)
+		default:
+			g, _ = newestWithin(generations, far)
+		}
+		newest[of] = g
+		if far != 0 {
+			s.auditFound(ctx, keyRef{purpose: of.purpose(), generation: far, store: of.store, program: of.program}, whatGenerationFar, "")
+		}
+	}
 	return newest
 }

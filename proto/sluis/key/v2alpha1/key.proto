@@ -29,6 +29,10 @@ service KeyService {
 // a person with a shell on the node, and the authority of a call is the declaration's signature, not the channel.
 service KeyAdminService {
   rpc Revoke(RevokeRequest) returns (RevokeResponse);
+  // DescribeNode says what a declaration that withdraws a node names, and what would be lost with it, from the KeyPlan of the key@ that
+  // answers and the store. It withdraws nothing. With wait_seconds it makes the wraps that key@ makes in any case, now instead of within the
+  // hour, and counts after that. A node that Revoke would refuse to withdraw is refused here with the same reason.
+  rpc DescribeNode(DescribeNodeRequest) returns (DescribeNodeResponse);
   // RotateStoreKey makes the next generation of the data key of one KV store (ADR 0047) or of one key of a program (ADR 0093). What is sealed from then on uses it, and
   // the older generations stay and open what they sealed. No declaration is needed: it takes nothing away.
   rpc RotateStoreKey(RotateStoreKeyRequest) returns (RotateStoreKeyResponse);
@@ -40,7 +44,8 @@ message RotateStoreKeyRequest {
   string store = 1;                  // the name of the KV store
   string program_key = 3;            // the name of the program's key, <program>.<key>
   // The generation to make, which is the newest one plus 1; when it is the newest one already, nothing is made, so a repeat
-  // with a number is safe. 0 makes the one after the newest, whatever that is.
+  // with a number is safe. 0 makes the one after the newest, whatever that is. The number is one that a rotation made, never one that an
+  // answer named as above or far.
   uint32 generation = 2;
 }
 
@@ -50,6 +55,20 @@ message RotateStoreKeyResponse {
   uint32 generation = 1;             // the newest generation of the key
   bool already = 2;                  // the generation asked for was there already; nothing was made
   bool audited = 3;                  // the audit fact was made durable
+  // The highest generation above this one, by 1024 at most, that has an item in the store after the new one was written; 0 when there is
+  // none. This node did not go above it, because it does not open it, had passed it over as too far, or the item came while the call ran.
+  // The nodes that open it seal under it, and so may this one after its next pass, so the rotation is not finished: this number is to go
+  // into least_generations of the KeyPlan, and the key is to be rotated again. It says nothing of who made the item.
+  uint32 above = 4;
+  // The lowest generation more than 1024 above this one that has an item in the store; 0 when there is none. A node that starts passes it
+  // over, so the rotation is finished for this node. One that runs may have taken it earlier, by a generation between the two that is gone
+  // now, and seals under it until it starts again. Its number is not to go into the KeyPlan.
+  uint32 far = 5;
+  // The rotation is finished on this node: nothing stands above the generation by 1024 at most, so above is 0. An answer without it is no
+  // such statement: above names what stands there, or key@ could not read the store again, or it is of a release that does not look, and
+  // nobody may read it as done. It says nothing of who made the generation: with already, this call made none, and only the number of a
+  // rotation of one's own is a good one. With far, the other nodes are still to be asked.
+  bool finished = 6;
 }
 
 // RevokeRequest delivers a signed key revocation declaration.
@@ -58,6 +77,49 @@ message RevokeRequest {
   // bootstrap file, whose protected header names the kind KeyRevocationDeclaration and whose payload is a
   // KeyRevocationDeclaration (signed-config.md, "Declarations").
   bytes declaration = 1;
+  // Withdraw a recipient although no recipient that is left could open some data keys. Without it such a declaration is refused with the
+  // reason "keys-lost". It is for a board that was really stolen, when the count does not go to 0.
+  bool even_if_keys_are_lost = 2;
+}
+
+// DescribeNodeRequest names a node of the KeyPlan.
+message DescribeNodeRequest {
+  string node = 1;                   // its name in the slot map, or the label of its pair, which is its only name in a plan with no slot map
+  // When data keys would be lost, start a walk over every tenant at once, in which this node makes its own wraps, wait for its end this long,
+  // and count again. key@ waits two minutes at most. 0 only counts.
+  uint32 wait_seconds = 2;
+}
+
+// DescribeNodeResponse is a node as the KeyPlan has it, and what its withdrawal would do.
+message DescribeNodeResponse {
+  string node = 1;                   // the name in the slot map; empty when the slot map does not have the node
+  string recipient = 2;              // the label of its pair, the entry of recipients
+  bytes node_key = 3;                // the joined public pair, the entry of node_keys
+  repeated string kids = 4;          // the RFC 7638 thumbprints of every signing key of its slots, in the order of the slot map
+  uint32 recipient_index = 5;        // where the KeyPlan has its entries, from 0
+  uint32 node_key_index = 6;
+  uint32 slot_map_index = 7;         // means nothing when node is empty
+  bool remove_unlisted_wraps = 8;    // what the KeyPlan says now
+  bool withdrawn = 9;                // a declaration or an entry in the store withdraws it already
+  repeated string left = 10;         // the nodes that would be left and are not withdrawn: the name in the slot map, or the label
+  uint32 keys_lost = 11;             // the data keys that no recipient that is left could open
+  repeated string lost = 12;         // their names, at most 64
+  // This node has not looked at every data key since the call: keys_lost may still fall. False when the walk that wait_seconds asked for
+  // ended, or was not needed.
+  bool may_fall = 13;
+  // The nodes among left that are withdrawn by an entry in the store alone. This node took no declaration for them, so they are counted as
+  // still there: another node withdrew them, or somebody wrote the store.
+  repeated string only_stored = 14;
+  // The signing keys that the signing ring gives this node and that its slots do not list: at most 64, in the order of the ids. A
+  // declaration made from kids does not revoke them. The ring lies in the store, so whoever writes the store can add one or hide one: a
+  // person decides about each. A key of another node of the slot map, one of the node that answers and one that a declaration on it
+  // revoked are not here.
+  repeated string unlisted_kids = 15;
+  uint32 unlisted_count = 16;        // how many there are
+  bool ring_unread = 17;             // the signing ring could not be read, so nothing is known about such keys
+  // Of keys_lost, those that have a wrap for a recovery key of the KeyPlan, made by a node that it lists. Only these can come back, by a
+  // restore with that key. Whether such a wrap opens is known only then: a node that was stolen may have made it.
+  uint32 keys_recoverable = 18;
 }
 
 // RevokeResponse says what key@ did with each key the declaration names. A declaration that a store@ failure stopped
@@ -67,6 +129,15 @@ message RevokeResponse {
   uint64 seq = 1;                    // the seq of the declaration, now the highest key@ has taken
   repeated RevokedKey keys = 2;      // one per key of the declaration, in its order
   bool audited = 3;                  // the audit fact of the revocation was made durable
+  repeated RevokedRecipient recipients = 4;  // one per recipient of the declaration, in its order
+}
+
+// RevokedRecipient is one recipient of a declaration.
+message RevokedRecipient {
+  string recipient = 1;              // the label of the pair
+  bool already = 2;                  // as in RevokedKey
+  bool unknown = 3;                  // the KeyPlan does not list the pair; written because the declaration allows it
+  bool pending = 4;                  // as in RevokedKey
 }
 
 // RevokedKey is one key of a declaration.
@@ -81,11 +152,15 @@ message RevokedKey {
 // "Declarations"): what an operator declares, signed with a publisher key. It names the exact keys, never a purpose.
 message KeyRevocationDeclaration {
   string boundary = 1;               // the boundary the declaration is for; key@ of another boundary refuses it
-  repeated string kids = 2;          // the RFC 7638 thumbprints, base64url, of the keys to revoke; 1 to 64, each once
+  repeated string kids = 2;          // the RFC 7638 thumbprints, base64url, of the keys to revoke; at most 64, each once
   string reason = 3;                 // compromise, suspicion, lost-board or drill
   // Revoke keys that no source of key@ knows (a lost board's own keys, a signer that left the ring). Without it a
   // key key@ does not know refuses the whole declaration, so that a mistyped id is not written as a revocation.
   bool allow_unknown = 4;
+  // The labels of the pairs of the nodes to withdraw, at most 64, each once. Every key@ then makes no data key wrap for such a pair, opens
+  // none that it made for another node, and gives its node no PIN and takes none from it. Nothing is deleted. A pair of recovery_keys is
+  // refused. A declaration names at least one key or recipient.
+  repeated string recipients = 5;
 }
 
 // SealRequest seals a value under the data key of a purpose.
@@ -271,7 +346,7 @@ message KeyCertificate {
 // is its one writer, on a declaration that an operator signed with a publisher key (KeyRevocationDeclaration); the
 // signer, entry, exporter@ and ca read it. The operator and any free-text reason are in the audit fact, not here: this
 // kind is plain so that the publishers can read it. Its id is <target_kind>/<target>: kid/<recipient label of the kid>
-// for a key, and recipient/<label> or generation/<purpose>/<generation> (the last in the tenant of the data key) for the
+// for a key, and recipient/<label of the pair> or generation/<purpose>/<generation> (the last in the tenant of the data key) for the
 // targets that follow with their declarations. There is no target for a whole purpose: a declaration names keys.
 message KeyRevocation {
   string target_kind = 1;                       // kid, generation or recipient

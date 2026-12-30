@@ -247,6 +247,15 @@ func (s *Server) peerRevoked(ctx context.Context, rc *revCache, kid, recipientID
 			return id, nil
 		}
 	}
+	// What a declaration on this node withdrew stays so when the store has lost its item.
+	for _, l := range pairLabels {
+		if s.declarations.withdrew(l) {
+			return stickyRecipient + l, nil
+		}
+	}
+	if s.declarations.isSticky(kid) {
+		return stops[0], nil
+	}
 	return "", nil
 }
 

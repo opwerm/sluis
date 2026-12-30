@@ -1,5 +1,5 @@
 {
- "description": "The id of a KeyRevocation item for a target (kinds.yaml KeyRevocation; ADR 0041): a kid or a recipient is named by the lower-case base32 of its thumbprint's 32 bytes, without padding, because an address part has no upper case. key@ (Go, actors/key/internal/keyd/revocation_test.go) writes and reads the ids; store@ (Rust, actors/store/src/messages.rs) validates that the id names the target; entry, exporter@ and ca (Rust) that read the kind must derive the same id. Each row also gives the value of the index `by_target` that key@ writes with the item and the readers ask by: the target kind, a slash and the target as it is written (not its label), so that a reader finds one revocation without listing the kind.",
+ "description": "The id of a KeyRevocation item for a target (kinds.yaml KeyRevocation; ADR 0041): a kid or a recipient is named by the lower-case base32 of its thumbprint's 32 bytes, without padding, because an address part has no upper case. A recipient is also named by the label of its pair, 52 characters of lower-case base32 as the KeyPlan lists it, and the id has that label as it is. key@ (Go, actors/key/internal/keyd/revocation_test.go) writes and reads the ids; store@ (Rust, actors/store/src/messages.rs) validates that the id names the target; entry, exporter@ and ca (Rust) that read the kind must derive the same id. Each row also gives the value of the index `by_target` that key@ writes with the item and the readers ask by: the target kind, a slash and the target as it is written (not its label), so that a reader finds one revocation without listing the kind.",
  "ids": [
   {
    "target_kind": "kid",
@@ -84,9 +84,41 @@
    "target": "skxjhT7RqwZwTBg1_6Z4ktQKu73fjoKvrNHjlHn9ToA",
    "id": "recipient/wjgghbj62gvqm4cmda277jtyslkavo5536hifl5m2hrzi6p5j2aa",
    "index_value": "recipient/skxjhT7RqwZwTBg1_6Z4ktQKu73fjoKvrNHjlHn9ToA"
+  },
+  {
+   "target_kind": "recipient",
+   "target": "wjgghbj62gvqm4cmda277jtyslkavo5536hifl5m2hrzi6p5j2aa",
+   "id": "recipient/wjgghbj62gvqm4cmda277jtyslkavo5536hifl5m2hrzi6p5j2aa",
+   "index_value": "recipient/wjgghbj62gvqm4cmda277jtyslkavo5536hifl5m2hrzi6p5j2aa"
+  },
+  {
+   "target_kind": "recipient",
+   "target": "777777777777777777777777777777777777777777777777777q",
+   "id": "recipient/777777777777777777777777777777777777777777777777777q",
+   "index_value": "recipient/777777777777777777777777777777777777777777777777777q"
   }
  ],
  "refused": [
+  {
+   "name": "a pair label of 51 characters",
+   "target_kind": "recipient",
+   "target": "wjgghbj62gvqm4cmda277jtyslkavo5536hifl5m2hrzi6p5j2a"
+  },
+  {
+   "name": "a pair label with a last character that carries bits",
+   "target_kind": "recipient",
+   "target": "wjgghbj62gvqm4cmda277jtyslkavo5536hifl5m2hrzi6p5j2ab"
+  },
+  {
+   "name": "a pair label in upper case",
+   "target_kind": "recipient",
+   "target": "WJGGHBJ62GVQM4CMDA277JTYSLKAVO5536HIFL5M2HRZI6P5J2AA"
+  },
+  {
+   "name": "a kid that is a pair label",
+   "target_kind": "kid",
+   "target": "wjgghbj62gvqm4cmda277jtyslkavo5536hifl5m2hrzi6p5j2aa"
+  },
   {
    "name": "a thumbprint of 42 characters",
    "target_kind": "kid",

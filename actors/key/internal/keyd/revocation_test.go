@@ -17,6 +17,7 @@ import (
 	"atoom.id/common/refusal"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
+	spin "sluis.id/kits/go/pinrelease"
 	"sluis.id/kits/go/registry"
 )
 
@@ -193,13 +194,12 @@ func TestRevocationIDsFollowTheSharedVectors(t *testing.T) {
 		t.Fatalf("%d vectors: a sweep over nothing proves nothing", len(f.IDs))
 	}
 	for _, v := range f.IDs {
-		var got string
-		switch v.TargetKind {
-		case "kid", "recipient":
-			got = v.TargetKind + "/" + recipientLabel(v.Target)
-		default:
-			got = v.TargetKind + "/" + v.Target
+		// key@ names a recipient by a label: that of its pair, or the one made from the thumbprint of the card key.
+		target := v.Target
+		if v.TargetKind == targetRecipient && !spin.IsPairLabel(target) {
+			target = recipientLabel(target)
 		}
+		got := revocationID(v.TargetKind, target)
 		if got != v.ID || strings.ContainsAny(got, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
 			t.Errorf("%s %s: id %q, want %q", v.TargetKind, v.Target, got, v.ID)
 		}

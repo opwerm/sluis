@@ -10,6 +10,7 @@ package keyd
 //     the recipient deletes them.
 //   - A node makes a wrap for each other node that has none of its own yet, and for every recovery recipient.
 //   - A wrap for the node itself that does not open is deleted by it, and is an audit fact. The others then see that it has none.
+//   - A node that has none that it believes, because the only maker was withdrawn, makes its own from the key while it still has it open.
 //
 // Every item of a data key has a check that only a holder of the key can make (wrap.Check). A pass opens a key once after its items
 // changed, or takes it from the cache, and looks at each: a wrap that this node made and that is not as it made it is made anew, and
@@ -36,6 +37,7 @@ import (
 
 	"sluis.id/actors/key/internal/envelope"
 	"sluis.id/actors/key/internal/wrap"
+	spin "sluis.id/kits/go/pinrelease"
 	"sluis.id/kits/go/store"
 )
 
@@ -88,17 +90,27 @@ func (w *walk) settle(ref keyRef) {
 type pass struct {
 	recips []recipient
 	makers map[string]*wrap.PairPublic
+	pairs  spin.PlanPairs
 	list   wrapList
-	remove bool // it may delete unlisted wraps
-	paced  bool
-	opens  int  // the opens it may still do, of two agreements each; below zero when the last key took more
-	cut    bool // it left a key for the next pass
-	again  bool // something failed that may pass
+	// withdrawn says that this node is withdrawn: it writes and deletes nothing.
+	withdrawn bool
+	remove    bool // it may delete unlisted wraps
+	paced     bool
+	opens     int  // the opens it may still do, of two agreements each; below zero when the last key took more
+	cut       bool // it left a key for the next pass
+	stopped   bool // the key store does not answer
+	again     bool // something failed that may pass
 	// restored is the data keys that still have a wrap for this node by the pair of a restore, in the listing of this pass.
 	restored int
 	waiting  int // the data keys that have no wrap for this node
-	errs     []error
-	more     int
+	// own holds the data keys to open that have a wrap for this node by itself (rewrapTenants), at most ownWaits of them: a pass has no
+	// opens for more. With ownWaits at 0 they are opened as they come.
+	own      []keyRef
+	ownWaits int
+	// saved is the last data key of which this node wrote its own wrap.
+	saved keyRef
+	errs  []error
+	more  int
 }
 
 // spend counts agreements of the key store, for the opens of the pass and for the pace.
@@ -109,7 +121,7 @@ func (p *pass) spend(s *Server, agreements int) {
 }
 
 // stop ends the opens of the pass: the key store does not answer.
-func (p *pass) stop() { p.again, p.cut, p.opens = true, true, 0 }
+func (p *pass) stop() { p.again, p.cut, p.stopped, p.opens = true, true, true, 0 }
 
 func (p *pass) fail(err error) {
 	if len(p.errs) < maxPassErrors {
@@ -139,6 +151,11 @@ func (p *pass) err() error {
 func (s *Server) Rewrap(ctx context.Context) error {
 	s.rewrapMu.Lock()
 	defer s.rewrapMu.Unlock()
+	return s.rewrapLocked(ctx)
+}
+
+// rewrapLocked is Rewrap for a caller that holds rewrapMu.
+func (s *Server) rewrapLocked(ctx context.Context) error {
 	p, err := s.newPass(ctx, true)
 	if err != nil {
 		return err
@@ -156,19 +173,12 @@ func (s *Server) Rewrap(ctx context.Context) error {
 		}
 		tenants = append(tenants, all...)
 	}
-	for _, t := range sortedTenants(tenants) {
-		if ctx.Err() != nil {
-			p.fail(ctx.Err())
-			break
-		}
-		if err := s.rewrapTenant(ctx, p, t); err != nil {
-			p.fail(fmt.Errorf("tenant %q: %w", t, err))
-		}
-	}
+	s.rewrapTenants(ctx, p, tenants)
 	w.again = w.again || p.again
 	if w.on && listed && !p.cut && ctx.Err() == nil {
 		w.on, w.ended = false, s.now()
-		if p.restored == 0 {
+		// A node that is withdrawn wrote nothing, so what the restore gave it is still all that it has.
+		if p.restored == 0 && !p.withdrawn {
 			s.endRestore(ctx, p)
 		}
 	}
@@ -213,12 +223,36 @@ func (s *Server) rewrapKnown(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, t := range sortedTenants(s.knownTenants()) {
+	s.rewrapTenants(ctx, p, s.knownTenants())
+	return p.err()
+}
+
+// rewrapTenants goes over the data keys of the tenants. Those that have no wrap for this node by itself are opened first: when the node
+// that made their only one is withdrawn, they are lost here. The others wait for the opens that are left.
+func (s *Server) rewrapTenants(ctx context.Context, p *pass, tenants []string) {
+	p.ownWaits = p.opens
+	for _, t := range sortedTenants(tenants) {
+		if ctx.Err() != nil {
+			p.fail(ctx.Err())
+			return
+		}
 		if err := s.rewrapTenant(ctx, p, t); err != nil {
 			p.fail(fmt.Errorf("tenant %q: %w", t, err))
 		}
 	}
-	return p.err()
+	for _, ref := range p.own {
+		if ctx.Err() != nil {
+			p.fail(ctx.Err())
+			return
+		}
+		if p.opens <= 0 {
+			p.cut = true
+			return
+		}
+		if err := s.rewrapKey(ctx, p, ref); err != nil {
+			p.fail(fmt.Errorf("tenant %q: %s: %w", ref.tenant, keyItemID(ref), err))
+		}
+	}
 }
 
 func (s *Server) newPass(ctx context.Context, paced bool) (*pass, error) {
@@ -233,7 +267,7 @@ func (s *Server) newPass(ctx context.Context, paced bool) (*pass, error) {
 	if opens <= 0 {
 		opens = DefaultRewrapOpens
 	}
-	return &pass{recips: set.wrap, makers: set.makers, list: set.list, remove: paced && set.list.remove, paced: paced, opens: opens}, nil
+	return &pass{recips: set.wrap, makers: set.makers, pairs: set.pairs, list: set.list, withdrawn: set.withdrawn, remove: paced && set.list.remove, paced: paced, opens: opens}, nil
 }
 
 // knownTenants is the boundary ("") and the tenants whose keys this process has used. A tenant that was erased is not
@@ -310,16 +344,22 @@ func (s *Server) lookAtNewest(ctx context.Context, p *pass, all []wrapItem) erro
 		}
 	}
 	hold()
-	newest := s.newestGenerations(all, p.makers)
+	newest := s.newestGenerations(ctx, all, p.makers)
 	if len(below(newest)) > 0 {
 		hold()
 		now, err := s.listWraps(ctx, "", "", store.Linearizable())
 		if err != nil {
 			return err
 		}
-		newest = s.newestGenerations(now, p.makers)
+		newest = s.newestGenerations(ctx, now, p.makers)
 	}
 	s.cache.setNewest(newest)
+	for of, g := range newest {
+		// A value was opened under it before the generations below it were looked at.
+		if s.cache.get(keyRef{purpose: of.purpose(), generation: g, store: of.store, program: of.program}) != nil {
+			s.cache.raise(of, g)
+		}
+	}
 	for _, of := range below(newest) {
 		s.auditGone(ctx, of)
 	}
@@ -378,13 +418,20 @@ func (s *Server) rewrapOne(ctx context.Context, p *pass, ref keyRef, got *keyIte
 	case len(got.wraps) == 0:
 		s.auditFound(ctx, ref, whatNoWrap, "")
 		return nil
-	case !p.list.nodes[s.pairLabel]:
+	case p.withdrawn:
+		s.markUnsaved(ref, got, p.makers)
 		return nil // no node would open what this one makes
+	case !p.list.nodes[s.pairLabel]:
+		return nil
 	case !s.opensHere(ref, got, p.makers):
-		s.waitFor(ctx, p, ref, suspect)
-		return nil // not ours to open: another node will wrap it for us
+		err := s.saveKey(ctx, p, ref, got)
+		if p.saved != ref {
+			s.waitFor(ctx, p, ref, suspect) // not ours to open: another node will wrap it for us
+		}
+		return err
 	}
 	delete(s.waiting, ref)
+	s.unsaved.Delete(ref)
 	s.dropOther(ctx, ref, got.key)
 	at, closed := s.shutAt.Load(ref)
 	if !suspect && !closed && s.inOrder(p, ref, got) {
@@ -394,6 +441,14 @@ func (s *Server) rewrapOne(ctx context.Context, p *pass, ref keyRef, got *keyIte
 	if s.walk.failed[ref] && (!closed || at.(shut).items == got.digest()) {
 		return nil
 	}
+	if _, own := got.of(ref, s.pairLabel, s.pairLabel); own && p.ownWaits > 0 {
+		if len(p.own) < p.ownWaits {
+			p.own = append(p.own, ref)
+		} else {
+			p.cut = true
+		}
+		return nil
+	}
 	if p.opens <= 0 {
 		p.cut = true
 		return nil
@@ -401,9 +456,36 @@ func (s *Server) rewrapOne(ctx context.Context, p *pass, ref keyRef, got *keyIte
 	return s.rewrapKey(ctx, p, ref)
 }
 
-// opensHere says whether the data key has a wrap for this node by one of the makers. Whether it opens is not known.
+// saveKey writes this node's own wrap of a data key that it still has open and that has no wrap for it any more: the node that made its
+// only one was withdrawn. The key must be the one that the item of the key names. While it is not saved, nothing is sealed under it: after a
+// restart this node could not open that. Each pass tries it again, also when it has no opens left: the cache does not hold it long, and
+// there are only so many keys in use.
+func (s *Server) saveKey(ctx context.Context, p *pass, ref keyRef, got *keyItems) (err error) {
+	held := s.cachedKey(ref, got.key)
+	if held == nil {
+		return nil
+	}
+	clear(held)
+	if !p.stopped {
+		err = s.rewrapKey(ctx, p, ref)
+	}
+	if p.saved != ref {
+		s.unsaved.Store(ref, struct{}{})
+		return err
+	}
+	delete(s.waiting, ref)
+	s.opensAgain(ref)
+	slog.Warn("a data key had no wrap for this node any more and was still open here: this node wrote its own", "purpose", ref.purpose, "generation", ref.generation)
+	return err
+}
+
+// opensHere says whether the data key has a wrap for this node by one of the makers. Whether it opens is not known. A maker that a
+// declaration withdrew since the makers were read counts no more.
 func (s *Server) opensHere(ref keyRef, k *keyItems, makers map[string]*wrap.PairPublic) bool {
 	for maker := range makers {
+		if maker != s.pairLabel && s.declarations.withdrew(maker) {
+			continue
+		}
 		if _, ok := k.of(ref, s.pairLabel, maker); ok {
 			return true
 		}
@@ -482,11 +564,11 @@ func (s *Server) setChecked(ref keyRef, digest [sha256.Size]byte) {
 
 // rewrapKey opens the wraps of one data key for this node, and then writes what is missing, or deletes what this node needs no more.
 // The key is neither taken from the cache nor put into it: it is the key of exactly the wrap the write depends on, and a pass over
-// every tenant must not fill the cache. The items are read again after the wait, by a linearizable read, so that the write is guarded
-// by what is there now.
+// every tenant must not fill the cache. Only a key that no wrap for this node opens is taken from there, when it is the one that the item
+// of the key names. The items are read again after the wait, by a linearizable read, so that the write is guarded by what is there now.
 //
-// A write holds only while the item of the key and the wrap that was opened are still those that were read (store.CreateWhile). So a
-// key that is erased while the pass is at it gets no new wrap: an erased tenant stays erased. The pass never writes the item of a key.
+// A write holds only while the item of the key and the wrap that was opened, if one was, are still those that were read
+// (store.CreateWhile). So a key that is erased while the pass is at it gets no new wrap: an erased tenant stays erased. The pass never writes the item of a key.
 //
 // A key that fails is left out until the next walk (walk.failed). A failure that may pass also asks for that walk at
 // once, and a key-store driver that does not answer ends the opens of the pass: the card is locked or away.
@@ -508,6 +590,12 @@ func (s *Server) rewrapKey(ctx context.Context, p *pass, ref keyRef) (err error)
 	if !k.made() {
 		return nil // erased since the listing
 	}
+	if err := s.lookAgain(ctx, p); err != nil {
+		return err
+	}
+	if p.withdrawn {
+		return nil
+	}
 	octx, cancel := context.WithTimeout(ctx, s.openTimeout())
 	defer cancel()
 	o, err := s.openWraps(octx, ref, k, p.makers)
@@ -515,7 +603,10 @@ func (s *Server) rewrapKey(ctx context.Context, p *pass, ref keyRef) (err error)
 	p.spend(s, o.asked)
 	switch {
 	case errors.Is(err, errNotWrapped):
-		return nil // the others deleted theirs meanwhile, or nobody has made one yet
+		if o.key = s.cachedKey(ref, k.key); o.key == nil {
+			return nil // the others deleted theirs meanwhile, or nobody has made one yet
+		}
+		err = nil // this node has it open, so it makes its own (saveKey)
 	case connect.CodeOf(err) == connect.CodeUnavailable:
 		p.stop()
 		return err
@@ -551,8 +642,11 @@ func (s *Server) rewrapKey(ctx context.Context, p *pass, ref keyRef) (err error)
 		s.cache.forgetNewest(ref.owner()) // it is no generation to seal under
 		return err
 	}
-	s.opensAgain(ref)
-	guard := []store.Kept[wrapMessage]{keptWrap(ref.tenant, k.key), keptWrap(ref.tenant, o.from)}
+	guard := []store.Kept[wrapMessage]{keptWrap(ref.tenant, k.key)}
+	if o.from.Wrap != nil { // none when the key is from the cache
+		s.opensAgain(ref)
+		guard = append(guard, keptWrap(ref.tenant, o.from))
+	}
 	w := s.workFor(p, ref, s.genuine(ref, o.key, k), k)
 	if _, right := k.rightKey(ref); len(w.misfit) > 0 || !right {
 		return s.putRight(octx, p, ref, k, o, w.misfit)
@@ -594,6 +688,9 @@ func (s *Server) rewrapKey(ctx context.Context, p *pass, ref keyRef) (err error)
 			return err
 		}
 		done, err := s.addWraps(ctx, p, ref, guard, items)
+		if done && slices.ContainsFunc(items, func(it wrapItem) bool { return it.Wrap.GetRecipient() == s.pairLabel }) {
+			p.saved = ref
+		}
 		if done && whole {
 			s.setChecked(ref, k.with(items).digest())
 		}
@@ -800,14 +897,14 @@ type wrapCount struct {
 	keys      int // the data keys
 	noItem    int // those that have wraps and not the item of the key
 	noWrap    int // those that have the item of the key and no wrap at all
-	lacking   int // those that lack a wrap for a listed recipient
+	lacking   int // those that lack a wrap for a listed recipient that is not withdrawn
 	closed    int // those of them that have no wrap for a pair at all, so that this release never opens them
 	unlisted  int // the wraps for or by pairs that are not listed
 	leftover  int // the data keys that have one
 	unproved  int // those of them with one that this node never removes: it is not listed itself, or the wrap does not fit its address
 	otherForm int // the wraps of a form that this release does not open
-	// alone is, for each listed node, the data keys that a listed recipient could not open any more if that node left the plan now:
-	// every wrap of it that opens was made by that node.
+	// alone is, for each listed node that is not withdrawn, the data keys that no other listed recipient could open if that node left the plan
+	// now (loses).
 	alone map[string]int
 }
 
@@ -822,8 +919,9 @@ func (s *Server) warnOtherForm(items []wrapItem) {
 	}
 }
 
-// countWraps looks at the wraps of every tenant. own is the label of this node's pair. It opens no key and names no tenant.
-func (s *Server) countWraps(ctx context.Context, list wrapList, own string) (wrapCount, error) {
+// countWraps looks at the wraps of every tenant. left is the list without the withdrawn nodes, and own the label of this node's pair. It
+// opens no key and names no tenant.
+func (s *Server) countWraps(ctx context.Context, list, left wrapList, own string) (wrapCount, error) {
 	n := wrapCount{alone: map[string]int{}}
 	tenants, err := s.listTenants(ctx)
 	if err != nil {
@@ -850,18 +948,15 @@ func (s *Server) countWraps(ctx context.Context, list wrapList, own string) (wra
 				}
 			}
 			n.otherForm += other
-			if !list.complete(ref, got) {
+			if !left.complete(ref, got) {
 				n.lacking++
 				if other > 0 && other == len(items) {
 					n.closed++
 				}
 			}
-			for node := range list.nodes {
-				for label := range list.labels {
-					if label != node && list.served(ref, got, label, "") && !list.served(ref, got, label, node) {
-						n.alone[node]++
-						break
-					}
+			for node := range left.nodes {
+				if left.loses(ref, got, left.without(map[string]bool{node: true})) {
+					n.alone[node]++
 				}
 			}
 			if u := list.unlisted(got); u > 0 {

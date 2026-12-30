@@ -21,6 +21,7 @@ import (
 	"sluis.id/actors/key/internal/envelope"
 	"sluis.id/actors/key/internal/wrap"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	spin "sluis.id/kits/go/pinrelease"
 	"sluis.id/kits/go/rpc"
 	"sluis.id/kits/go/store"
 )
@@ -204,7 +205,7 @@ func (s *Server) runFlight(ref keyRef, f *flight) {
 	if ref.tenant != "" {
 		s.tenants.Store(ref.tenant, struct{}{})
 	}
-	f.entry = s.cache.put(ref, key)
+	f.entry = s.cache.put(ref, key, s.plannedLeast(ref.owner()))
 }
 
 // panicLog logs a panic of an open without its value and at most once a minute, with the number it held back: a bug that
@@ -264,6 +265,7 @@ func (s *Server) loadLocked(ctx context.Context, ref keyRef, create bool) (*entr
 		if key, events, err = s.makeKey(ctx, ref); err != nil {
 			return nil, events, err
 		}
+		s.unsaved.Delete(ref) // another key of that name was erased
 	default:
 		return nil, nil, err
 	}
@@ -271,7 +273,7 @@ func (s *Server) loadLocked(ctx context.Context, ref keyRef, create bool) (*entr
 		// The rewrap pass visits the tenants whose keys this node has used.
 		s.tenants.Store(ref.tenant, struct{}{})
 	}
-	return s.cache.put(ref, key), events, nil
+	return s.cache.put(ref, key, s.plannedLeast(ref.owner())), events, nil
 }
 
 // openOwn opens the data key of ref from the wraps for this node. errNoKey when the store has nothing of the key at all,
@@ -283,7 +285,7 @@ func (s *Server) openOwn(ctx context.Context, ref keyRef) ([]byte, error) {
 	if v, ok := s.shutAt.Load(ref); ok && s.now().Sub(v.(shut).at) < closedFor {
 		return nil, errNotWrapped // each try costs the key store agreements, and the next pass repairs what it can
 	}
-	makers, err := s.makers(ctx)
+	makers, pairs, err := s.makers(ctx)
 	if err != nil {
 		return nil, unavailable(reasonStore)
 	}
@@ -302,6 +304,26 @@ func (s *Server) openOwn(ctx context.Context, ref keyRef) ([]byte, error) {
 			mine.wraps[s.pairLabel][maker] = it
 		}
 	}
+	// Who is withdrawn is looked up only when the key has a wrap for this node by another one. In the end none has, and then an open costs
+	// no more reads.
+	asked := false
+	believed := func() error {
+		if asked {
+			return nil
+		}
+		out, err := s.withdrawnOf(ctx, pairs)
+		if err != nil {
+			return err
+		}
+		makers, asked = s.believed(makers, out), true
+		return nil
+	}
+	if _, own := mine.wraps[s.pairLabel][s.pairLabel]; len(mine.wraps[s.pairLabel]) > 1 || len(mine.wraps[s.pairLabel]) == 1 && !own {
+		if err := believed(); err != nil {
+			return nil, err
+		}
+		maps.DeleteFunc(mine.wraps[s.pairLabel], func(maker string, _ wrapItem) bool { return makers[maker] == nil })
+	}
 	if !mine.made() || len(mine.wraps[s.pairLabel]) == 0 {
 		// The listing is linearizable: the wraps of a key for others are at other addresses, so one that is not seen here would
 		// not stop a second key of the same name from being made.
@@ -315,6 +337,9 @@ func (s *Server) openOwn(ctx context.Context, ref keyRef) ([]byte, error) {
 			return nil, errNoKey
 		}
 		s.warnOtherForm(ofKey)
+		if err := believed(); err != nil {
+			return nil, err
+		}
 		mine = wrapsByKey(ref.tenant, ofKey)[ref] // another node may have made the key since the reads above, with its wrap for this one
 		if !mine.made() || !slices.ContainsFunc(slices.Collect(maps.Keys(makers)), func(m string) bool { _, ok := mine.wraps[s.pairLabel][m]; return ok }) {
 			return nil, errNotWrapped
@@ -344,8 +369,18 @@ type shut struct {
 	items [sha256.Size]byte
 }
 
+// lasting is errNotWrapped for a data key that this node has open and could not open again after a restart (saveKey). It opens what was
+// sealed under it for as long as the cache holds it, and nothing new goes under it.
+func (s *Server) lasting(ref keyRef) error {
+	if _, unsaved := s.unsaved.Load(ref); unsaved {
+		return errNotWrapped
+	}
+	return nil
+}
+
 // opensAgain notes that a data key opens.
 func (s *Server) opensAgain(ref keyRef) {
+	s.unsaved.Delete(ref)
 	if _, was := s.shutAt.LoadAndDelete(ref); was {
 		s.cache.forgetNewest(ref.owner()) // it may be the newest
 	}
@@ -423,17 +458,19 @@ func (s *Server) openWraps(ctx context.Context, ref keyRef, items *keyItems, mak
 	return fail(first)
 }
 
-// makers are the pairs whose wraps this node opens, by label, from the KeyPlan as it is now (planMakers). The label in a wrap only
-// chooses one of them.
-func (s *Server) makers(ctx context.Context) (map[string]*wrap.PairPublic, error) {
+// makers are the pairs whose wraps this node opens, by label, from the KeyPlan as it is now (planMakers), with the pairs of that plan.
+// The label in a wrap only chooses one of them. The caller takes the withdrawn ones out (believed).
+func (s *Server) makers(ctx context.Context) (map[string]*wrap.PairPublic, spin.PlanPairs, error) {
 	plan, err := readKind(ctx, s, s.plan)
 	if err != nil {
-		return nil, err
+		return nil, spin.PlanPairs{}, err
 	}
-	if _, err := planPairs(plan); err != nil {
-		return nil, err
+	pairs, err := planPairs(plan)
+	if err != nil {
+		return nil, spin.PlanPairs{}, err
 	}
-	return s.planMakers(plan)
+	makers, err := s.planMakers(plan)
+	return makers, pairs, err
 }
 
 // unwrap opens a wrap for this node's pair that the pair maker made. The key store does two ECDH with the wrapping key, which is the
@@ -509,7 +546,7 @@ func (s *Server) makeKey(ctx context.Context, ref keyRef) ([]byte, []Event, erro
 	}
 	if !set.self {
 		// A key this node could not open again would be lost with its cache entry, and the tenant's data with it.
-		slog.Warn("no data key is made: this node's pair is not in the KeyPlan recipients", "pair_label", s.pairLabel)
+		slog.Warn("no data key is made: this node's pair is not in the KeyPlan recipients, or it is withdrawn or left alone by the store", "pair_label", s.pairLabel)
 		return nil, set.events, unavailable(reasonWrap)
 	}
 	key := make([]byte, wrap.DataKeyLen)

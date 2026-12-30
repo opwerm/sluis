@@ -150,6 +150,9 @@
       "document_sha384": {
        "$ref": "defs.schema.json#/$defs/hex96"
       },
+      "even_if_keys_are_lost": {
+       "$ref": "defs.schema.json#/$defs/bool"
+      },
       "kids": {
        "items": {
         "$ref": "defs.schema.json#/$defs/ident"
@@ -183,8 +186,22 @@
        "maxItems": 64,
        "type": "array"
       },
+      "pending_recipients": {
+       "items": {
+        "$ref": "defs.schema.json#/$defs/ident"
+       },
+       "maxItems": 64,
+       "type": "array"
+      },
       "reason": {
        "$ref": "defs.schema.json#/$defs/word"
+      },
+      "recipients": {
+       "items": {
+        "$ref": "defs.schema.json#/$defs/ident"
+       },
+       "maxItems": 64,
+       "type": "array"
       },
       "retry": {
        "$ref": "defs.schema.json#/$defs/bool"

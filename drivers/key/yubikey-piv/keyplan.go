@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"atoom.id/key/yubikeypiv"
@@ -28,9 +30,9 @@ import (
 // and plugged in through the interface yubikeypiv.PeerKeys: the driver asks for the pin-release key of one node, and checks
 // the signature of the text with it.
 //
-// Revocation: a node that the KeyPlan no longer lists as a board, and a pin-release key that the key revocation declaration of
-// the source names, get no answer. What the driver does not check is what it cannot read, the store: a key revoked on key@'s
-// admin socket alone, or a recipient revoked by a KeyRevocation in the store, is key@'s check.
+// Revocation: a node that the KeyPlan no longer lists as a board, and one whose pin-release key or pair the key revocation
+// declaration of the source names, get no answer. What the driver does not check is what it cannot read, the store: a key or a
+// node that was revoked on key@'s admin socket alone is key@'s check.
 
 // planFile is the KeyPlan document in the config directory: `<kebab-case kind>.jws`, whose name the file driver of store@
 // hard-codes; what it holds is the plain payload.
@@ -42,8 +44,8 @@ type planKeys struct {
 	boundary string
 
 	mu sync.Mutex
-	// revoked are the key ids that a declaration has named since the start: a revocation seen is not taken back (ADR 0041).
-	// It is in memory; key@ keeps its own set.
+	// revoked are the key ids and the labels of pairs that a declaration has named since the start: a revocation seen is not taken back
+	// (ADR 0041). A key id has 43 characters and a label 52. It is in memory; key@ keeps its own set.
 	revoked map[string]bool
 }
 
@@ -63,7 +65,7 @@ func newPlanKeys(dir, boundary string) (*planKeys, error) {
 // node. A node that is not listed as a board, or whose key is revoked, is ErrUnlisted. A document that is refused is any other
 // error, and then nothing is released to anybody.
 func (k *planKeys) PeerKey(_ context.Context, node string) (*ecdsa.PublicKey, error) {
-	revoked, err := k.revokedKids()
+	revoked, err := k.revokedNames()
 	if err != nil {
 		return nil, &errSource{"the key revocation declaration", err}
 	}
@@ -74,23 +76,23 @@ func (k *planKeys) PeerKey(_ context.Context, node string) (*ecdsa.PublicKey, er
 	if err != nil {
 		return nil, &errSource{"the KeyPlan", err}
 	}
-	pub, ok, err := pinrelease.ListedPeer(doc, node)
+	pub, label, err := pinrelease.ListedPeer(doc, node)
 	if err != nil {
 		return nil, &errSource{"the KeyPlan", err}
 	}
-	if !ok {
+	if pub == nil {
 		return nil, yubikeypiv.ErrUnlisted
 	}
 	kid, err := pinrelease.Thumbprint(pub)
-	if err != nil || revoked[kid] {
+	if err != nil || revoked[kid] || revoked[label] {
 		return nil, yubikeypiv.ErrUnlisted
 	}
 	return pub, nil
 }
 
-// revokedKids is every key id that the declaration of the source names now or has named since the start. A source with no
-// declaration names none. A declaration that cannot be read or is refused is an error: "not revoked" is not assumed.
-func (k *planKeys) revokedKids() (map[string]bool, error) {
+// revokedNames is every key id, and every label of a pair, that the declaration of the source names now or has named since the start. A
+// source with no declaration names none. A declaration that cannot be read or is refused is an error: "not revoked" is not assumed.
+func (k *planKeys) revokedNames() (map[string]bool, error) {
 	var named []string
 	doc, err := readDocument(k.dir, pinrelease.DeclarationFile)
 	switch {
@@ -108,18 +110,14 @@ func (k *planKeys) revokedKids() (map[string]bool, error) {
 		if d.GetBoundary() != k.boundary {
 			return nil, errors.New("boundary: of another boundary")
 		}
-		named = d.GetKids()
+		named = slices.Concat(d.GetKids(), d.GetRecipients())
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	for _, kid := range named {
-		k.revoked[kid] = true
+	for _, name := range named {
+		k.revoked[name] = true
 	}
-	out := make(map[string]bool, len(k.revoked))
-	for kid := range k.revoked {
-		out[kid] = true
-	}
-	return out, nil
+	return maps.Clone(k.revoked), nil
 }
 
 var _ yubikeypiv.PeerKeys = (*planKeys)(nil)

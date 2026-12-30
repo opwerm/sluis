@@ -137,6 +137,9 @@
     "sluis": {
      "additionalProperties": false,
      "properties": {
+      "above": {
+       "$ref": "defs.schema.json#/$defs/uint"
+      },
       "already": {
        "$ref": "defs.schema.json#/$defs/bool"
       },

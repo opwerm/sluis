@@ -39,14 +39,21 @@ type Event struct {
 	// one, REQ-AUDIT-015). The fact is then lost, so the emitter counts it for the next record (0029 "Facts that are
 	// lost are counted"). Without it a failed blocking emit is the caller's to fail, and is not counted.
 	BestEffort bool
+	// MessageID is the id that the fact was kept under before (unsent.go); "" is a new one.
+	MessageID string
 }
 
 // Auditor is where key@ sends its audit facts; the binary adapts the emitter library (kits/go/audit) to it. A
 // fact is emitted once: a second Emit of the same event would carry a new metadata.uid and defeat the writer's
-// dedup, so key@ never retries. An emit failure is logged and never changes the outcome of a seal, an open or
+// dedup, so key@ never emits one again. An emit failure is logged and never changes the outcome of a seal, an open or
 // a mac; a signature is the exception (auditBlocking).
+//
+// The fact of a declaration is the one that is sent until it is taken (unsent.go): Prepare makes its message and sends nothing, and Send sends
+// those bytes under their id, durably, as often as it takes.
 type Auditor interface {
 	Emit(ctx context.Context, ev Event) error
+	Prepare(ctx context.Context, ev Event) (id string, record []byte, err error)
+	Send(ctx context.Context, id string, record []byte) error
 }
 
 // auditTimeout bounds one emit: a slow transport must not hold a seal or an open.

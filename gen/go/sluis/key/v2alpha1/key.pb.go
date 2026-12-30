@@ -32,7 +32,8 @@ type RotateStoreKeyRequest struct {
 	Store      string                 `protobuf:"bytes,1,opt,name=store,proto3" json:"store,omitempty"`                             // the name of the KV store
 	ProgramKey string                 `protobuf:"bytes,3,opt,name=program_key,json=programKey,proto3" json:"program_key,omitempty"` // the name of the program's key, <program>.<key>
 	// The generation to make, which is the newest one plus 1; when it is the newest one already, nothing is made, so a repeat
-	// with a number is safe. 0 makes the one after the newest, whatever that is.
+	// with a number is safe. 0 makes the one after the newest, whatever that is. The number is one that a rotation made, never one that an
+	// answer named as above or far.
 	Generation    uint32 `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -92,10 +93,24 @@ func (x *RotateStoreKeyRequest) GetGeneration() uint32 {
 // RotateStoreKeyResponse is what the call did. The other nodes seal under the new generation at their next rewrap pass, and at the
 // latest when the lifetime of a cached key has passed.
 type RotateStoreKeyResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Generation    uint32                 `protobuf:"varint,1,opt,name=generation,proto3" json:"generation,omitempty"` // the newest generation of the key
-	Already       bool                   `protobuf:"varint,2,opt,name=already,proto3" json:"already,omitempty"`       // the generation asked for was there already; nothing was made
-	Audited       bool                   `protobuf:"varint,3,opt,name=audited,proto3" json:"audited,omitempty"`       // the audit fact was made durable
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Generation uint32                 `protobuf:"varint,1,opt,name=generation,proto3" json:"generation,omitempty"` // the newest generation of the key
+	Already    bool                   `protobuf:"varint,2,opt,name=already,proto3" json:"already,omitempty"`       // the generation asked for was there already; nothing was made
+	Audited    bool                   `protobuf:"varint,3,opt,name=audited,proto3" json:"audited,omitempty"`       // the audit fact was made durable
+	// The highest generation above this one, by 1024 at most, that has an item in the store after the new one was written; 0 when there is
+	// none. This node did not go above it, because it does not open it, had passed it over as too far, or the item came while the call ran.
+	// The nodes that open it seal under it, and so may this one after its next pass, so the rotation is not finished: this number is to go
+	// into least_generations of the KeyPlan, and the key is to be rotated again. It says nothing of who made the item.
+	Above uint32 `protobuf:"varint,4,opt,name=above,proto3" json:"above,omitempty"`
+	// The lowest generation more than 1024 above this one that has an item in the store; 0 when there is none. A node that starts passes it
+	// over, so the rotation is finished for this node. One that runs may have taken it earlier, by a generation between the two that is gone
+	// now, and seals under it until it starts again. Its number is not to go into the KeyPlan.
+	Far uint32 `protobuf:"varint,5,opt,name=far,proto3" json:"far,omitempty"`
+	// The rotation is finished on this node: nothing stands above the generation by 1024 at most, so above is 0. An answer without it is no
+	// such statement: above names what stands there, or key@ could not read the store again, or it is of a release that does not look, and
+	// nobody may read it as done. It says nothing of who made the generation: with already, this call made none, and only the number of a
+	// rotation of one's own is a good one. With far, the other nodes are still to be asked.
+	Finished      bool `protobuf:"varint,6,opt,name=finished,proto3" json:"finished,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -151,15 +166,39 @@ func (x *RotateStoreKeyResponse) GetAudited() bool {
 	return false
 }
 
+func (x *RotateStoreKeyResponse) GetAbove() uint32 {
+	if x != nil {
+		return x.Above
+	}
+	return 0
+}
+
+func (x *RotateStoreKeyResponse) GetFar() uint32 {
+	if x != nil {
+		return x.Far
+	}
+	return 0
+}
+
+func (x *RotateStoreKeyResponse) GetFinished() bool {
+	if x != nil {
+		return x.Finished
+	}
+	return false
+}
+
 // RevokeRequest delivers a signed key revocation declaration.
 type RevokeRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The declaration: a signed document in the general JSON serialisation of RFC 7515, under a publisher key of the
 	// bootstrap file, whose protected header names the kind KeyRevocationDeclaration and whose payload is a
 	// KeyRevocationDeclaration (signed-config.md, "Declarations").
-	Declaration   []byte `protobuf:"bytes,1,opt,name=declaration,proto3" json:"declaration,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Declaration []byte `protobuf:"bytes,1,opt,name=declaration,proto3" json:"declaration,omitempty"`
+	// Withdraw a recipient although no recipient that is left could open some data keys. Without it such a declaration is refused with the
+	// reason "keys-lost". It is for a board that was really stolen, when the count does not go to 0.
+	EvenIfKeysAreLost bool `protobuf:"varint,2,opt,name=even_if_keys_are_lost,json=evenIfKeysAreLost,proto3" json:"even_if_keys_are_lost,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *RevokeRequest) Reset() {
@@ -199,21 +238,275 @@ func (x *RevokeRequest) GetDeclaration() []byte {
 	return nil
 }
 
+func (x *RevokeRequest) GetEvenIfKeysAreLost() bool {
+	if x != nil {
+		return x.EvenIfKeysAreLost
+	}
+	return false
+}
+
+// DescribeNodeRequest names a node of the KeyPlan.
+type DescribeNodeRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Node  string                 `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"` // its name in the slot map, or the label of its pair, which is its only name in a plan with no slot map
+	// When data keys would be lost, start a walk over every tenant at once, in which this node makes its own wraps, wait for its end this long,
+	// and count again. key@ waits two minutes at most. 0 only counts.
+	WaitSeconds   uint32 `protobuf:"varint,2,opt,name=wait_seconds,json=waitSeconds,proto3" json:"wait_seconds,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DescribeNodeRequest) Reset() {
+	*x = DescribeNodeRequest{}
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DescribeNodeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DescribeNodeRequest) ProtoMessage() {}
+
+func (x *DescribeNodeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DescribeNodeRequest.ProtoReflect.Descriptor instead.
+func (*DescribeNodeRequest) Descriptor() ([]byte, []int) {
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *DescribeNodeRequest) GetNode() string {
+	if x != nil {
+		return x.Node
+	}
+	return ""
+}
+
+func (x *DescribeNodeRequest) GetWaitSeconds() uint32 {
+	if x != nil {
+		return x.WaitSeconds
+	}
+	return 0
+}
+
+// DescribeNodeResponse is a node as the KeyPlan has it, and what its withdrawal would do.
+type DescribeNodeResponse struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	Node                string                 `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`                                            // the name in the slot map; empty when the slot map does not have the node
+	Recipient           string                 `protobuf:"bytes,2,opt,name=recipient,proto3" json:"recipient,omitempty"`                                  // the label of its pair, the entry of recipients
+	NodeKey             []byte                 `protobuf:"bytes,3,opt,name=node_key,json=nodeKey,proto3" json:"node_key,omitempty"`                       // the joined public pair, the entry of node_keys
+	Kids                []string               `protobuf:"bytes,4,rep,name=kids,proto3" json:"kids,omitempty"`                                            // the RFC 7638 thumbprints of every signing key of its slots, in the order of the slot map
+	RecipientIndex      uint32                 `protobuf:"varint,5,opt,name=recipient_index,json=recipientIndex,proto3" json:"recipient_index,omitempty"` // where the KeyPlan has its entries, from 0
+	NodeKeyIndex        uint32                 `protobuf:"varint,6,opt,name=node_key_index,json=nodeKeyIndex,proto3" json:"node_key_index,omitempty"`
+	SlotMapIndex        uint32                 `protobuf:"varint,7,opt,name=slot_map_index,json=slotMapIndex,proto3" json:"slot_map_index,omitempty"`                      // means nothing when node is empty
+	RemoveUnlistedWraps bool                   `protobuf:"varint,8,opt,name=remove_unlisted_wraps,json=removeUnlistedWraps,proto3" json:"remove_unlisted_wraps,omitempty"` // what the KeyPlan says now
+	Withdrawn           bool                   `protobuf:"varint,9,opt,name=withdrawn,proto3" json:"withdrawn,omitempty"`                                                  // a declaration or an entry in the store withdraws it already
+	Left                []string               `protobuf:"bytes,10,rep,name=left,proto3" json:"left,omitempty"`                                                            // the nodes that would be left and are not withdrawn: the name in the slot map, or the label
+	KeysLost            uint32                 `protobuf:"varint,11,opt,name=keys_lost,json=keysLost,proto3" json:"keys_lost,omitempty"`                                   // the data keys that no recipient that is left could open
+	Lost                []string               `protobuf:"bytes,12,rep,name=lost,proto3" json:"lost,omitempty"`                                                            // their names, at most 64
+	// This node has not looked at every data key since the call: keys_lost may still fall. False when the walk that wait_seconds asked for
+	// ended, or was not needed.
+	MayFall bool `protobuf:"varint,13,opt,name=may_fall,json=mayFall,proto3" json:"may_fall,omitempty"`
+	// The nodes among left that are withdrawn by an entry in the store alone. This node took no declaration for them, so they are counted as
+	// still there: another node withdrew them, or somebody wrote the store.
+	OnlyStored []string `protobuf:"bytes,14,rep,name=only_stored,json=onlyStored,proto3" json:"only_stored,omitempty"`
+	// The signing keys that the signing ring gives this node and that its slots do not list: at most 64, in the order of the ids. A
+	// declaration made from kids does not revoke them. The ring lies in the store, so whoever writes the store can add one or hide one: a
+	// person decides about each. A key of another node of the slot map, one of the node that answers and one that a declaration on it
+	// revoked are not here.
+	UnlistedKids  []string `protobuf:"bytes,15,rep,name=unlisted_kids,json=unlistedKids,proto3" json:"unlisted_kids,omitempty"`
+	UnlistedCount uint32   `protobuf:"varint,16,opt,name=unlisted_count,json=unlistedCount,proto3" json:"unlisted_count,omitempty"` // how many there are
+	RingUnread    bool     `protobuf:"varint,17,opt,name=ring_unread,json=ringUnread,proto3" json:"ring_unread,omitempty"`          // the signing ring could not be read, so nothing is known about such keys
+	// Of keys_lost, those that have a wrap for a recovery key of the KeyPlan, made by a node that it lists. Only these can come back, by a
+	// restore with that key. Whether such a wrap opens is known only then: a node that was stolen may have made it.
+	KeysRecoverable uint32 `protobuf:"varint,18,opt,name=keys_recoverable,json=keysRecoverable,proto3" json:"keys_recoverable,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *DescribeNodeResponse) Reset() {
+	*x = DescribeNodeResponse{}
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DescribeNodeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DescribeNodeResponse) ProtoMessage() {}
+
+func (x *DescribeNodeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DescribeNodeResponse.ProtoReflect.Descriptor instead.
+func (*DescribeNodeResponse) Descriptor() ([]byte, []int) {
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *DescribeNodeResponse) GetNode() string {
+	if x != nil {
+		return x.Node
+	}
+	return ""
+}
+
+func (x *DescribeNodeResponse) GetRecipient() string {
+	if x != nil {
+		return x.Recipient
+	}
+	return ""
+}
+
+func (x *DescribeNodeResponse) GetNodeKey() []byte {
+	if x != nil {
+		return x.NodeKey
+	}
+	return nil
+}
+
+func (x *DescribeNodeResponse) GetKids() []string {
+	if x != nil {
+		return x.Kids
+	}
+	return nil
+}
+
+func (x *DescribeNodeResponse) GetRecipientIndex() uint32 {
+	if x != nil {
+		return x.RecipientIndex
+	}
+	return 0
+}
+
+func (x *DescribeNodeResponse) GetNodeKeyIndex() uint32 {
+	if x != nil {
+		return x.NodeKeyIndex
+	}
+	return 0
+}
+
+func (x *DescribeNodeResponse) GetSlotMapIndex() uint32 {
+	if x != nil {
+		return x.SlotMapIndex
+	}
+	return 0
+}
+
+func (x *DescribeNodeResponse) GetRemoveUnlistedWraps() bool {
+	if x != nil {
+		return x.RemoveUnlistedWraps
+	}
+	return false
+}
+
+func (x *DescribeNodeResponse) GetWithdrawn() bool {
+	if x != nil {
+		return x.Withdrawn
+	}
+	return false
+}
+
+func (x *DescribeNodeResponse) GetLeft() []string {
+	if x != nil {
+		return x.Left
+	}
+	return nil
+}
+
+func (x *DescribeNodeResponse) GetKeysLost() uint32 {
+	if x != nil {
+		return x.KeysLost
+	}
+	return 0
+}
+
+func (x *DescribeNodeResponse) GetLost() []string {
+	if x != nil {
+		return x.Lost
+	}
+	return nil
+}
+
+func (x *DescribeNodeResponse) GetMayFall() bool {
+	if x != nil {
+		return x.MayFall
+	}
+	return false
+}
+
+func (x *DescribeNodeResponse) GetOnlyStored() []string {
+	if x != nil {
+		return x.OnlyStored
+	}
+	return nil
+}
+
+func (x *DescribeNodeResponse) GetUnlistedKids() []string {
+	if x != nil {
+		return x.UnlistedKids
+	}
+	return nil
+}
+
+func (x *DescribeNodeResponse) GetUnlistedCount() uint32 {
+	if x != nil {
+		return x.UnlistedCount
+	}
+	return 0
+}
+
+func (x *DescribeNodeResponse) GetRingUnread() bool {
+	if x != nil {
+		return x.RingUnread
+	}
+	return false
+}
+
+func (x *DescribeNodeResponse) GetKeysRecoverable() uint32 {
+	if x != nil {
+		return x.KeysRecoverable
+	}
+	return 0
+}
+
 // RevokeResponse says what key@ did with each key the declaration names. A declaration that a store@ failure stopped
 // half way is refused with the reason "partial", and the refusal carries this message as a detail, with the keys that
 // are not written yet marked pending; delivering the same declaration again completes it.
 type RevokeResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Seq           uint64                 `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`         // the seq of the declaration, now the highest key@ has taken
-	Keys          []*RevokedKey          `protobuf:"bytes,2,rep,name=keys,proto3" json:"keys,omitempty"`        // one per key of the declaration, in its order
-	Audited       bool                   `protobuf:"varint,3,opt,name=audited,proto3" json:"audited,omitempty"` // the audit fact of the revocation was made durable
+	Seq           uint64                 `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`              // the seq of the declaration, now the highest key@ has taken
+	Keys          []*RevokedKey          `protobuf:"bytes,2,rep,name=keys,proto3" json:"keys,omitempty"`             // one per key of the declaration, in its order
+	Audited       bool                   `protobuf:"varint,3,opt,name=audited,proto3" json:"audited,omitempty"`      // the audit fact of the revocation was made durable
+	Recipients    []*RevokedRecipient    `protobuf:"bytes,4,rep,name=recipients,proto3" json:"recipients,omitempty"` // one per recipient of the declaration, in its order
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RevokeResponse) Reset() {
 	*x = RevokeResponse{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[3]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -225,7 +518,7 @@ func (x *RevokeResponse) String() string {
 func (*RevokeResponse) ProtoMessage() {}
 
 func (x *RevokeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[3]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -238,7 +531,7 @@ func (x *RevokeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeResponse.ProtoReflect.Descriptor instead.
 func (*RevokeResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{3}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *RevokeResponse) GetSeq() uint64 {
@@ -262,6 +555,82 @@ func (x *RevokeResponse) GetAudited() bool {
 	return false
 }
 
+func (x *RevokeResponse) GetRecipients() []*RevokedRecipient {
+	if x != nil {
+		return x.Recipients
+	}
+	return nil
+}
+
+// RevokedRecipient is one recipient of a declaration.
+type RevokedRecipient struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Recipient     string                 `protobuf:"bytes,1,opt,name=recipient,proto3" json:"recipient,omitempty"` // the label of the pair
+	Already       bool                   `protobuf:"varint,2,opt,name=already,proto3" json:"already,omitempty"`    // as in RevokedKey
+	Unknown       bool                   `protobuf:"varint,3,opt,name=unknown,proto3" json:"unknown,omitempty"`    // the KeyPlan does not list the pair; written because the declaration allows it
+	Pending       bool                   `protobuf:"varint,4,opt,name=pending,proto3" json:"pending,omitempty"`    // as in RevokedKey
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RevokedRecipient) Reset() {
+	*x = RevokedRecipient{}
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RevokedRecipient) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RevokedRecipient) ProtoMessage() {}
+
+func (x *RevokedRecipient) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RevokedRecipient.ProtoReflect.Descriptor instead.
+func (*RevokedRecipient) Descriptor() ([]byte, []int) {
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *RevokedRecipient) GetRecipient() string {
+	if x != nil {
+		return x.Recipient
+	}
+	return ""
+}
+
+func (x *RevokedRecipient) GetAlready() bool {
+	if x != nil {
+		return x.Already
+	}
+	return false
+}
+
+func (x *RevokedRecipient) GetUnknown() bool {
+	if x != nil {
+		return x.Unknown
+	}
+	return false
+}
+
+func (x *RevokedRecipient) GetPending() bool {
+	if x != nil {
+		return x.Pending
+	}
+	return false
+}
+
 // RevokedKey is one key of a declaration.
 type RevokedKey struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -275,7 +644,7 @@ type RevokedKey struct {
 
 func (x *RevokedKey) Reset() {
 	*x = RevokedKey{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[4]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -287,7 +656,7 @@ func (x *RevokedKey) String() string {
 func (*RevokedKey) ProtoMessage() {}
 
 func (x *RevokedKey) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[4]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -300,7 +669,7 @@ func (x *RevokedKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokedKey.ProtoReflect.Descriptor instead.
 func (*RevokedKey) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{4}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *RevokedKey) GetKid() string {
@@ -336,18 +705,22 @@ func (x *RevokedKey) GetPending() bool {
 type KeyRevocationDeclaration struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Boundary string                 `protobuf:"bytes,1,opt,name=boundary,proto3" json:"boundary,omitempty"` // the boundary the declaration is for; key@ of another boundary refuses it
-	Kids     []string               `protobuf:"bytes,2,rep,name=kids,proto3" json:"kids,omitempty"`         // the RFC 7638 thumbprints, base64url, of the keys to revoke; 1 to 64, each once
+	Kids     []string               `protobuf:"bytes,2,rep,name=kids,proto3" json:"kids,omitempty"`         // the RFC 7638 thumbprints, base64url, of the keys to revoke; at most 64, each once
 	Reason   string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`     // compromise, suspicion, lost-board or drill
 	// Revoke keys that no source of key@ knows (a lost board's own keys, a signer that left the ring). Without it a
 	// key key@ does not know refuses the whole declaration, so that a mistyped id is not written as a revocation.
-	AllowUnknown  bool `protobuf:"varint,4,opt,name=allow_unknown,json=allowUnknown,proto3" json:"allow_unknown,omitempty"`
+	AllowUnknown bool `protobuf:"varint,4,opt,name=allow_unknown,json=allowUnknown,proto3" json:"allow_unknown,omitempty"`
+	// The labels of the pairs of the nodes to withdraw, at most 64, each once. Every key@ then makes no data key wrap for such a pair, opens
+	// none that it made for another node, and gives its node no PIN and takes none from it. Nothing is deleted. A pair of recovery_keys is
+	// refused. A declaration names at least one key or recipient.
+	Recipients    []string `protobuf:"bytes,5,rep,name=recipients,proto3" json:"recipients,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *KeyRevocationDeclaration) Reset() {
 	*x = KeyRevocationDeclaration{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[5]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -359,7 +732,7 @@ func (x *KeyRevocationDeclaration) String() string {
 func (*KeyRevocationDeclaration) ProtoMessage() {}
 
 func (x *KeyRevocationDeclaration) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[5]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -372,7 +745,7 @@ func (x *KeyRevocationDeclaration) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeyRevocationDeclaration.ProtoReflect.Descriptor instead.
 func (*KeyRevocationDeclaration) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{5}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *KeyRevocationDeclaration) GetBoundary() string {
@@ -403,6 +776,13 @@ func (x *KeyRevocationDeclaration) GetAllowUnknown() bool {
 	return false
 }
 
+func (x *KeyRevocationDeclaration) GetRecipients() []string {
+	if x != nil {
+		return x.Recipients
+	}
+	return nil
+}
+
 // SealRequest seals a value under the data key of a purpose.
 type SealRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -416,7 +796,7 @@ type SealRequest struct {
 
 func (x *SealRequest) Reset() {
 	*x = SealRequest{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[6]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -428,7 +808,7 @@ func (x *SealRequest) String() string {
 func (*SealRequest) ProtoMessage() {}
 
 func (x *SealRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[6]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -441,7 +821,7 @@ func (x *SealRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SealRequest.ProtoReflect.Descriptor instead.
 func (*SealRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{6}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *SealRequest) GetPurpose() string {
@@ -482,7 +862,7 @@ type SealResponse struct {
 
 func (x *SealResponse) Reset() {
 	*x = SealResponse{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[7]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -494,7 +874,7 @@ func (x *SealResponse) String() string {
 func (*SealResponse) ProtoMessage() {}
 
 func (x *SealResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[7]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -507,7 +887,7 @@ func (x *SealResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SealResponse.ProtoReflect.Descriptor instead.
 func (*SealResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{7}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SealResponse) GetEnvelope() []byte {
@@ -529,7 +909,7 @@ type OpenItem struct {
 
 func (x *OpenItem) Reset() {
 	*x = OpenItem{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[8]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -541,7 +921,7 @@ func (x *OpenItem) String() string {
 func (*OpenItem) ProtoMessage() {}
 
 func (x *OpenItem) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[8]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -554,7 +934,7 @@ func (x *OpenItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenItem.ProtoReflect.Descriptor instead.
 func (*OpenItem) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{8}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *OpenItem) GetPurpose() string {
@@ -589,7 +969,7 @@ type OpenRequest struct {
 
 func (x *OpenRequest) Reset() {
 	*x = OpenRequest{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[9]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -601,7 +981,7 @@ func (x *OpenRequest) String() string {
 func (*OpenRequest) ProtoMessage() {}
 
 func (x *OpenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[9]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -614,7 +994,7 @@ func (x *OpenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenRequest.ProtoReflect.Descriptor instead.
 func (*OpenRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{9}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *OpenRequest) GetItems() []*OpenItem {
@@ -641,7 +1021,7 @@ type OpenResponse struct {
 
 func (x *OpenResponse) Reset() {
 	*x = OpenResponse{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[10]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -653,7 +1033,7 @@ func (x *OpenResponse) String() string {
 func (*OpenResponse) ProtoMessage() {}
 
 func (x *OpenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[10]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -666,7 +1046,7 @@ func (x *OpenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenResponse.ProtoReflect.Descriptor instead.
 func (*OpenResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{10}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *OpenResponse) GetPlaintexts() [][]byte {
@@ -686,7 +1066,7 @@ type SealGrantRequest struct {
 
 func (x *SealGrantRequest) Reset() {
 	*x = SealGrantRequest{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[11]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -698,7 +1078,7 @@ func (x *SealGrantRequest) String() string {
 func (*SealGrantRequest) ProtoMessage() {}
 
 func (x *SealGrantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[11]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -711,7 +1091,7 @@ func (x *SealGrantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SealGrantRequest.ProtoReflect.Descriptor instead.
 func (*SealGrantRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{11}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *SealGrantRequest) GetGrant() *v2alpha1.Grant {
@@ -737,7 +1117,7 @@ type SealGrantResponse struct {
 
 func (x *SealGrantResponse) Reset() {
 	*x = SealGrantResponse{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[12]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -749,7 +1129,7 @@ func (x *SealGrantResponse) String() string {
 func (*SealGrantResponse) ProtoMessage() {}
 
 func (x *SealGrantResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[12]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -762,7 +1142,7 @@ func (x *SealGrantResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SealGrantResponse.ProtoReflect.Descriptor instead.
 func (*SealGrantResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{12}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SealGrantResponse) GetSealedGrant() []byte {
@@ -782,7 +1162,7 @@ type OpenGrantRequest struct {
 
 func (x *OpenGrantRequest) Reset() {
 	*x = OpenGrantRequest{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[13]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -794,7 +1174,7 @@ func (x *OpenGrantRequest) String() string {
 func (*OpenGrantRequest) ProtoMessage() {}
 
 func (x *OpenGrantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[13]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -807,7 +1187,7 @@ func (x *OpenGrantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenGrantRequest.ProtoReflect.Descriptor instead.
 func (*OpenGrantRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{13}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *OpenGrantRequest) GetSealedGrant() []byte {
@@ -827,7 +1207,7 @@ type OpenGrantResponse struct {
 
 func (x *OpenGrantResponse) Reset() {
 	*x = OpenGrantResponse{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[14]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -839,7 +1219,7 @@ func (x *OpenGrantResponse) String() string {
 func (*OpenGrantResponse) ProtoMessage() {}
 
 func (x *OpenGrantResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[14]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -852,7 +1232,7 @@ func (x *OpenGrantResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenGrantResponse.ProtoReflect.Descriptor instead.
 func (*OpenGrantResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{14}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *OpenGrantResponse) GetGrant() *v2alpha1.Grant {
@@ -875,7 +1255,7 @@ type SignRequest struct {
 
 func (x *SignRequest) Reset() {
 	*x = SignRequest{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[15]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -887,7 +1267,7 @@ func (x *SignRequest) String() string {
 func (*SignRequest) ProtoMessage() {}
 
 func (x *SignRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[15]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -900,7 +1280,7 @@ func (x *SignRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignRequest.ProtoReflect.Descriptor instead.
 func (*SignRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{15}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *SignRequest) GetPurpose() string {
@@ -943,7 +1323,7 @@ type SignResponse struct {
 
 func (x *SignResponse) Reset() {
 	*x = SignResponse{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[16]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -955,7 +1335,7 @@ func (x *SignResponse) String() string {
 func (*SignResponse) ProtoMessage() {}
 
 func (x *SignResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[16]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -968,7 +1348,7 @@ func (x *SignResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignResponse.ProtoReflect.Descriptor instead.
 func (*SignResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{16}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *SignResponse) GetSignatureRaw() []byte {
@@ -1008,7 +1388,7 @@ type PutCertificateRequest struct {
 
 func (x *PutCertificateRequest) Reset() {
 	*x = PutCertificateRequest{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[17]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1020,7 +1400,7 @@ func (x *PutCertificateRequest) String() string {
 func (*PutCertificateRequest) ProtoMessage() {}
 
 func (x *PutCertificateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[17]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1033,7 +1413,7 @@ func (x *PutCertificateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutCertificateRequest.ProtoReflect.Descriptor instead.
 func (*PutCertificateRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{17}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *PutCertificateRequest) GetPurpose() string {
@@ -1069,7 +1449,7 @@ type PutCertificateResponse struct {
 
 func (x *PutCertificateResponse) Reset() {
 	*x = PutCertificateResponse{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[18]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1081,7 +1461,7 @@ func (x *PutCertificateResponse) String() string {
 func (*PutCertificateResponse) ProtoMessage() {}
 
 func (x *PutCertificateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[18]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1094,7 +1474,7 @@ func (x *PutCertificateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutCertificateResponse.ProtoReflect.Descriptor instead.
 func (*PutCertificateResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{18}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *PutCertificateResponse) GetId() string {
@@ -1127,7 +1507,7 @@ type TokenKeyRequest struct {
 
 func (x *TokenKeyRequest) Reset() {
 	*x = TokenKeyRequest{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[19]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1139,7 +1519,7 @@ func (x *TokenKeyRequest) String() string {
 func (*TokenKeyRequest) ProtoMessage() {}
 
 func (x *TokenKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[19]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1152,7 +1532,7 @@ func (x *TokenKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenKeyRequest.ProtoReflect.Descriptor instead.
 func (*TokenKeyRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{19}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{22}
 }
 
 // TokenKeyResponse carries that key and its chain.
@@ -1171,7 +1551,7 @@ type TokenKeyResponse struct {
 
 func (x *TokenKeyResponse) Reset() {
 	*x = TokenKeyResponse{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[20]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1183,7 +1563,7 @@ func (x *TokenKeyResponse) String() string {
 func (*TokenKeyResponse) ProtoMessage() {}
 
 func (x *TokenKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[20]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1196,7 +1576,7 @@ func (x *TokenKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenKeyResponse.ProtoReflect.Descriptor instead.
 func (*TokenKeyResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{20}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *TokenKeyResponse) GetSpkiDer() []byte {
@@ -1241,7 +1621,7 @@ type MacRequest struct {
 
 func (x *MacRequest) Reset() {
 	*x = MacRequest{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[21]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1253,7 +1633,7 @@ func (x *MacRequest) String() string {
 func (*MacRequest) ProtoMessage() {}
 
 func (x *MacRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[21]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1266,7 +1646,7 @@ func (x *MacRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MacRequest.ProtoReflect.Descriptor instead.
 func (*MacRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{21}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *MacRequest) GetPurpose() string {
@@ -1314,7 +1694,7 @@ type MacResponse struct {
 
 func (x *MacResponse) Reset() {
 	*x = MacResponse{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[22]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1326,7 +1706,7 @@ func (x *MacResponse) String() string {
 func (*MacResponse) ProtoMessage() {}
 
 func (x *MacResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[22]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1339,7 +1719,7 @@ func (x *MacResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MacResponse.ProtoReflect.Descriptor instead.
 func (*MacResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{22}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *MacResponse) GetMac() []byte {
@@ -1359,7 +1739,7 @@ type PublicKeyRequest struct {
 
 func (x *PublicKeyRequest) Reset() {
 	*x = PublicKeyRequest{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[23]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1371,7 +1751,7 @@ func (x *PublicKeyRequest) String() string {
 func (*PublicKeyRequest) ProtoMessage() {}
 
 func (x *PublicKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[23]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1384,7 +1764,7 @@ func (x *PublicKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublicKeyRequest.ProtoReflect.Descriptor instead.
 func (*PublicKeyRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{23}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *PublicKeyRequest) GetPurpose() string {
@@ -1412,7 +1792,7 @@ type PublicKeyResponse struct {
 
 func (x *PublicKeyResponse) Reset() {
 	*x = PublicKeyResponse{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[24]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1424,7 +1804,7 @@ func (x *PublicKeyResponse) String() string {
 func (*PublicKeyResponse) ProtoMessage() {}
 
 func (x *PublicKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[24]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1437,7 +1817,7 @@ func (x *PublicKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublicKeyResponse.ProtoReflect.Descriptor instead.
 func (*PublicKeyResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{24}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *PublicKeyResponse) GetSpkiDer() []byte {
@@ -1509,7 +1889,7 @@ type DataKeyWrap struct {
 
 func (x *DataKeyWrap) Reset() {
 	*x = DataKeyWrap{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[25]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1521,7 +1901,7 @@ func (x *DataKeyWrap) String() string {
 func (*DataKeyWrap) ProtoMessage() {}
 
 func (x *DataKeyWrap) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[25]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1534,7 +1914,7 @@ func (x *DataKeyWrap) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DataKeyWrap.ProtoReflect.Descriptor instead.
 func (*DataKeyWrap) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{25}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *DataKeyWrap) GetPurpose() string {
@@ -1610,7 +1990,7 @@ type KeyCertificate struct {
 
 func (x *KeyCertificate) Reset() {
 	*x = KeyCertificate{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[26]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1622,7 +2002,7 @@ func (x *KeyCertificate) String() string {
 func (*KeyCertificate) ProtoMessage() {}
 
 func (x *KeyCertificate) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[26]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1635,7 +2015,7 @@ func (x *KeyCertificate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeyCertificate.ProtoReflect.Descriptor instead.
 func (*KeyCertificate) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{26}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *KeyCertificate) GetPurpose() string {
@@ -1684,7 +2064,7 @@ func (x *KeyCertificate) GetTrustSequence() int64 {
 // is its one writer, on a declaration that an operator signed with a publisher key (KeyRevocationDeclaration); the
 // signer, entry, exporter@ and ca read it. The operator and any free-text reason are in the audit fact, not here: this
 // kind is plain so that the publishers can read it. Its id is <target_kind>/<target>: kid/<recipient label of the kid>
-// for a key, and recipient/<label> or generation/<purpose>/<generation> (the last in the tenant of the data key) for the
+// for a key, and recipient/<label of the pair> or generation/<purpose>/<generation> (the last in the tenant of the data key) for the
 // targets that follow with their declarations. There is no target for a whole purpose: a declaration names keys.
 type KeyRevocation struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1698,7 +2078,7 @@ type KeyRevocation struct {
 
 func (x *KeyRevocation) Reset() {
 	*x = KeyRevocation{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[27]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1710,7 +2090,7 @@ func (x *KeyRevocation) String() string {
 func (*KeyRevocation) ProtoMessage() {}
 
 func (x *KeyRevocation) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[27]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1723,7 +2103,7 @@ func (x *KeyRevocation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeyRevocation.ProtoReflect.Descriptor instead.
 func (*KeyRevocation) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{27}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *KeyRevocation) GetTargetKind() string {
@@ -1770,7 +2150,7 @@ type PinReleaseRequest struct {
 
 func (x *PinReleaseRequest) Reset() {
 	*x = PinReleaseRequest{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[28]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1782,7 +2162,7 @@ func (x *PinReleaseRequest) String() string {
 func (*PinReleaseRequest) ProtoMessage() {}
 
 func (x *PinReleaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[28]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1795,7 +2175,7 @@ func (x *PinReleaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PinReleaseRequest.ProtoReflect.Descriptor instead.
 func (*PinReleaseRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{28}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *PinReleaseRequest) GetText() []byte {
@@ -1827,7 +2207,7 @@ type PinRelease struct {
 
 func (x *PinRelease) Reset() {
 	*x = PinRelease{}
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[29]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1839,7 +2219,7 @@ func (x *PinRelease) String() string {
 func (*PinRelease) ProtoMessage() {}
 
 func (x *PinRelease) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[29]
+	mi := &file_sluis_key_v2alpha1_key_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1852,7 +2232,7 @@ func (x *PinRelease) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PinRelease.ProtoReflect.Descriptor instead.
 func (*PinRelease) Descriptor() ([]byte, []int) {
-	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{29}
+	return file_sluis_key_v2alpha1_key_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *PinRelease) GetText() []byte {
@@ -1880,30 +2260,70 @@ const file_sluis_key_v2alpha1_key_proto_rawDesc = "" +
 	"programKey\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x02 \x01(\rR\n" +
-	"generation\"l\n" +
+	"generation\"\xb0\x01\n" +
 	"\x16RotateStoreKeyResponse\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\rR\n" +
 	"generation\x12\x18\n" +
 	"\aalready\x18\x02 \x01(\bR\aalready\x12\x18\n" +
-	"\aaudited\x18\x03 \x01(\bR\aaudited\"1\n" +
+	"\aaudited\x18\x03 \x01(\bR\aaudited\x12\x14\n" +
+	"\x05above\x18\x04 \x01(\rR\x05above\x12\x10\n" +
+	"\x03far\x18\x05 \x01(\rR\x03far\x12\x1a\n" +
+	"\bfinished\x18\x06 \x01(\bR\bfinished\"c\n" +
 	"\rRevokeRequest\x12 \n" +
-	"\vdeclaration\x18\x01 \x01(\fR\vdeclaration\"p\n" +
+	"\vdeclaration\x18\x01 \x01(\fR\vdeclaration\x120\n" +
+	"\x15even_if_keys_are_lost\x18\x02 \x01(\bR\x11evenIfKeysAreLost\"L\n" +
+	"\x13DescribeNodeRequest\x12\x12\n" +
+	"\x04node\x18\x01 \x01(\tR\x04node\x12!\n" +
+	"\fwait_seconds\x18\x02 \x01(\rR\vwaitSeconds\"\xd7\x04\n" +
+	"\x14DescribeNodeResponse\x12\x12\n" +
+	"\x04node\x18\x01 \x01(\tR\x04node\x12\x1c\n" +
+	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x19\n" +
+	"\bnode_key\x18\x03 \x01(\fR\anodeKey\x12\x12\n" +
+	"\x04kids\x18\x04 \x03(\tR\x04kids\x12'\n" +
+	"\x0frecipient_index\x18\x05 \x01(\rR\x0erecipientIndex\x12$\n" +
+	"\x0enode_key_index\x18\x06 \x01(\rR\fnodeKeyIndex\x12$\n" +
+	"\x0eslot_map_index\x18\a \x01(\rR\fslotMapIndex\x122\n" +
+	"\x15remove_unlisted_wraps\x18\b \x01(\bR\x13removeUnlistedWraps\x12\x1c\n" +
+	"\twithdrawn\x18\t \x01(\bR\twithdrawn\x12\x12\n" +
+	"\x04left\x18\n" +
+	" \x03(\tR\x04left\x12\x1b\n" +
+	"\tkeys_lost\x18\v \x01(\rR\bkeysLost\x12\x12\n" +
+	"\x04lost\x18\f \x03(\tR\x04lost\x12\x19\n" +
+	"\bmay_fall\x18\r \x01(\bR\amayFall\x12\x1f\n" +
+	"\vonly_stored\x18\x0e \x03(\tR\n" +
+	"onlyStored\x12#\n" +
+	"\runlisted_kids\x18\x0f \x03(\tR\funlistedKids\x12%\n" +
+	"\x0eunlisted_count\x18\x10 \x01(\rR\runlistedCount\x12\x1f\n" +
+	"\vring_unread\x18\x11 \x01(\bR\n" +
+	"ringUnread\x12)\n" +
+	"\x10keys_recoverable\x18\x12 \x01(\rR\x0fkeysRecoverable\"\xb6\x01\n" +
 	"\x0eRevokeResponse\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x122\n" +
 	"\x04keys\x18\x02 \x03(\v2\x1e.sluis.key.v2alpha1.RevokedKeyR\x04keys\x12\x18\n" +
-	"\aaudited\x18\x03 \x01(\bR\aaudited\"l\n" +
+	"\aaudited\x18\x03 \x01(\bR\aaudited\x12D\n" +
+	"\n" +
+	"recipients\x18\x04 \x03(\v2$.sluis.key.v2alpha1.RevokedRecipientR\n" +
+	"recipients\"~\n" +
+	"\x10RevokedRecipient\x12\x1c\n" +
+	"\trecipient\x18\x01 \x01(\tR\trecipient\x12\x18\n" +
+	"\aalready\x18\x02 \x01(\bR\aalready\x12\x18\n" +
+	"\aunknown\x18\x03 \x01(\bR\aunknown\x12\x18\n" +
+	"\apending\x18\x04 \x01(\bR\apending\"l\n" +
 	"\n" +
 	"RevokedKey\x12\x10\n" +
 	"\x03kid\x18\x01 \x01(\tR\x03kid\x12\x18\n" +
 	"\aalready\x18\x02 \x01(\bR\aalready\x12\x18\n" +
 	"\aunknown\x18\x03 \x01(\bR\aunknown\x12\x18\n" +
-	"\apending\x18\x04 \x01(\bR\apending\"\x87\x01\n" +
+	"\apending\x18\x04 \x01(\bR\apending\"\xa7\x01\n" +
 	"\x18KeyRevocationDeclaration\x12\x1a\n" +
 	"\bboundary\x18\x01 \x01(\tR\bboundary\x12\x12\n" +
 	"\x04kids\x18\x02 \x03(\tR\x04kids\x12\x16\n" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\x12#\n" +
-	"\rallow_unknown\x18\x04 \x01(\bR\fallowUnknown\"\x93\x01\n" +
+	"\rallow_unknown\x18\x04 \x01(\bR\fallowUnknown\x12\x1e\n" +
+	"\n" +
+	"recipients\x18\x05 \x03(\tR\n" +
+	"recipients\"\x93\x01\n" +
 	"\vSealRequest\x12\x18\n" +
 	"\apurpose\x18\x01 \x01(\tR\apurpose\x126\n" +
 	"\aaddress\x18\x02 \x01(\v2\x1c.sluis.type.v2alpha1.AddressR\aaddress\x12\x1c\n" +
@@ -2014,9 +2434,10 @@ const file_sluis_key_v2alpha1_key_proto_rawDesc = "" +
 	"\x03Mac\x12\x1e.sluis.key.v2alpha1.MacRequest\x1a\x1f.sluis.key.v2alpha1.MacResponse\x12X\n" +
 	"\tPublicKey\x12$.sluis.key.v2alpha1.PublicKeyRequest\x1a%.sluis.key.v2alpha1.PublicKeyResponse\x12g\n" +
 	"\x0ePutCertificate\x12).sluis.key.v2alpha1.PutCertificateRequest\x1a*.sluis.key.v2alpha1.PutCertificateResponse\x12U\n" +
-	"\bTokenKey\x12#.sluis.key.v2alpha1.TokenKeyRequest\x1a$.sluis.key.v2alpha1.TokenKeyResponse2\xcb\x01\n" +
+	"\bTokenKey\x12#.sluis.key.v2alpha1.TokenKeyRequest\x1a$.sluis.key.v2alpha1.TokenKeyResponse2\xae\x02\n" +
 	"\x0fKeyAdminService\x12O\n" +
-	"\x06Revoke\x12!.sluis.key.v2alpha1.RevokeRequest\x1a\".sluis.key.v2alpha1.RevokeResponse\x12g\n" +
+	"\x06Revoke\x12!.sluis.key.v2alpha1.RevokeRequest\x1a\".sluis.key.v2alpha1.RevokeResponse\x12a\n" +
+	"\fDescribeNode\x12'.sluis.key.v2alpha1.DescribeNodeRequest\x1a(.sluis.key.v2alpha1.DescribeNodeResponse\x12g\n" +
 	"\x0eRotateStoreKey\x12).sluis.key.v2alpha1.RotateStoreKeyRequest\x1a*.sluis.key.v2alpha1.RotateStoreKeyResponseB\xbc\x01\n" +
 	"\x16com.sluis.key.v2alpha1B\bKeyProtoP\x01Z.sluis.id/gen/go/sluis/key/v2alpha1;keyv2alpha1\xa2\x02\x03SKX\xaa\x02\x12Sluis.Key.V2alpha1\xca\x02\x12Sluis\\Key\\V2alpha1\xe2\x02\x1eSluis\\Key\\V2alpha1\\GPBMetadata\xea\x02\x14Sluis::Key::V2alpha1b\x06proto3"
 
@@ -2032,78 +2453,84 @@ func file_sluis_key_v2alpha1_key_proto_rawDescGZIP() []byte {
 	return file_sluis_key_v2alpha1_key_proto_rawDescData
 }
 
-var file_sluis_key_v2alpha1_key_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_sluis_key_v2alpha1_key_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_sluis_key_v2alpha1_key_proto_goTypes = []any{
 	(*RotateStoreKeyRequest)(nil),    // 0: sluis.key.v2alpha1.RotateStoreKeyRequest
 	(*RotateStoreKeyResponse)(nil),   // 1: sluis.key.v2alpha1.RotateStoreKeyResponse
 	(*RevokeRequest)(nil),            // 2: sluis.key.v2alpha1.RevokeRequest
-	(*RevokeResponse)(nil),           // 3: sluis.key.v2alpha1.RevokeResponse
-	(*RevokedKey)(nil),               // 4: sluis.key.v2alpha1.RevokedKey
-	(*KeyRevocationDeclaration)(nil), // 5: sluis.key.v2alpha1.KeyRevocationDeclaration
-	(*SealRequest)(nil),              // 6: sluis.key.v2alpha1.SealRequest
-	(*SealResponse)(nil),             // 7: sluis.key.v2alpha1.SealResponse
-	(*OpenItem)(nil),                 // 8: sluis.key.v2alpha1.OpenItem
-	(*OpenRequest)(nil),              // 9: sluis.key.v2alpha1.OpenRequest
-	(*OpenResponse)(nil),             // 10: sluis.key.v2alpha1.OpenResponse
-	(*SealGrantRequest)(nil),         // 11: sluis.key.v2alpha1.SealGrantRequest
-	(*SealGrantResponse)(nil),        // 12: sluis.key.v2alpha1.SealGrantResponse
-	(*OpenGrantRequest)(nil),         // 13: sluis.key.v2alpha1.OpenGrantRequest
-	(*OpenGrantResponse)(nil),        // 14: sluis.key.v2alpha1.OpenGrantResponse
-	(*SignRequest)(nil),              // 15: sluis.key.v2alpha1.SignRequest
-	(*SignResponse)(nil),             // 16: sluis.key.v2alpha1.SignResponse
-	(*PutCertificateRequest)(nil),    // 17: sluis.key.v2alpha1.PutCertificateRequest
-	(*PutCertificateResponse)(nil),   // 18: sluis.key.v2alpha1.PutCertificateResponse
-	(*TokenKeyRequest)(nil),          // 19: sluis.key.v2alpha1.TokenKeyRequest
-	(*TokenKeyResponse)(nil),         // 20: sluis.key.v2alpha1.TokenKeyResponse
-	(*MacRequest)(nil),               // 21: sluis.key.v2alpha1.MacRequest
-	(*MacResponse)(nil),              // 22: sluis.key.v2alpha1.MacResponse
-	(*PublicKeyRequest)(nil),         // 23: sluis.key.v2alpha1.PublicKeyRequest
-	(*PublicKeyResponse)(nil),        // 24: sluis.key.v2alpha1.PublicKeyResponse
-	(*DataKeyWrap)(nil),              // 25: sluis.key.v2alpha1.DataKeyWrap
-	(*KeyCertificate)(nil),           // 26: sluis.key.v2alpha1.KeyCertificate
-	(*KeyRevocation)(nil),            // 27: sluis.key.v2alpha1.KeyRevocation
-	(*PinReleaseRequest)(nil),        // 28: sluis.key.v2alpha1.PinReleaseRequest
-	(*PinRelease)(nil),               // 29: sluis.key.v2alpha1.PinRelease
-	(*v2alpha1.Address)(nil),         // 30: sluis.type.v2alpha1.Address
-	(*v2alpha1.Grant)(nil),           // 31: sluis.type.v2alpha1.Grant
-	(*timestamppb.Timestamp)(nil),    // 32: google.protobuf.Timestamp
+	(*DescribeNodeRequest)(nil),      // 3: sluis.key.v2alpha1.DescribeNodeRequest
+	(*DescribeNodeResponse)(nil),     // 4: sluis.key.v2alpha1.DescribeNodeResponse
+	(*RevokeResponse)(nil),           // 5: sluis.key.v2alpha1.RevokeResponse
+	(*RevokedRecipient)(nil),         // 6: sluis.key.v2alpha1.RevokedRecipient
+	(*RevokedKey)(nil),               // 7: sluis.key.v2alpha1.RevokedKey
+	(*KeyRevocationDeclaration)(nil), // 8: sluis.key.v2alpha1.KeyRevocationDeclaration
+	(*SealRequest)(nil),              // 9: sluis.key.v2alpha1.SealRequest
+	(*SealResponse)(nil),             // 10: sluis.key.v2alpha1.SealResponse
+	(*OpenItem)(nil),                 // 11: sluis.key.v2alpha1.OpenItem
+	(*OpenRequest)(nil),              // 12: sluis.key.v2alpha1.OpenRequest
+	(*OpenResponse)(nil),             // 13: sluis.key.v2alpha1.OpenResponse
+	(*SealGrantRequest)(nil),         // 14: sluis.key.v2alpha1.SealGrantRequest
+	(*SealGrantResponse)(nil),        // 15: sluis.key.v2alpha1.SealGrantResponse
+	(*OpenGrantRequest)(nil),         // 16: sluis.key.v2alpha1.OpenGrantRequest
+	(*OpenGrantResponse)(nil),        // 17: sluis.key.v2alpha1.OpenGrantResponse
+	(*SignRequest)(nil),              // 18: sluis.key.v2alpha1.SignRequest
+	(*SignResponse)(nil),             // 19: sluis.key.v2alpha1.SignResponse
+	(*PutCertificateRequest)(nil),    // 20: sluis.key.v2alpha1.PutCertificateRequest
+	(*PutCertificateResponse)(nil),   // 21: sluis.key.v2alpha1.PutCertificateResponse
+	(*TokenKeyRequest)(nil),          // 22: sluis.key.v2alpha1.TokenKeyRequest
+	(*TokenKeyResponse)(nil),         // 23: sluis.key.v2alpha1.TokenKeyResponse
+	(*MacRequest)(nil),               // 24: sluis.key.v2alpha1.MacRequest
+	(*MacResponse)(nil),              // 25: sluis.key.v2alpha1.MacResponse
+	(*PublicKeyRequest)(nil),         // 26: sluis.key.v2alpha1.PublicKeyRequest
+	(*PublicKeyResponse)(nil),        // 27: sluis.key.v2alpha1.PublicKeyResponse
+	(*DataKeyWrap)(nil),              // 28: sluis.key.v2alpha1.DataKeyWrap
+	(*KeyCertificate)(nil),           // 29: sluis.key.v2alpha1.KeyCertificate
+	(*KeyRevocation)(nil),            // 30: sluis.key.v2alpha1.KeyRevocation
+	(*PinReleaseRequest)(nil),        // 31: sluis.key.v2alpha1.PinReleaseRequest
+	(*PinRelease)(nil),               // 32: sluis.key.v2alpha1.PinRelease
+	(*v2alpha1.Address)(nil),         // 33: sluis.type.v2alpha1.Address
+	(*v2alpha1.Grant)(nil),           // 34: sluis.type.v2alpha1.Grant
+	(*timestamppb.Timestamp)(nil),    // 35: google.protobuf.Timestamp
 }
 var file_sluis_key_v2alpha1_key_proto_depIdxs = []int32{
-	4,  // 0: sluis.key.v2alpha1.RevokeResponse.keys:type_name -> sluis.key.v2alpha1.RevokedKey
-	30, // 1: sluis.key.v2alpha1.SealRequest.address:type_name -> sluis.type.v2alpha1.Address
-	30, // 2: sluis.key.v2alpha1.OpenItem.address:type_name -> sluis.type.v2alpha1.Address
-	8,  // 3: sluis.key.v2alpha1.OpenRequest.items:type_name -> sluis.key.v2alpha1.OpenItem
-	31, // 4: sluis.key.v2alpha1.SealGrantRequest.grant:type_name -> sluis.type.v2alpha1.Grant
-	31, // 5: sluis.key.v2alpha1.OpenGrantResponse.grant:type_name -> sluis.type.v2alpha1.Grant
-	32, // 6: sluis.key.v2alpha1.KeyCertificate.added_at:type_name -> google.protobuf.Timestamp
-	32, // 7: sluis.key.v2alpha1.KeyRevocation.revoked_at:type_name -> google.protobuf.Timestamp
-	6,  // 8: sluis.key.v2alpha1.KeyService.Seal:input_type -> sluis.key.v2alpha1.SealRequest
-	9,  // 9: sluis.key.v2alpha1.KeyService.Open:input_type -> sluis.key.v2alpha1.OpenRequest
-	11, // 10: sluis.key.v2alpha1.KeyService.SealGrant:input_type -> sluis.key.v2alpha1.SealGrantRequest
-	13, // 11: sluis.key.v2alpha1.KeyService.OpenGrant:input_type -> sluis.key.v2alpha1.OpenGrantRequest
-	15, // 12: sluis.key.v2alpha1.KeyService.Sign:input_type -> sluis.key.v2alpha1.SignRequest
-	21, // 13: sluis.key.v2alpha1.KeyService.Mac:input_type -> sluis.key.v2alpha1.MacRequest
-	23, // 14: sluis.key.v2alpha1.KeyService.PublicKey:input_type -> sluis.key.v2alpha1.PublicKeyRequest
-	17, // 15: sluis.key.v2alpha1.KeyService.PutCertificate:input_type -> sluis.key.v2alpha1.PutCertificateRequest
-	19, // 16: sluis.key.v2alpha1.KeyService.TokenKey:input_type -> sluis.key.v2alpha1.TokenKeyRequest
-	2,  // 17: sluis.key.v2alpha1.KeyAdminService.Revoke:input_type -> sluis.key.v2alpha1.RevokeRequest
-	0,  // 18: sluis.key.v2alpha1.KeyAdminService.RotateStoreKey:input_type -> sluis.key.v2alpha1.RotateStoreKeyRequest
-	7,  // 19: sluis.key.v2alpha1.KeyService.Seal:output_type -> sluis.key.v2alpha1.SealResponse
-	10, // 20: sluis.key.v2alpha1.KeyService.Open:output_type -> sluis.key.v2alpha1.OpenResponse
-	12, // 21: sluis.key.v2alpha1.KeyService.SealGrant:output_type -> sluis.key.v2alpha1.SealGrantResponse
-	14, // 22: sluis.key.v2alpha1.KeyService.OpenGrant:output_type -> sluis.key.v2alpha1.OpenGrantResponse
-	16, // 23: sluis.key.v2alpha1.KeyService.Sign:output_type -> sluis.key.v2alpha1.SignResponse
-	22, // 24: sluis.key.v2alpha1.KeyService.Mac:output_type -> sluis.key.v2alpha1.MacResponse
-	24, // 25: sluis.key.v2alpha1.KeyService.PublicKey:output_type -> sluis.key.v2alpha1.PublicKeyResponse
-	18, // 26: sluis.key.v2alpha1.KeyService.PutCertificate:output_type -> sluis.key.v2alpha1.PutCertificateResponse
-	20, // 27: sluis.key.v2alpha1.KeyService.TokenKey:output_type -> sluis.key.v2alpha1.TokenKeyResponse
-	3,  // 28: sluis.key.v2alpha1.KeyAdminService.Revoke:output_type -> sluis.key.v2alpha1.RevokeResponse
-	1,  // 29: sluis.key.v2alpha1.KeyAdminService.RotateStoreKey:output_type -> sluis.key.v2alpha1.RotateStoreKeyResponse
-	19, // [19:30] is the sub-list for method output_type
-	8,  // [8:19] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	7,  // 0: sluis.key.v2alpha1.RevokeResponse.keys:type_name -> sluis.key.v2alpha1.RevokedKey
+	6,  // 1: sluis.key.v2alpha1.RevokeResponse.recipients:type_name -> sluis.key.v2alpha1.RevokedRecipient
+	33, // 2: sluis.key.v2alpha1.SealRequest.address:type_name -> sluis.type.v2alpha1.Address
+	33, // 3: sluis.key.v2alpha1.OpenItem.address:type_name -> sluis.type.v2alpha1.Address
+	11, // 4: sluis.key.v2alpha1.OpenRequest.items:type_name -> sluis.key.v2alpha1.OpenItem
+	34, // 5: sluis.key.v2alpha1.SealGrantRequest.grant:type_name -> sluis.type.v2alpha1.Grant
+	34, // 6: sluis.key.v2alpha1.OpenGrantResponse.grant:type_name -> sluis.type.v2alpha1.Grant
+	35, // 7: sluis.key.v2alpha1.KeyCertificate.added_at:type_name -> google.protobuf.Timestamp
+	35, // 8: sluis.key.v2alpha1.KeyRevocation.revoked_at:type_name -> google.protobuf.Timestamp
+	9,  // 9: sluis.key.v2alpha1.KeyService.Seal:input_type -> sluis.key.v2alpha1.SealRequest
+	12, // 10: sluis.key.v2alpha1.KeyService.Open:input_type -> sluis.key.v2alpha1.OpenRequest
+	14, // 11: sluis.key.v2alpha1.KeyService.SealGrant:input_type -> sluis.key.v2alpha1.SealGrantRequest
+	16, // 12: sluis.key.v2alpha1.KeyService.OpenGrant:input_type -> sluis.key.v2alpha1.OpenGrantRequest
+	18, // 13: sluis.key.v2alpha1.KeyService.Sign:input_type -> sluis.key.v2alpha1.SignRequest
+	24, // 14: sluis.key.v2alpha1.KeyService.Mac:input_type -> sluis.key.v2alpha1.MacRequest
+	26, // 15: sluis.key.v2alpha1.KeyService.PublicKey:input_type -> sluis.key.v2alpha1.PublicKeyRequest
+	20, // 16: sluis.key.v2alpha1.KeyService.PutCertificate:input_type -> sluis.key.v2alpha1.PutCertificateRequest
+	22, // 17: sluis.key.v2alpha1.KeyService.TokenKey:input_type -> sluis.key.v2alpha1.TokenKeyRequest
+	2,  // 18: sluis.key.v2alpha1.KeyAdminService.Revoke:input_type -> sluis.key.v2alpha1.RevokeRequest
+	3,  // 19: sluis.key.v2alpha1.KeyAdminService.DescribeNode:input_type -> sluis.key.v2alpha1.DescribeNodeRequest
+	0,  // 20: sluis.key.v2alpha1.KeyAdminService.RotateStoreKey:input_type -> sluis.key.v2alpha1.RotateStoreKeyRequest
+	10, // 21: sluis.key.v2alpha1.KeyService.Seal:output_type -> sluis.key.v2alpha1.SealResponse
+	13, // 22: sluis.key.v2alpha1.KeyService.Open:output_type -> sluis.key.v2alpha1.OpenResponse
+	15, // 23: sluis.key.v2alpha1.KeyService.SealGrant:output_type -> sluis.key.v2alpha1.SealGrantResponse
+	17, // 24: sluis.key.v2alpha1.KeyService.OpenGrant:output_type -> sluis.key.v2alpha1.OpenGrantResponse
+	19, // 25: sluis.key.v2alpha1.KeyService.Sign:output_type -> sluis.key.v2alpha1.SignResponse
+	25, // 26: sluis.key.v2alpha1.KeyService.Mac:output_type -> sluis.key.v2alpha1.MacResponse
+	27, // 27: sluis.key.v2alpha1.KeyService.PublicKey:output_type -> sluis.key.v2alpha1.PublicKeyResponse
+	21, // 28: sluis.key.v2alpha1.KeyService.PutCertificate:output_type -> sluis.key.v2alpha1.PutCertificateResponse
+	23, // 29: sluis.key.v2alpha1.KeyService.TokenKey:output_type -> sluis.key.v2alpha1.TokenKeyResponse
+	5,  // 30: sluis.key.v2alpha1.KeyAdminService.Revoke:output_type -> sluis.key.v2alpha1.RevokeResponse
+	4,  // 31: sluis.key.v2alpha1.KeyAdminService.DescribeNode:output_type -> sluis.key.v2alpha1.DescribeNodeResponse
+	1,  // 32: sluis.key.v2alpha1.KeyAdminService.RotateStoreKey:output_type -> sluis.key.v2alpha1.RotateStoreKeyResponse
+	21, // [21:33] is the sub-list for method output_type
+	9,  // [9:21] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_sluis_key_v2alpha1_key_proto_init() }
@@ -2117,7 +2544,7 @@ func file_sluis_key_v2alpha1_key_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sluis_key_v2alpha1_key_proto_rawDesc), len(file_sluis_key_v2alpha1_key_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   30,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

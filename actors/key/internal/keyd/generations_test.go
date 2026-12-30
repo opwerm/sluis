@@ -219,8 +219,8 @@ func TestAnErasedKeyIsNotWrittenBackFromTheCache(t *testing.T) {
 	}
 }
 
-// There is a whole generation at the highest number, with a wrap for the node that does not open. A seal and a rotation do not wait for
-// a pass.
+// There are whole generations at high numbers that a node would take, and at the highest one, with wraps for the node that do not open. A
+// seal and a rotation do not wait for a pass.
 //
 // verifies: REQ-KEYS-340
 func TestANewestGenerationThatDoesNotOpenHoldsUpNothing(t *testing.T) {
@@ -228,7 +228,7 @@ func TestANewestGenerationThatDoesNotOpenHoldsUpNothing(t *testing.T) {
 		e := newTestEnv(t, "development")
 		a := e.startedNode(nodeOpts{})
 		newGeneration(t, a, "team", 1)
-		for _, g := range []uint32{math.MaxUint32, math.MaxUint32 - 1} {
+		for _, g := range []uint32{maxGenerationStep, maxGenerationStep - 1, math.MaxUint32} {
 			ref := teamKey(g)
 			e.store.put("data-key-wrap", "", keyItemID(ref), &keyv2alpha1.DataKeyWrap{Purpose: secretPurpose, Generation: g, Form: keyItemForm, Check: make([]byte, 48)})
 			e.store.put("data-key-wrap", "", wrapID(ref, a.srv.pairLabel, a.srv.pairLabel), &keyv2alpha1.DataKeyWrap{
@@ -326,6 +326,44 @@ func TestACallThatLookedBeforeAnotherMadeTheKeyMakesNoSecond(t *testing.T) {
 			t.Errorf("the facts are %v", whats(a))
 		}
 	})
+}
+
+// A rotation goes on from a generation that this node opens or that the KeyPlan names. An item of a key that this node does not open is
+// passed over, and when there is nothing else the rotation is refused.
+//
+// verifies: REQ-KEYS-340
+func TestARotationGoesOnFromAGenerationThatTheNodeOpens(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		real, least uint32
+		want        uint32 // 0: refused
+	}{
+		{"it opens the first one", 1, 0, 2},
+		{"it opens none, and the KeyPlan names one", 0, 3, 4},
+		{"it opens none, and the KeyPlan names none", 0, 0, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newTestEnv(t, "development")
+			a := e.startedNode(nodeOpts{})
+			if c.real > 0 {
+				newGeneration(t, a, "team", c.real)
+			}
+			e.junkGeneration(9)
+			if c.least > 0 {
+				leastOfTeam(e, c.least)
+			}
+			r, err := a.rotate("team", 0)
+			if c.want == 0 {
+				wantRefusalNamed(t, "a rotation", err, connect.CodeUnavailable, reasonWrap)
+				e.eachItem(teamKey(10), func(_, id string, _ *storev2alpha1.Item) { t.Errorf("%s was made", id) })
+				return
+			}
+			if err != nil || r.GetGeneration() != c.want {
+				t.Fatalf("the rotation: %v, %v; want generation %d", r, err, c.want)
+			}
+			wantSeals(t, "after the rotation", c.want, a)
+		})
+	}
 }
 
 // Generation 0 is no generation: an item with it is not of a key.

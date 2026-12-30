@@ -558,6 +558,52 @@ func TestTheFactsKeyLetsFailAreCountedAndTheOnesItFailsOnAreNot(t *testing.T) {
 	}
 }
 
+// The message of a kept fact goes through the real library: made again it keeps its id, and what a full spool refused is sent later, blocking,
+// unchanged and under that id, also by a process that did not make it. Nothing is counted as lost, for nothing is.
+//
+// verifies: REQ-KEYS-360
+func TestAKeptFactIsSentLaterUnderItsID(t *testing.T) {
+	ft := &flakyTransport{down: true}
+	ctx := context.Background()
+	start := func() emitter {
+		e, err := audit.New(audit.Config{Actor: "key", Boundary: "dev", Release: "0.0.0-dev", Transport: ft})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return emitter{e}
+	}
+	a := start()
+	ev := exampleOf(t, keyd.ActionRevoke)
+	id, first, err := a.Prepare(ctx, ev)
+	if err != nil || id == "" || len(ft.got) != 0 {
+		t.Fatalf("Prepare = %q, %v, and %d messages were sent", id, err, len(ft.got))
+	}
+	ev.MessageID, ev.Failure = id, !ev.Failure
+	again, record, err := a.Prepare(ctx, ev)
+	if err != nil || again != id || bytes.Equal(record, first) || !strings.Contains(string(record), id) {
+		t.Fatalf("made again: %q, %v, want the id %q and the new event", again, err, id)
+	}
+	if err := a.Send(ctx, id, record); err == nil {
+		t.Fatal("a send that the transport refused returned nil")
+	}
+	ft.down = false
+	b := start()
+	if err := b.Send(ctx, id, record); err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range ft.got {
+		if r.GetMessage().GetId() != id || !bytes.Equal(r.GetMessage().GetPayload(), record) || !r.GetBlocking() {
+			t.Errorf("message %d is %v", i, r)
+		}
+	}
+	if len(ft.got) != 2 || a.e.Lost()+b.e.Lost() != 0 {
+		t.Errorf("%d messages, %d and %d lost", len(ft.got), a.e.Lost(), b.e.Lost())
+	}
+	if _, _, err := a.Prepare(ctx, keyd.Event{Action: "key.unknown"}); err == nil {
+		t.Error("an action outside the table was made")
+	}
+}
+
 // verifies: REQ-SEC-034
 // A declaration of the most keys it may name, with thumbprints as long as the real ones and some that begin with `-` and
 // `_` (a thumbprint is base64url, so one in thirty-two does), becomes a record of the table through the real emitter:

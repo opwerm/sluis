@@ -43,8 +43,10 @@ func rotated(m *keyv2alpha1.RotateStoreKeyRequest) (of owner, path string) {
 }
 
 // RotateStoreKey makes the next generation of the key of a KV store or of a program. It is made above each generation that this node
-// has opened and above the least one of the KeyPlan. Of one that only another node has opened, this node may know nothing: the node that
-// refuses to seal is the one to ask.
+// has opened and above the least one of the KeyPlan, but not above one that is too far above the others (maxGenerationStep). When
+// every number that the nodes would take has an item already, none is made: a higher least generation is the way out.
+// Of one that only another node has opened, this node may know nothing: the node that refuses to seal is the one to ask. One whose item stands
+// above the new generation is in the answer, because the rotation is not finished then, or another node may seal under it until it starts again (standAbove).
 //
 // It is refused while the KeyPlan does not list this node: the new key would have no wrap that this node opens. Every
 // listed recipient has its key in the plan, so the new key opens for all of them.
@@ -82,25 +84,34 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 	if err != nil {
 		return nil, refuse(connect.CodeUnavailable, reasonStore, "")
 	}
-	newest, ok, err := s.newestOpened(wctx, of, items, set.makers)
+	newest, exists, opens, err := s.newestOpened(wctx, of, items, set.makers)
 	if err != nil {
 		return nil, refuse(connect.CodeUnavailable, reasonWrap, "")
 	}
-	if !ok && least == 0 {
+	if !exists && least == 0 {
 		path := "store"
 		if of.program != "" {
 			path = "program_key"
 		}
 		return nil, refuse(connect.CodeFailedPrecondition, reasonNoKey, path)
 	}
+	if !opens {
+		// The number of an item is no reason to go above it: it may leave no room for the next ones.
+		if least == 0 {
+			slog.Warn("no new generation is made: this node opens none of the key", "key", of.scope())
+			return nil, refuse(connect.CodeUnavailable, reasonWrap, "")
+		}
+		newest = 0
+	}
 	already := want == newest && newest >= least
+	var unread error // the listing after the write failed
 	if !already {
 		// Above each generation that there was: the number of one that is gone does not come back with another key.
 		next := nextGeneration(items, of, max(newest, least))
 		if next == 0 || (want != 0 && want != next) {
 			return nil, refuse(connect.CodeFailedPrecondition, reasonGeneration, "generation")
 		}
-		newest = next
+		newest = next // no more than one step above what the other nodes take, so they take it too
 		made, err := s.makeGeneration(wctx, keyRef{purpose: of.purpose(), generation: newest, store: of.store, program: of.program})
 		if err != nil {
 			reason := reasonStore
@@ -112,42 +123,90 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 			return nil, refuse(connect.CodeUnavailable, reason, "")
 		}
 		already = !made
+		s.cache.raise(of, newest)
+		// Listed again: what came while this call ran is not in the listing from before the write.
+		items, unread = s.listWraps(wctx, "", of.purpose(), store.Linearizable())
 	}
 	s.cache.putNewest(of, newest)
 	peer, _ := adminPeerOf(ctx)
 	out := &keyv2alpha1.RotateStoreKeyResponse{Generation: newest, Already: already}
+	if unread != nil {
+		// The generation stands, so this is no refusal: a repeat would make one more. The answer says that nobody looked.
+		slog.Error("the new generation is made, but the store could not be read after it: nobody knows if another one stands above it. Ask again for the same number",
+			"key", of.scope(), "generation", newest, "err", unread)
+	} else {
+		out.Above, out.Far = standAbove(items, of, newest)
+		out.Finished = out.Above == 0 // said in words of its own: an answer of a release that does not look says nothing
+	}
+	fields := map[string]any{"generation": int64(newest), "already": already, "node": s.cfg.Node, "peer_uid": int64(peer)}
+	if out.Far != 0 {
+		slog.Error("a generation stands more than 1024 above the new one. This node passes it over, and so does every node that starts. One that runs may seal under it: "+
+			"ask each one for the new generation, and restart the one that refuses. Do not put the number into the KeyPlan", "key", of.scope(), "generation", newest, "far", out.Far)
+	}
+	if out.Above != 0 {
+		fields["above"] = int64(out.Above)
+		slog.Error("a rotation is not finished: a generation that this rotation did not go above stands above the new one, and the nodes that open it seal under it. "+
+			"Put its number into least_generations of the KeyPlan, and rotate again directly after", "key", of.scope(), "generation", newest, "above", out.Above)
+	}
 	// The new key stands whatever the audit transport does, and the answer says when its fact is not durable.
-	out.Audited = s.auditBlocking(wctx, Event{Action: ActionStoreKeyRotate, BestEffort: true, Fields: withScope(map[string]any{
-		"generation": int64(newest), "already": already, "node": s.cfg.Node, "peer_uid": int64(peer),
-	}, of)}) == nil
+	out.Audited = s.auditBlocking(wctx, Event{Action: ActionStoreKeyRotate, BestEffort: true, Fields: withScope(fields, of)}) == nil
 	slog.Warn("the key of a KV store or of a program was rotated", "key", of.scope(), "generation", newest, "already", already, "peer_uid", peer, "audited", out.Audited)
 	return connect.NewResponse(out), nil
+}
+
+// standAbove says what has anything in the store above the newest generation, 0 when there is nothing.
+//
+// above is the highest one by one step at most. This node does not open it, it was too far above the newest one before the rotation, or it
+// came while the rotation ran. Another node may open it, and wraps it for this one at its next pass: then both seal under it again, and it may be the key of a withdrawn
+// node. The rotation is not refused for it: an item alone stops none.
+//
+// far is the lowest one that is further up. A node that starts passes it over. One that has opened it, when there was one between the two, is
+// held to it until it starts again (openedOf), whatever is made below it.
+func standAbove(items []wrapItem, of owner, newest uint32) (above, far uint32) {
+	for ref := range wrapsByKey("", items) {
+		switch g := ref.generation; {
+		case ref.owner() != of || g <= newest:
+		case withinStep(g, newest):
+			above = max(above, g)
+		case far == 0 || g < far:
+			far = g
+		}
+	}
+	return above, far
 }
 
 // closedTries is how many generations that do not open one rotation passes over. The next call goes on with the rest.
 const closedTries = 16
 
 // newestOpened is the newest generation of a key that this node opens, tried now: a rotation goes on from a key that it knows, and not
-// from the number of an item. When none opens it is the newest that there is.
-func (s *Server) newestOpened(ctx context.Context, of owner, items []wrapItem, makers map[string]*wrap.PairPublic) (newest uint32, ok bool, err error) {
+// from the number of an item. exists says that there is any, and opens that this one opens.
+func (s *Server) newestOpened(ctx context.Context, of owner, items []wrapItem, makers map[string]*wrap.PairPublic) (newest uint32, exists, opens bool, err error) {
 	for range closedTries {
-		if newest, ok = s.newestGenerations(items, makers)[of]; !ok || newest <= s.cache.openedOf(of) {
-			break
+		newest, exists = s.newestGenerations(ctx, items, makers)[of]
+		if !exists {
+			return 0, false, false, nil
+		}
+		if newest == 0 {
+			return 0, true, false, nil // it takes none of them
+		}
+		if newest <= s.cache.openedOf(of) {
+			return newest, true, true, nil
 		}
 		ref := keyRef{purpose: of.purpose(), generation: newest, store: of.store, program: of.program}
 		key, err := s.openOwn(ctx, ref)
 		if err == nil {
-			s.cache.put(ref, key)
-			break
+			s.cache.put(ref, key, s.plannedLeast(of))
+			s.cache.raise(of, newest)
+			return newest, true, true, nil
 		}
 		if connect.CodeOf(err) == connect.CodeUnavailable {
-			return 0, false, err
+			return 0, true, false, err
 		}
 		if _, closed := s.shutAt.Load(ref); !closed || errors.Is(err, errNotWrapped) {
 			break // it has no wrap for this node, or no generation opens
 		}
 	}
-	return newest, ok, nil
+	return newest, exists, false, nil
 }
 
 // makeGeneration makes the data key of ref with a wrap for every recipient, or opens the one that another node made first. It

@@ -349,6 +349,12 @@ actions:
       already: {items: ident, max: 64, required: true}
       pending: {items: ident, max: 64, required: true}
       unknown: {items: ident, max: 64, required: true}
+      # The labels of the pairs of the nodes that the declaration withdraws, and those of them that are not written yet. A
+      # declaration that names keys alone has neither.
+      recipients: {items: ident, max: 64}
+      pending_recipients: {items: ident, max: 64}
+      # The operator let the withdrawal go on although it could leave data keys that no other node opens.
+      even_if_keys_are_lost: {type: bool}
       reason: {type: word, required: true}
       # A declaration is a plain document and has no operator key and no seq: key@ no longer sends them, and a record of an
       # earlier release that carries them is still valid. `source` says where the declaration came from: config (the document
@@ -381,7 +387,7 @@ actions:
 
   # A key that key@ saw revoked and that the key revocation declaration of the config source no longer names (actors/key/internal/keyd/declaration.go).
   # The key stays revoked: a revocation is sticky. The fact is one for each removal, and the counter sluis_key_revocation_removed_total
-  # counts it; the page on either is a rule of the platform's alerting.
+  # counts it; the page on either is a rule of the platform's alerting. A withdrawn node has recipient/ and the label of its pair as kid.
   - name: key.revocation.removed
     roll_forward: none
     actor: key
@@ -418,6 +424,8 @@ actions:
       # The generation that is the newest one now, and whether it was there already.
       generation: {type: uint, required: true}
       already: {type: bool, required: true}
+      # A generation above it that the rotation did not go above: it is not finished.
+      above: {type: uint}
       node: {type: ident, required: true}
       peer_uid: {type: uint, required: true}
     example:

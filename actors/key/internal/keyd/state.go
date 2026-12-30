@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+
+	"sluis.id/kits/go/pinrelease"
 )
 
 // key@'s own durable local state is a directory that the platform makes for it (--state-dir: the key-store directory of
@@ -20,7 +22,8 @@ import (
 // alone, as it starts with no KeyRevocation item written yet; the items of KeyRevocation that store@ keeps are the other
 // record, and key@ reads the source again at every reload.
 //
-// The operator of a restore puts one more file there (restoremaker.go).
+// The audit fact of a declaration waits there in a file of its own until the audit transport has it (unsent.go). The operator of a restore puts
+// one more file there (restoremaker.go).
 
 // stickyFile is the file of the sticky set in the state directory.
 const stickyFile = "revocations.sticky"
@@ -68,10 +71,13 @@ func (s *Server) prepareState(save bool) error {
 	if maker != "" {
 		s.restorer.Store(&maker)
 	}
+	if save {
+		s.restoreUnsent()
+	}
 	return s.declarations.restore(s.cfg.StateDir)
 }
 
-// stickyEntry is one key that key@ has seen revoked.
+// stickyEntry is one key that key@ has seen revoked, or one recipient, whose name is stickyRecipient and its label.
 type stickyEntry struct {
 	reason string // the reason code of the declaration that revoked it
 	// fromSource says that the key was named by the document of the config source at some time, so that its disappearance
@@ -105,6 +111,14 @@ func flag01(b bool) string {
 	return "0"
 }
 
+// validSticky says whether a name of the sticky set is a key id or a recipient.
+func validSticky(name string) bool {
+	if label, ok := strings.CutPrefix(name, stickyRecipient); ok {
+		return pinrelease.IsPairLabel(label)
+	}
+	return kidPattern.MatchString(name)
+}
+
 // parseSticky reads the file strictly. A file that does not parse is an error: key@ does not start on a damaged file and
 // does not guess, because a guessed set is one the thief could have chosen; the operator removes it knowing why.
 func parseSticky(b []byte) (map[string]stickyEntry, error) {
@@ -115,7 +129,7 @@ func parseSticky(b []byte) (map[string]stickyEntry, error) {
 	out := map[string]stickyEntry{}
 	for _, l := range lines[1:] {
 		f := strings.Split(l, " ")
-		if len(f) != 4 || !kidPattern.MatchString(f[0]) || !slices.Contains(reasonCodes, f[1]) ||
+		if len(f) != 4 || !validSticky(f[0]) || !slices.Contains(reasonCodes, f[1]) ||
 			(f[2] != "0" && f[2] != "1") || (f[3] != "0" && f[3] != "1") {
 			return nil, errors.New("not a sticky set")
 		}

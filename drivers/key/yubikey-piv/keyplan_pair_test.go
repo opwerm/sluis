@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -91,6 +92,27 @@ func TestThePlanKeysAnswerForABoardOfAPlanThatNamesPairs(t *testing.T) {
 	// node_keys names the board by another P-384 half than the slot map's wrapping key.
 	other := node{name: a.name, key: a.key, wrap: p384(t)}
 	wantRefusedSource(t, "another P-384 half", reader(t, configDir(t, pairPlan(t, []node{other, b}, []node{other, b}, a, b))), b)
+}
+
+// A node that the declaration of the source withdraws by the label of its pair gets no answer, although the declaration does not name
+// its pin-release key, and it stays withdrawn when the declaration goes. The others are answered.
+//
+// verifies: REQ-KEYS-348
+func TestAWithdrawnNodeGetsNoAnswer(t *testing.T) {
+	a, b := board(t, "node-a"), board(t, "node-b")
+	all := []node{a, b}
+	dir := configDir(t, pairPlan(t, all, all, a, b))
+	k := reader(t, dir)
+	wantKey(t, k, a)
+	_, label := pairOfBoard(t, a)
+	put(t, dir, pinrelease.DeclarationFile, []byte("boundary: "+testBoundary+"\nkids: []\nrecipients: ["+label+"]\nreason: lost-board\n"))
+	wantUnlisted(t, "a withdrawn node", k, a.name)
+	wantKey(t, k, b)
+	if err := os.Remove(filepath.Join(dir, pinrelease.DeclarationFile)); err != nil {
+		t.Fatal(err)
+	}
+	wantUnlisted(t, "a declaration that was removed", k, a.name)
+	wantKey(t, k, b)
 }
 
 // A plan of an earlier release lists the thumbprints of the wrapping keys. The driver refuses the whole document, alone or
