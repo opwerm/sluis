@@ -309,10 +309,10 @@ On a board with SELinux enforcing (Rocky 10) the deploy ends its file work with 
 
 ## The console
 
-The [small console](/decisions/0111-a-small-console-shows-the-people-and-ends-access/) has a host of its own, with a front of `entry` of its own. **It is off until you install it, give it its pages and name its client.** A board without it runs as before.
+The [small console](/decisions/0111-a-small-console-shows-the-people-and-ends-access/) has a host of its own, with a front of `entry` of its own. **It is off until you install it and name its client.** A board without it runs as before.
 
-1. **Update `sluis-store`, `sluis-key` and `sluis-identity`,** then install the package `sluis-console` at the same version. It holds the actor `console`.
-2. **Put the pages in `/usr/share/sluis/console`,** owned by root, with `index.html` at the top. `entry` reads them once, at its start, so restart `sluis-entry-console@dev.service` after a change. No release carries the pages yet.
+1. **Update `sluis-store`, `sluis-key` and `sluis-identity`,** then install the package `sluis-console` at the same version. It holds the actor `console` and the pages, in `/usr/share/sluis/console`. The front is a unit of the package `sluis`, which must have the same version too.
+2. **Without packages, put the pages there yourself.** `just console-build` makes them in `console/dist`; the directory is owned by root, with `index.html` at the top. `entry` reads the pages once, at its start, so restart `sluis-entry-console@dev.service` after a change. The package does that itself for a front that runs.
 3. **Declare the client** in `InstallationClient`: public, for the sign-in of people, with the one redirect `https://<the console's host>/callback`. Then name it in `console_client` of the `Boundary` ([what that client must be](/reference/signed-config/#the-snapshot)). The host is used for nothing else.
 4. **Send the console's host to `/run/sluis/entry/dev-console.sock`** in the edge connector. The other hosts stay on `/run/sluis/entry/dev.sock`.
 5. **Start `sluis-console@dev.service` and `sluis-entry-console@dev.service`.** On the test boards, `SLUIS_BOARDS_CONSOLE=1` makes `boards-deploy` do it.

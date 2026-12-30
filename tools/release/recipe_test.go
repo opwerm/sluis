@@ -66,7 +66,7 @@ func runRecipe(t *testing.T, script, failOn string, env ...string) recipeRun {
 	}
 	logf := filepath.Join(dir, "log")
 	stub := "#!/bin/sh\necho \"$(basename \"$0\") $*\" >> \"$LOG\"\n[ -n \"$FAIL\" ] || exit 0\ncase \"$(basename \"$0\") $*\" in \"$FAIL\"*) exit 1 ;; esac\nexit 0\n"
-	for _, name := range []string{"go", "goreleaser", "docker", "gh"} {
+	for _, name := range []string{"go", "goreleaser", "docker", "gh", "just"} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(stub), 0o700); err != nil { //nolint:gosec // a test stand-in
 			t.Fatal(err)
 		}
@@ -168,6 +168,13 @@ func TestTheBuildRecipeMakesTheCatalogueAndFailsWhenTheGeneratorFails(t *testing
 	}
 	if run := runRecipe(t, script, "go run ./tools/release check-dist", "GORELEASER_CURRENT_TAG=v0.1.0-alpha.1"); !run.fail || lineStarts(run.log, "go run ./tools/gen/audit") >= 0 {
 		t.Errorf("a failing check-dist does not stop the build recipe before the catalogue: %v", run.log)
+	}
+	pages, pack := lineStarts(ok.log, "just console-build"), lineStarts(ok.log, "goreleaser")
+	if pages < 0 || pack < pages {
+		t.Errorf("the pages of the console are not built before the archives are packed: %v", ok.log)
+	}
+	if run := runRecipe(t, script, "just console-build", "GORELEASER_CURRENT_TAG=v0.1.0-alpha.1"); !run.fail || lineStarts(run.log, "goreleaser") >= 0 {
+		t.Errorf("a failing build of the pages does not stop the build recipe: %v", run.log)
 	}
 	if run := runRecipe(t, script, "goreleaser", "GORELEASER_CURRENT_TAG=v0.1.0-alpha.1"); !run.fail || lineStarts(run.log, "go run") >= 0 {
 		t.Errorf("a failing goreleaser does not stop the build recipe: %v", run.log)

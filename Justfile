@@ -850,6 +850,7 @@ release-snapshot: rust-toolchain
     export GORELEASER_CURRENT_TAG=v0.1.0-alpha.0
     # GoReleaser runs the SBOM command in dist/, so it is found on PATH.
     export PATH="$PWD/tools/release:$PATH"
+    just console-build
     tools/release/zig-wrappers.sh
     goreleaser release --timeout 100m --snapshot --clean --skip=publish,announce,validate --config .goreleaser.yaml
     go run ./tools/release check-dist -config .goreleaser.yaml -dist dist/release
@@ -867,6 +868,8 @@ release-build skip="announce,publish,validate" config=".goreleaser.yaml" arch=""
     unset GITHUB_TOKEN GH_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
     # GoReleaser runs the SBOM command in dist/, so it is found on PATH.
     export PATH="$PWD/tools/release:$PATH"
+    # The pages of the console, which the archive of its actor holds: from the packages of console/yarn.lock, and no script of one runs.
+    just console-build
     tools/release/zig-wrappers.sh
     # Every program for two architectures from the sources takes about an hour, which is GoReleaser's own limit.
     goreleaser release --timeout 100m --clean --skip={{ skip }} --config "{{ config }}"
@@ -1713,6 +1716,14 @@ local-passkey-smoke:
     CGO_ENABLED=0 go build -o dist/local/spine ./tests/e2e/spine
     CGO_ENABLED=0 go build -o dist/local/audit-search ./tools/harness/audit-search
     SSL_CERT_FILE=.cache/local/ca/ca.pem node tests/e2e/passkey/rig.mjs
+
+# The pages of the console in a real browser against the running local installation (`just local-up` first, with the identity provider of
+# `local-idp`): an operator signs in, ends one sign-in and everything, blocks somebody with a reason, removes a passkey, lifts the block and
+# signs out, and after each step a program of that person shows whether it is true (console/test/real/smoke.ts). The policy of the pages must
+# stop nothing, and no page may ask another host for anything. SLUIS_CONSOLE_SHOTS names a directory for pictures. For an installation of
+# its own, beside another one: `tests/e2e/console/run.sh all`. Needs a Chromium (CHROME) and `certutil`, as `local-passkey-smoke`.
+local-console-smoke: console-install
+    SSL_CERT_FILE="${SLUIS_CONSOLE_E2E_CA:-$PWD/.cache/local/ca/ca.pem}" node console/test/real/smoke.ts
 
 # The M2 proof against the running local installation (`just local-up` first): the CLI signs alice in through the forwarder,
 # entry, session, the upstream adapter and the identity provider; `sluis token --audience example-db` has exchange

@@ -57,7 +57,7 @@ The adapters are actors. atoom's drivers install at `/usr/bin/atoom-<id>`.
 | `sluis-identity` | The work actors other than `policy`, `entry`, `console`, `kv` and `programs`, the first-party adapters included | Built |
 | `sluis-kv` | The key-value service, so that a host without it does not install it | Built |
 | `sluis-programs` | The actor that serves [keys for other programs](/integrations/program-keys/) on a TCP port, so that a host without it does not install it | Built |
-| `sluis-console` | The actor `console`, so that a host without it does not install it, and the console's static bundle at `/usr/share/sluis/console` | The actor is built, the bundle is planned |
+| `sluis-console` | The actor `console`, so that a host without it does not install it, and the console's pages at `/usr/share/sluis/console`, with the licence texts of the packages in them. The front that serves the pages is a unit of `sluis`; an update of this package restarts it when it runs | Built |
 | `sluis-node` | The node agent | Planned |
 | `sluis-host` | The root host service, mainly for [SSH](/integrations/infrastructure-access/#ssh); it never listens on the network | Planned |
 | `sluis-install-boards` | The meta-package of the boards installation | Planned |

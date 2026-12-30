@@ -58,7 +58,7 @@
 #                               M1 spine on the boards, with the key driver of the run (software or yubikey-piv). cli/sluis, which
 #                               boards-unlock runs on the board, is staged whatever the set says, when it was built.
 #   SLUIS_BOARDS_CONSOLE        1 deploys the console and its front of entry too (default: not deployed, and stopped). Each board needs
-#                               the pages in /usr/share/sluis/console first: docs/runtimes/bare-metal.md, "The console".
+#                               the pages (just console-build) in /usr/share/sluis/console first: docs/runtimes/bare-metal.md, "The console".
 #   SLUIS_BOARDS_PROGRAMS       1 deploys programs too, which opens a port (default: not deployed, and stopped). Each board needs
 #                               /etc/sluis/programs-dev.env and a certificate first: docs/runtimes/bare-metal.md, "The port of
 #                               programs".

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -113,7 +114,13 @@ func AttachUnits(specs []Spec, dir string) error {
 		sort.Strings(s.Units)
 		sort.Slice(s.Extra, func(a, b int) bool { return s.Extra[a].Path < s.Extra[b].Path })
 		if len(s.Units) > 0 {
-			s.Scripts = UnitScripts(s.Name, s.Units, sysusers, tmpfiles)
+			// The front of the console is a unit of `sluis`, which reads the pages of this package at its start: with new pages it starts
+			// again, and without any it stops. On an upgrade with dnf the scripts of `sluis` run before these pages are there.
+			units := s.Units
+			if HoldsPages(*s) {
+				units = append(slices.Clone(units), pagesFront)
+			}
+			s.Scripts = UnitScripts(s.Name, units, sysusers, tmpfiles)
 		}
 	}
 	return nil

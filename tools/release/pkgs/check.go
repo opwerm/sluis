@@ -78,6 +78,9 @@ func installPrefixes(pkg string) []string {
 	if pkg == cardPackage {
 		res = append(res, cardDir)
 	}
+	if pkg == pagesPackage {
+		res = append(res, pagesDir)
+	}
 	return res
 }
 
@@ -324,6 +327,7 @@ func checkOne(pk *Pkg, s Spec, f Format, arch, pv string, in CheckInput, release
 	problems = append(problems, checkDeps(pk, s, f, pv, release)...)
 	problems = append(problems, checkFiles(pk, s)...)
 	problems = append(problems, checkExecs(pk, s, arch, in)...)
+	problems = append(problems, checkPages(pk, s, arch, in)...)
 	problems = append(problems, checkScripts(pk, s)...)
 	problems = append(problems, checkUnitExecs(pk)...)
 	problems = append(problems, checkJoinedGroups(pk)...)
@@ -454,6 +458,7 @@ func checkFiles(pk *Pkg, s Spec) []string {
 		case 'f':
 			want, ok := expect[f.Path]
 			switch {
+			case HoldsPages(s) && strings.HasPrefix(f.Path, pagesDir): // checkPages holds them to the archive
 			case !ok:
 				bad("holds %s, which the plan does not list", f.Path)
 			case f.Mode != want:
@@ -512,7 +517,7 @@ func dirAllowed(p string, prefixes []string) bool {
 }
 
 // PrivateDirs are the directories a package declares: the ones below /usr/libexec/sluis that its executables sit in, which the
-// packages of one release share, the one of its documentation, and those of the card files. An .rpm lists only the directories it declares, so `rpm -e`
+// packages of one release share, the one of its documentation, those of the card files and those of the pages of the console. An .rpm lists only the directories it declares, so `rpm -e`
 // removes the last owner's directory; a .deb has them all.
 func PrivateDirs(s Spec) []string {
 	set := map[string]bool{"/usr/share/doc/" + s.Name: true}
@@ -524,6 +529,11 @@ func PrivateDirs(s Spec) []string {
 	for _, x := range s.Extra {
 		if strings.HasPrefix(x.Path, cardDir) {
 			set[path.Dir(x.Path)], set[path.Dir(path.Dir(x.Path))] = true, true
+		}
+	}
+	if HoldsPages(s) {
+		for _, d := range pagesDirs() {
+			set[d] = true
 		}
 	}
 	var res []string

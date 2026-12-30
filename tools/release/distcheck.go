@@ -209,7 +209,7 @@ func readSums(path string) (map[string]string, error) {
 	return res, nil
 }
 
-// checkArchive reads one .tar.gz: the executable bin and LICENSE, nothing else; the executable is an ELF of the machine that holds the
+// checkArchive reads one .tar.gz: the executable bin and LICENSE, in the console's its pages too (pkgs.PagesProblems), and nothing else; the executable is an ELF of the machine that holds the
 // version, static or, with native, linked as a native one may be.
 func checkArchive(name string, body []byte, bin string, machine elf.Machine, version string, forbidden []string, native bool) []string {
 	var problems []string
@@ -220,6 +220,8 @@ func checkArchive(name string, body []byte, bin string, machine elf.Machine, ver
 	}
 	tr := tar.NewReader(zr)
 	seen := map[string]bool{}
+	holdsPages := strings.HasPrefix(name, pkgs.PagesArchive+"_")
+	pages := map[string][]byte{}
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -229,6 +231,16 @@ func checkArchive(name string, body []byte, bin string, machine elf.Machine, ver
 			return append(problems, name+": "+err.Error())
 		}
 		seen[h.Name] = true
+		if page, ok := pkgs.IsPage(h.Name); ok && holdsPages {
+			if h.Typeflag != tar.TypeReg {
+				bad("%s is not a regular file", h.Name)
+				continue
+			}
+			if pages[page], err = io.ReadAll(tr); err != nil {
+				bad("%v", err)
+			}
+			continue
+		}
 		switch h.Name {
 		case "LICENSE":
 		case bin:
@@ -245,6 +257,11 @@ func checkArchive(name string, body []byte, bin string, machine elf.Machine, ver
 			}
 		default:
 			bad("holds %s, which is neither %s nor LICENSE", h.Name, bin)
+		}
+	}
+	if holdsPages {
+		for _, p := range pkgs.PagesProblems(pages) {
+			bad("%s", p)
 		}
 	}
 	for _, want := range []string{bin, "LICENSE"} {

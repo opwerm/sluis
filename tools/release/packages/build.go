@@ -132,6 +132,13 @@ func (b *Builder) stage(work, arch string, s Spec) ([]stagedFile, time.Time, err
 		if e.ModTime.After(mtime) {
 			mtime = e.ModTime
 		}
+		for j, f := range PageFiles(e.Pages) {
+			p := filepath.Join(dir, fmt.Sprintf("page%d", j))
+			if err := os.WriteFile(p, []byte(f.Body), 0o600); err != nil {
+				return nil, mtime, err
+			}
+			res = append(res, stagedFile{Src: p, Dest: f.Path, Mode: f.Mode})
+		}
 		if licence == nil {
 			licence = e.Licence
 		}

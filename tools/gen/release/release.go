@@ -72,6 +72,9 @@ func (e Exec) ArchiveName() string {
 // HasImage is true for an actor and a driver. The command-line tool is a tarball only: no image is named sluis (ADR 0013).
 func (e Exec) HasImage() bool { return e.Kind() != "cli" }
 
+// Pages is true for the actor of the console, whose archive also holds the pages: they and the API that they call are of one version.
+func (e Exec) Pages() bool { return e.Dir == "actors/console" }
+
 // NativeTool is what GoReleaser runs in place of the Go tool for a native executable.
 func (e Exec) NativeTool() string { return nativeTool }
 
@@ -356,7 +359,16 @@ var archiveTmpl = tmpl("archive", `  - id: {{ .Name }}
     ids: [{{ .Name }}]
     formats: [tar.gz]
     name_template: "{{ .ArchiveName }}_{{"{{ .Version }}"}}_{{"{{ .Os }}"}}_{{"{{ .Arch }}"}}"
+{{- if .Pages }}
+    # The pages of the console, which `+"`just console-build`"+` makes before this runs (tools/release/pkgs/pages.go).
+    files:
+      - LICENSE
+      - src: console/dist/**
+        dst: pages
+        info: { mode: 0644, mtime: "{{"{{ .CommitDate }}"}}" }
+{{- else }}
     files: [LICENSE]
+{{- end }}
 `)
 
 // checksumFooter: the checksums. SHA256SUMS lists every archive; the .sha256 beside each archive is made by the step below, which

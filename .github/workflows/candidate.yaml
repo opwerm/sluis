@@ -83,6 +83,7 @@ jobs:
                 deploy/release/* | deploy/vendor/* | deploy/boards/units/* | deploy/boards/native* | deploy/verify/*) run=true ;;
                 tools/release/* | tools/verify/* | tools/gen/release/* | tools/gen/units/*) run=true ;;
                 kits/go/version/* | kits/rust/sluis-version/*) run=true ;;
+                console/scripts/* | console/package.json | console/yarn.lock | console/.yarnrc.yml) run=true ;;
                 .github/workflows/checks.yaml | .github/workflows/candidate.yaml | .github/workflows/native.yaml | .github/workflows/release.yaml) run=true ;;
               esac
             done <<<"$changed"
