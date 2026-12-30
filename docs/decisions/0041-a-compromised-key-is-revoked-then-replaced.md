@@ -11,6 +11,8 @@ Proposal: [issue #1341](https://github.com/truvity/sluis/issues/1341).
 
 > **Amended 2026-12-30 by [0112](/decisions/0112-a-stolen-board-is-withdrawn-by-one-declaration-and-only-the-keyplan-deletes-its-wraps/).** Under "The declaration": it may also name nodes, by the label of their pair. Under "Boards": the removal of a board is built, no wrap is deleted because of a revocation, and no wrap that a withdrawn board made for another one is opened. Its wraps go with the reviewed change of the `KeyPlan`.
 
+> **Amended 2026-12-31 by [0115](/decisions/0115-every-data-key-that-seals-gets-new-generations-and-an-operator-retires-the-old-ones/).** Under "Data keys": the actor that writes a value seals it again, not `key@`, and the generations are `key@`'s own, not a block of atoom. The old generation of the `grant` key goes by the retire command of 0115, not at once. None of this is built yet.
+
 ## Context
 
 A key is replaced on a suspected compromise, and a compromise is answered by revocation and a transition (see the [principles](/principles/) on rotation and on layered trust). This record says how, for every kind of key that sluis holds. Which keys exist and what each is for is [0006](/decisions/0006-keys-and-sealing/)'s.

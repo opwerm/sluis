@@ -111,6 +111,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0062](0062-a-revocation-declaration-reaches-key-through-one-admin-path-per-runtime-and-no-signer-relays-it.md) | A revocation declaration reaches `key@` through one admin path per runtime, and no `signer` relays it | core | Accepted; partly superseded by 0071 |
 | [0071](0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back.md) | No configuration is signed: each reader trusts the source it reads, and a revocation, once seen, is never taken back | core | Accepted |
 | [0112](0112-a-stolen-board-is-withdrawn-by-one-declaration-and-only-the-keyplan-deletes-its-wraps.md) | A stolen board is withdrawn by one declaration, and only the KeyPlan deletes its wraps | core | Accepted |
+| [0115](0115-every-data-key-that-seals-gets-new-generations-and-an-operator-retires-the-old-ones.md) | Every data key that seals gets new generations, and an operator retires the old ones | core | Accepted |
 
 ### Customers and the group's identity provider
 

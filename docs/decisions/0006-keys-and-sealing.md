@@ -25,6 +25,8 @@ Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
 
 > **Amended 2026-12-30 by [0101](/decisions/0101-stored-keys-are-closed-to-a-pair-of-a-post-quantum-key-and-a-p-384-key/).** Under "DataKeyWrap" and "Who may receive a wrap": on boards the id of a wrap is `<key>/<recipient>/<maker>`, one more item stands for the data key itself, and key@ opens a wrap only when a board that the `KeyPlan` lists proves that it made it.
 
+> **Amended 2026-12-31 by [0115](/decisions/0115-every-data-key-that-seals-gets-new-generations-and-an-operator-retires-the-old-ones/).** Under "Rotation" and "DataKeyWrap": every data key that seals gets new generations, and an operator retires the old ones, those of `evidence` excepted. None of this is built beyond the generations of a KV store's key and a program's key, and the rotation before the AES-GCM usage limit is not built either.
+
 ## Context
 
 Every token, certificate and signed log head that sluis makes is signed, and every secret it keeps is sealed. Three groups of readers constrain the algorithms: verifiers that do not belong to sluis (many OIDC libraries were written for RS256), standards that fix a set (the FAPI 2.0 Security Profile, section 5.4.1, names PS256, ES256 and EdDSA), and key stores (a cloud key service, a hardware key and a software key support different algorithms at very different speeds). The volume is low: a production installation of v1 saw about 25,000 tokens in 7 days, a peak of 0.8 a second, 95 % of them token exchange. Installations differ: AWS with a key service, small boards with a YubiKey in each board, a workstation with software keys for development.

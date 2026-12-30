@@ -1732,8 +1732,8 @@ requirements:
       - {kind: integration-test, ref: "signin seals and opens under credential with no grant, for staff-passkey alone; every other actor is refused by rule; another tenant's key fails; store@ takes it on StaffPasskey alone"}
   - id: REQ-KEYS-083
     area: KEYS
-    statement: "key@ MUST delete a generation of the chain data key of a tenant only after the longest time to live of a session chain has passed since that tenant's key last sealed under it."
-    rationale: "A chain must stay readable for its whole life, and nothing sealed under an older generation may outlive it (ADR 0006)."
+    statement: "key@ MUST delete a generation of the chain data key of a tenant that is not declared compromised only after the longest time to live of a session chain has passed since that tenant's key last sealed under it."
+    rationale: "A chain must stay readable for its whole life, and a compromised generation is the one that has to stop at once (ADR 0006, ADR 0041, ADR 0115)."
     level: MUST
     source: design-decision
     status: planned
@@ -1743,7 +1743,7 @@ requirements:
     standards: []
     issues: [1208]
     verification:
-      - {kind: integration-test, ref: "a generation of a tenant's chain key is kept for 90 days after its last seal and deleted after that, with a moved clock; the generations of another tenant are not affected"}
+      - {kind: integration-test, ref: "a generation that is not compromised is not retired until 90 days and 1 hour after the next one was made, with a moved clock; the generations of another tenant are not affected"}
   - id: REQ-KEYS-085
     area: KEYS
     statement: "signer MUST make a token-signing key active only after the lead time has passed since the key was written to the live key set."
@@ -1975,8 +1975,8 @@ requirements:
       - {kind: integration-test, ref: "per purpose (grant, cookie, chain): declare, then an Open under the old generation is refused and the new generation opens"}
   - id: REQ-KEYS-096
     area: KEYS
-    statement: "key@ MUST re-seal the values of a compromised generation of the data key under the new one as a paginated, asynchronous and idempotent job."
-    rationale: "The three properties are one job: it runs over a store of any size in pages, in the background, and is run again after a failure without harm; pseudonym seals nothing and evidence is append-only, so neither has a job (ADR 0041)."
+    statement: "The actor that writes values under a data or credential key MUST re-seal those of an older generation under the newest one as a paginated, asynchronous and idempotent job."
+    rationale: "It runs over a store of any size in pages and is run again after a failure without harm; key@ has no access to the items, and pseudonym and evidence have no job (ADR 0041, ADR 0115)."
     level: MUST
     source: design-decision
     status: planned
@@ -1986,7 +1986,7 @@ requirements:
     standards: []
     features: ["design"]
     verification:
-      - {kind: integration-test, ref: "stop the job half way and run it again: every value of a tenant's data key and of the boundary's data key opens under the new generation"}
+      - {kind: integration-test, ref: "stop the job half way and run it again: every person record and passkey of a tenant opens under the newest generation, and a second run moves nothing"}
   - id: REQ-KEYS-097
     area: KEYS
     statement: "The compromise of the cookie data key MUST end every browser session of the boundary at the next request."
@@ -2074,8 +2074,8 @@ requirements:
       - {kind: integration-test, ref: "a Seal that names the old generation is refused for each of the five purposes; on Lambda, after the time to live of the cache"}
   - id: REQ-KEYS-103
     area: KEYS
-    statement: "key@ MUST keep opening a compromised generation of a tenant's data key and of the boundary's data key until the re-seal job has rewritten every value sealed under it."
-    rationale: "The thief already holds the key, so refusing opens protects nothing and only takes the data offline (ADR 0041)."
+    statement: "key@ MUST keep opening a compromised generation of a tenant's data or credential key and of the boundary's data key until an operator retires it."
+    rationale: "The thief already holds the key, so refusing opens before the re-seal is over protects nothing and only takes the data offline (ADR 0041, ADR 0115)."
     level: MUST
     source: design-decision
     status: planned
@@ -2085,11 +2085,11 @@ requirements:
     standards: []
     features: ["design"]
     verification:
-      - {kind: integration-test, ref: "declare the data key: a value sealed before the declaration opens until the job ends and under the new generation after"}
+      - {kind: integration-test, ref: "declare the key: a value sealed before the declaration opens until the generation is retired, and under the new generation after its re-seal"}
   - id: REQ-KEYS-104
     area: KEYS
-    statement: "key@ MUST delete the wraps of a compromised generation of the data key when the re-seal job ends."
-    rationale: "The old generation must not outlive the values it sealed (ADR 0041)."
+    statement: "key@ MUST delete the wraps of a compromised generation of a data or credential key when an operator retires it after the re-seal."
+    rationale: "The old generation must not outlive the values it sealed, and only an operator knows that the re-seal is over (ADR 0041, ADR 0115)."
     level: MUST
     source: design-decision
     status: planned
@@ -2099,7 +2099,7 @@ requirements:
     standards: []
     features: ["design"]
     verification:
-      - {kind: integration-test, ref: "after the job the old wraps of the tenant's and the boundary's data key are gone and every value opens"}
+      - {kind: integration-test, ref: "after the retire the old wraps of the tenant's and the boundary's data key and of the credential key are gone and every re-sealed value opens"}
   - id: REQ-KEYS-105
     area: KEYS
     statement: "key@ MUST delete the existing wraps of a revoked recipient."
@@ -5192,3 +5192,108 @@ requirements:
       - actors/store/src/config/rules.rs
     verification:
       - {kind: test-vectors, ref: "tests/testdata/signed-config/plan-pair-cases.json: 4294901759 is accepted, 4294901760 and 4294967295 are refused, by both judges with the same words"}
+  - id: REQ-KEYS-378
+    area: KEYS
+    statement: "key@ MUST seal under the newest generation of every data key that seals."
+    rationale: "A new generation is of use only when new values go under it (ADR 0115)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: all
+    actors: [key]
+    standards: []
+    issues: [1366]
+    features: ["design"]
+    verification:
+      - {kind: integration-test, ref: "for each sealing purpose: with a second generation a seal uses it and a value of the first still opens; the mac key stays at its first"}
+  - id: REQ-KEYS-379
+    area: KEYS
+    statement: "key@ MUST make a new generation of a grant, cookie, chain, data, credential or evidence data key when root on a node asks for it by purpose, and by tenant for a tenant's key."
+    rationale: "A key that may have leaked has to be replaced on the day, one scope at a time (ADR 0115)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1366]
+    features: ["design"]
+    verification:
+      - {kind: integration-test, ref: "per purpose: a rotation makes the next generation of the named scope and of no other; mac and pseudonym are refused"}
+  - id: REQ-KEYS-380
+    area: KEYS
+    statement: "key@ MUST refuse to seal under a data key while the newest generation that it opens is below the one that least_generations of the KeyPlan names for its purpose and tenant."
+    rationale: "A generation that was given up must not come back into use (ADR 0101, ADR 0115)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1366]
+    features: ["design"]
+    verification:
+      - {kind: integration-test, ref: "an entry above the newest generation of a purpose refuses the seal, for a boundary key and for a tenant's key"}
+  - id: REQ-KEYS-381
+    area: KEYS
+    statement: "key@ MUST refuse to retire a generation of a data key unless it is the lowest one, a higher one opens, least_generations is above it and the wait of its purpose has passed since a higher one was made."
+    rationale: "A retired generation cannot be brought back without an archive (ADR 0115)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1366]
+    features: ["design"]
+    verification:
+      - {kind: integration-test, ref: "each condition alone refuses, an item without the time of its making included"}
+  - id: REQ-KEYS-382
+    area: KEYS
+    statement: "key@ MUST skip the wait of a retirement only when root marks a generation of the grant, cookie or chain data key as compromised."
+    rationale: "For these keys a forged value is the threat, and for the others an early retirement loses data (ADR 0041, ADR 0115)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1366]
+    features: ["design"]
+    verification:
+      - {kind: integration-test, ref: "the mark skips the wait and nothing else, is refused for every other purpose, and is in the audit record"}
+  - id: REQ-KEYS-383
+    area: KEYS
+    statement: "key@ MUST refuse to retire a generation of the evidence, mac or pseudonym data key."
+    rationale: "Evidence is append-only and kept for its retention, and the other two seal nothing (ADR 0115)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1366]
+    features: ["design"]
+    verification:
+      - {kind: integration-test, ref: "a retirement of each of the three is refused and no item of the key is deleted"}
+  - id: REQ-KEYS-384
+    area: KEYS
+    statement: "key@ MUST hold the generations of every data key that seals to the rule of REQ-KEYS-354 when it takes the newest one."
+    rationale: "A number that is far too high must leave room for the next rotations of every key, not only of a store's or a program's (ADR 0112, ADR 0115)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1366]
+    features: ["design"]
+    verification:
+      - {kind: integration-test, ref: "a generation too far above the others of a boundary key and of a tenant's key is passed over and reported"}
