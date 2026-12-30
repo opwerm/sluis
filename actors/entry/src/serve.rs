@@ -111,6 +111,44 @@ impl Peers {
     }
 }
 
+/// How long a socket may take to accept the check's connection.
+const REACH: Duration = Duration::from_secs(2);
+
+/// The health check of the console front: what its first call would need, the pages and the sockets of the actors it calls
+/// (`console`, and `store@` and key@ for the limits of calls). It connects and asks nothing, so it writes no audit record.
+///
+/// # Errors
+///
+/// What is missing, in one line.
+pub async fn check_console(cfg: &Config) -> Result<(), String> {
+    let mut missing = Vec::new();
+    match &cfg.bundle {
+        Some(dir) => {
+            if let Err(e) = Bundle::load(dir) {
+                missing.push(format!("the console's pages: {e:#}"));
+            }
+        }
+        None => missing.push("the console's pages: --bundle is needed".to_owned()),
+    }
+    for (name, path) in [
+        ("console", &cfg.sockets.console),
+        ("store@", &cfg.sockets.store),
+        ("key@", &cfg.sockets.key),
+    ] {
+        let why = match tokio::time::timeout(REACH, UnixStream::connect(path)).await {
+            Ok(Ok(_)) => continue,
+            Ok(Err(e)) => format!("{:?}", e.kind()),
+            Err(_) => "timed out".to_owned(),
+        };
+        missing.push(format!("{name}: {} unreachable ({why})", path.display()));
+    }
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(missing.join("; "))
+    }
+}
+
 /// Serves until `shutdown` resolves, then drains for at most 5 s.
 ///
 /// Each connection must come from the forwarder's uid in this boundary's block: `SO_PEERCRED`
@@ -316,4 +354,42 @@ fn listen(path: &Path, mode: u32, gid: Option<u32>) -> anyhow::Result<UnixListen
     }
     std::fs::rename(&tmp, path).context("put the socket in place")?;
     Ok(listener)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The health check of the console front says what a first call would lack, and passes when nothing is lacking.
+    #[tokio::test]
+    async fn the_console_front_is_healthy_only_with_its_pages_and_the_actors_it_calls() {
+        let dir = tempfile::tempdir().unwrap();
+        let pages = dir.path().join("pages");
+        std::fs::create_dir(&pages).unwrap();
+        let sockets = Sockets {
+            console: dir.path().join("console.sock"),
+            store: dir.path().join("store.sock"),
+            key: dir.path().join("key.sock"),
+            ..Sockets::under(dir.path(), "dev")
+        };
+        let cfg = Config {
+            boundary: "dev".to_owned(),
+            front: Front::Console,
+            socket: dir.path().join("entry.sock"),
+            socket_mode: 0o660,
+            socket_gid: None,
+            sockets,
+            bundle: Some(pages.clone()),
+            release: "test".to_owned(),
+        };
+        let why = check_console(&cfg).await.unwrap_err();
+        for name in ["pages", "console", "store@", "key@"] {
+            assert!(why.contains(name), "{name}: {why}");
+        }
+        std::fs::write(pages.join("index.html"), "<!doctype html>").unwrap();
+        let _listeners: Vec<_> = [&cfg.sockets.console, &cfg.sockets.store, &cfg.sockets.key]
+            .map(|p| UnixListener::bind(p).unwrap())
+            .into();
+        assert_eq!(check_console(&cfg).await, Ok(()));
+    }
 }

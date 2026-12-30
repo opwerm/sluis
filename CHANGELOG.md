@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The console's front of `entry` has a health check** ([The console](docs/runtimes/bare-metal.md#the-console)). `check` of that front asks that its pages load and that `console`, `store` and `key` answer a connection, and the compose files of the local harness use it. Before, a front without them was reported as running.
 - **A program that is over a limit of `programs` is told when to come back** ([The answers](docs/integrations/program-keys.md)): `Retry-After` has the seconds until a call of the minute is free again, and 1 for too many calls at once.
 - **One large item no longer stops a listing** ([The store API](docs/reference/store-api.md)). store@ now refuses a value of more than 1.5 MiB at its write, and ends a page of a listing by the size of its items too. Before, items of a few MiB together made an answer that no reader takes, which stopped sealing, rotation and the rewrap pass.
 - **A stolen board is not withdrawn on a count that failed** ([A stolen board](docs/reference/cli.md#a-stolen-board)). When the store does not list the data keys, `sluis key revoke --node` now says that they could not be counted and stops with `keys-not-counted`; `--even-if-keys-are-lost` goes on without the count. Before, key@ refused to describe the node, with the flag too. **For operators:** update the `sluis` command together with `key@`: an older command prints that 0 keys would be lost when nothing was counted.

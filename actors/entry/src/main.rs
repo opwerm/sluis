@@ -5,67 +5,84 @@ use std::path::PathBuf;
 use anyhow::{Context, bail};
 use clap::Arg;
 use entry::{Config, Front, Sockets};
-use sluis_kit::cli::{self, Commands, Flags, shutdown_signal};
+use sluis_kit::cli::{self, Commands, Flags, Refused, shutdown_signal};
 
 struct Entry;
 
+/// The instance that the flags name.
+fn config(f: &Flags) -> anyhow::Result<Config> {
+    let boundary = f.boundary.clone();
+    if boundary.is_empty() {
+        bail!("--boundary is needed");
+    }
+    let run_dir = PathBuf::from(
+        f.matches
+            .get_one::<String>("run-dir")
+            .cloned()
+            .unwrap_or_default(),
+    );
+    let (front, suffix) = match f.matches.get_one::<String>("front").map(String::as_str) {
+        Some("audit") => (Front::Audit, "-audit"),
+        Some("console") => (Front::Console, "-console"),
+        _ => (Front::Identity, ""),
+    };
+    let socket = if f.socket.as_os_str().is_empty() {
+        run_dir
+            .join("entry")
+            .join(format!("{boundary}{suffix}.sock"))
+    } else {
+        f.socket.clone()
+    };
+    let mode = f
+        .matches
+        .get_one::<String>("socket-mode")
+        .map(|m| u32::from_str_radix(m, 8))
+        .transpose()
+        .context("--socket-mode: an octal mode such as 660")?
+        .unwrap_or(0o660);
+    let group = f
+        .matches
+        .get_one::<String>("socket-gid")
+        .map(|g| g.parse::<u32>())
+        .transpose()
+        .context("--socket-gid: a numeric group id")?;
+    let sockets = Sockets::under(&run_dir, &boundary);
+    let bundle = f
+        .matches
+        .get_one::<String>("bundle")
+        .filter(|b| !b.is_empty())
+        .map(PathBuf::from);
+    Ok(Config {
+        boundary,
+        front,
+        socket,
+        socket_mode: mode,
+        socket_gid: group,
+        sockets,
+        bundle,
+        release: sluis_version::VERSION.to_owned(),
+    })
+}
+
 impl Commands for Entry {
     async fn serve(&self, f: Flags) -> anyhow::Result<()> {
-        let boundary = f.boundary.clone();
-        if boundary.is_empty() {
-            bail!("--boundary is needed");
+        entry::serve(config(&f)?, shutdown_signal()).await
+    }
+
+    /// The console front alone: the health of the other two is the forwarder's probe through the identity front.
+    async fn check(&self, f: Flags) -> Option<anyhow::Result<()>> {
+        let cfg = match config(&f) {
+            Ok(cfg) => cfg,
+            Err(e) => return Some(Err(e)),
+        };
+        if cfg.front != Front::Console {
+            return None;
         }
-        let run_dir = PathBuf::from(
-            f.matches
-                .get_one::<String>("run-dir")
-                .cloned()
-                .unwrap_or_default(),
-        );
-        let (front, suffix) = match f.matches.get_one::<String>("front").map(String::as_str) {
-            Some("audit") => (Front::Audit, "-audit"),
-            Some("console") => (Front::Console, "-console"),
-            _ => (Front::Identity, ""),
-        };
-        let socket = if f.socket.as_os_str().is_empty() {
-            run_dir
-                .join("entry")
-                .join(format!("{boundary}{suffix}.sock"))
-        } else {
-            f.socket.clone()
-        };
-        let mode = f
-            .matches
-            .get_one::<String>("socket-mode")
-            .map(|m| u32::from_str_radix(m, 8))
-            .transpose()
-            .context("--socket-mode: an octal mode such as 660")?
-            .unwrap_or(0o660);
-        let group = f
-            .matches
-            .get_one::<String>("socket-gid")
-            .map(|g| g.parse::<u32>())
-            .transpose()
-            .context("--socket-gid: a numeric group id")?;
-        let sockets = Sockets::under(&run_dir, &boundary);
-        let bundle = f
-            .matches
-            .get_one::<String>("bundle")
-            .filter(|b| !b.is_empty())
-            .map(PathBuf::from);
-        entry::serve(
-            Config {
-                boundary,
-                front,
-                socket,
-                socket_mode: mode,
-                socket_gid: group,
-                sockets,
-                bundle,
-                release: sluis_version::VERSION.to_owned(),
-            },
-            shutdown_signal(),
+        Some(
+            entry::check_console(&cfg)
+                .await
+                .map_err(|why| Refused(why).into()),
         )
-        .await
     }
 }
 

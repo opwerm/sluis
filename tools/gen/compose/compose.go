@@ -125,8 +125,8 @@ var actorSpecs = map[string]actorSpec{
 	"policy": {Socket: true, Check: true},
 	// kv: as policy. No route of entry leads to it yet, so nothing outside the project reaches it.
 	"kv": {Socket: true, Check: true},
-	// entry has no check command: its health is the forwarder's probe through it. The console is asked by the front of its own host
-	// (consoleFront), so the identity front cannot open its socket.
+	// The identity front has no check command: its health is the forwarder's probe through it. The console is asked by the front of its
+	// own host (consoleFront), so the identity front cannot open its socket; the forwarder probes nothing there, so that front has one.
 	"entry": {Socket: true, Joins: []string{"harness-forwarder"}, OtherFront: []string{"console"}},
 	// The adapter reads its client secret through store@ (UpstreamSecret, REQ-ISO-106): it has no credential volume.
 	"adapter-upstream-oidc": {Socket: true, Check: true, Egress: true},
@@ -500,6 +500,8 @@ func (p *plan) consoleFront(b boundary, fwd uint32, auditDir func() (string, str
 	s.Binds = []string{"${SLUIS_CONSOLE_BUNDLE:-../../dist/local/console}:" + consoleBundle + ":ro"}
 	s.GroupAdd = append(s.GroupAdd, p.keyCallerGID("entry"), p.uid("driver-writer-spool"), fwd)
 	slices.Sort(s.GroupAdd)
+	s.Health = append([]string{"/sluis", "check"}, s.Command[1:]...)
+	p.hasHlth[s.Name] = true
 	return s
 }
 

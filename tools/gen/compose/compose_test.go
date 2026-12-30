@@ -447,6 +447,7 @@ func TestTheConsoleFrontReachesTheConsoleAndNothingOfThePerson(t *testing.T) {
 	svcs := services(t, generate(t)["compose.yaml"])
 	front := svcs["entry-console"]
 	for _, w := range []string{`"--front", "console"`, `"--socket", "/run/sluis/entry/dev-console.sock"`, `"--bundle", "/usr/share/sluis/console"`,
+		`test: ["CMD", "/sluis", "check", "--boundary", "dev", "--front", "console"`,
 		"run-console:/run/sluis/console:ro", "run-store:/run/sluis/store:ro", "key-entry:/run/sluis/key/dev/entry:ro", ":/usr/share/sluis/console:ro", "network_mode: none"} {
 		if !strings.Contains(front, w) {
 			t.Errorf("the console front lacks %s:\n%s", w, front)
