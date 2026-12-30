@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -149,12 +150,19 @@ func (s *Server) callOf(ctx context.Context, r *http.Request) (*call, *connect.E
 	}}, nil
 }
 
-// overLimit is the answer to a call over a limit.
+// overLimit is the answer to a call over a limit, with Retry-After where the time is known.
 func (s *Server) overLimit(ctx context.Context, c *call, o *over) *connect.Error {
+	var out *connect.Error
 	if o.tell {
-		return s.deny(ctx, c, connect.CodeResourceExhausted, wordRate, "", fact{why: o.why, silent: o.silent})
+		out = s.deny(ctx, c, connect.CodeResourceExhausted, wordRate, "", fact{why: o.why, silent: o.silent})
+	} else {
+		out = refusal.New(connect.CodeResourceExhausted, wordRate, "")
 	}
-	return refusal.New(connect.CodeResourceExhausted, wordRate, "")
+	// A refusal whose record failed is another answer, and says no time.
+	if o.retry > 0 && out.Code() == connect.CodeResourceExhausted {
+		out.Meta().Set("Retry-After", strconv.Itoa(o.retry))
+	}
+	return out
 }
 
 // contained runs f and says whether it came to its end. A panic is logged by its type and by where it was, never by its value,

@@ -61,7 +61,7 @@ Two kinds of answer look alike and are not: one says *not now*, the other says *
 | `unavailable` | `store`, `key`, `policy` | A part of sluis does not answer, or has not read the newest configuration | Wait |
 | `unavailable` | `wrap` | This board is new and has no copy of your key yet | Wait, or ask another board |
 | `unavailable` | `record` | The call could not be written to the audit log | Wait |
-| `resource_exhausted` | `rate` | More than 60 calls in a minute, or more than 10 at once, or the service is busy with 100 calls of all programs | Wait a minute, and open values in batches |
+| `resource_exhausted` | `rate` | More than 60 calls in a minute, or more than 10 at once, or the service is busy with 100 calls of all programs | Wait the seconds that `Retry-After` names, and open values in batches. It is the whole seconds until a call of the minute is free again, and 1 for too many at once ([REQ-KEYS-366](/requirements/keys/#REQ-KEYS-366)). An answer without the header names no time: wait a minute |
 | `unauthenticated` | `token` | The token is missing, over, or not good here | Read the file again and try once more. Then tell the operator |
 | `permission_denied` | `rule` | Your ServiceAccount may not do this with one of the keys | Stop. The operator changes the list |
 | `permission_denied` | `open` | The value does not open with this scope and address, or it is damaged | Stop. Trying again does not help |

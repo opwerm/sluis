@@ -4520,6 +4520,21 @@ requirements:
     tests: [actors/programs/internal/programsd/service_test.go, actors/programs/internal/programsd/limits_test.go]
     verification:
       - {kind: integration-test, ref: "the eleventh call at once and the sixty-first in any minute are refused with resource_exhausted, while another identity goes on; the hundred and first of all at once is refused"}
+  - id: REQ-KEYS-366
+    area: KEYS
+    statement: "A refusal of `programs` over a limit of calls MUST carry Retry-After in whole seconds, the time until a call of the minute is free, or 1 for too many at once."
+    rationale: "A program that is told when to come back neither hammers the service nor waits longer than it has to (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    tests: [actors/programs/internal/programsd/service_test.go]
+    verification:
+      - {kind: integration-test, ref: "the header of the refusal of the eleventh call at once and of the sixty-first in a minute, over the wire"}
   - id: REQ-KEYS-327
     area: KEYS
     statement: "`programs` MUST NOT serve a boundary whose environment is not `development` while its unit has a network of its own."
