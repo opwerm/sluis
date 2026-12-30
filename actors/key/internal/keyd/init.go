@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -250,7 +251,7 @@ func (s *Server) Init(ctx context.Context) error {
 	if err := s.loadPair(); err != nil {
 		return err
 	}
-	if err := s.publishCertificate(ctx); err != nil {
+	if err := s.firstWrite(ctx); err != nil {
 		return err
 	}
 	// The key revocation declaration of the source, read once at the start, so that a revocation published while key@ was
@@ -329,6 +330,35 @@ func (s *Server) ensureKeys(ctx context.Context, plan *configv2alpha1.KeyPlan) e
 	s.wrappingID = w.keyID
 	s.recipient = recipientLabel(w.keyID)
 	return nil
+}
+
+// startWait is how long a start waits for store@, and startRetry how often it asks. The two start at the same time, and store@ makes
+// its socket when it has read its own configuration. After that the start fails, and the service manager tries again.
+const (
+	startWait  = 15 * time.Second
+	startRetry = 200 * time.Millisecond
+)
+
+// firstWrite is publishCertificate, the first call to store@ of a start, tried again while store@ does not answer.
+func (s *Server) firstWrite(ctx context.Context) error {
+	wait := time.NewTimer(startWait)
+	defer wait.Stop()
+	for tries := 0; ; tries++ {
+		err := s.publishCertificate(ctx)
+		if connect.CodeOf(err) != connect.CodeUnavailable {
+			return err
+		}
+		if tries == 0 {
+			slog.Info("waiting for store@", "err", err)
+		}
+		select {
+		case <-time.After(startRetry):
+		case <-wait.C:
+			return err
+		case <-ctx.Done():
+			return err
+		}
+	}
 }
 
 // publishCertificate writes this node's wrapping public key as KeyCertificate wrapping/<recipient> with Apply,
