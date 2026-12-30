@@ -145,7 +145,7 @@ jobs:
             ~/.cache/zig
             target/
             .cache/rqlite
-          key: release-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+          key: release-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml', 'tools/ci/source-times.sh') }}
           restore-keys: |
             release-${{ runner.os }}-
       - run: devbox run -- shellcheck deploy/verify/*.sh tools/release/*.sh

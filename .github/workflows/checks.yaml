@@ -417,7 +417,7 @@ jobs:
             ~/.cache/zig
             target/
             .cache/rqlite
-          key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+          key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml', 'tools/ci/source-times.sh') }}
           restore-keys: |
             smokes-${{ runner.os }}-
       # The credential driver is the real program in the unit that systemd gives its credentials to (not a stand-in that cats the
@@ -463,9 +463,11 @@ jobs:
             ~/.cache/zig
             target/
             .cache/rqlite
-          key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+          key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml', 'tools/ci/source-times.sh') }}
           restore-keys: |
             smokes-${{ runner.os }}-
+      # So that Cargo compiles only what differs from the restored build (tools/ci/source-times.sh). This job saves no cache.
+      - run: tools/ci/source-times.sh apply target/.sources
       - name: The upstream, Keycloak 26.8 with an empty realm
         run: |
           set -euo pipefail
@@ -530,9 +532,12 @@ jobs:
             ~/.cache/zig
             target/
             .cache/rqlite
-          key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+          key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml', 'tools/ci/source-times.sh') }}
           restore-keys: |
             smokes-${{ runner.os }}-
+      # So that Cargo compiles only what differs from the restored build (tools/ci/source-times.sh). The run that saves the cache
+      # (the step at the end) compiles the whole workspace instead, so nothing is carried from one saved cache to the next.
+      - run: tools/ci/source-times.sh ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' && 'record' || 'apply' }} target/.sources
       - name: The upstream, Keycloak 26.8 with the realm of the test users
         run: |
           echo "SLUIS_KEYCLOAK_SECRETS=$RUNNER_TEMP/upstream.env" >>"$GITHUB_ENV"
@@ -609,9 +614,11 @@ jobs:
             ~/.cache/zig
             target/
             .cache/rqlite
-          key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+          key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml', 'tools/ci/source-times.sh') }}
           restore-keys: |
             smokes-${{ runner.os }}-
+      # So that Cargo compiles only what differs from the restored build (tools/ci/source-times.sh). This job saves no cache.
+      - run: tools/ci/source-times.sh apply target/.sources
       - name: The upstream, Keycloak 26.8 with the realm of the test users
         run: |
           echo "SLUIS_KEYCLOAK_SECRETS=$RUNNER_TEMP/upstream.env" >>"$GITHUB_ENV"
@@ -672,9 +679,11 @@ jobs:
             ~/.cache/zig
             target/
             .cache/rqlite
-          key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+          key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml', 'tools/ci/source-times.sh') }}
           restore-keys: |
             smokes-${{ runner.os }}-
+      # So that Cargo compiles only what differs from the restored build (tools/ci/source-times.sh). This job saves no cache.
+      - run: tools/ci/source-times.sh apply target/.sources
       - name: The upstream, Keycloak 26.8 with the realm of the test users
         run: |
           echo "SLUIS_KEYCLOAK_SECRETS=$RUNNER_TEMP/upstream.env" >>"$GITHUB_ENV"
@@ -779,9 +788,13 @@ jobs:
             ~/.cache/zig
             target/
             .cache/rqlite
-          key: release-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+          key: release-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml', 'tools/ci/source-times.sh') }}
           restore-keys: |
             release-${{ runner.os }}-
+      # As in the job `smokes`: the run that saves the cache compiles the whole workspace, every other one what differs from it.
+      # GoReleaser builds one package at a time, so each unchanged one is a compile and a link that the run does not wait for.
+      - if: ${{ steps.scope.outputs.run == 'true' }}
+        run: tools/ci/source-times.sh ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' && 'record' || 'apply' }} target/.sources
       - if: ${{ steps.scope.outputs.run == 'true' }}
         run: devbox run -- shellcheck tools/release/*.sh
       # The upstream the smokes need, made as the job smokes makes it.
