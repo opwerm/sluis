@@ -221,9 +221,12 @@ func (c *consoles) oneMore(p *sessionsTab) string {
 	return all["refresh_token"].(string)
 }
 
-// copiesOf puts n more items like the one of the id, with the same indexes, under ids that begin with prefix.
+// copiesOf puts n more items like the one of the id, with the same indexes, under ids that begin with prefix. The calls that follow have
+// no deadline: a server gives a call 30 seconds, and how much ends in them is a matter of the machine. TestTheConsoleSaysWhenTheTimeRanOut
+// is about the time.
 func (e *env) copiesOf(kind, id, prefix string, n int) {
 	e.t.Helper()
+	e.console, e.sessions = e.svc, e.svc
 	e.store.mu.Lock()
 	defer e.store.mu.Unlock()
 	from := e.store.items[key(kind, testTenant, id)]
@@ -423,18 +426,18 @@ func (c *consoles) restarted() *sessiond.Service {
 	return s
 }
 
-// hurried is a context whose deadline moves close while a call runs.
+// hurried is a context whose deadline moves close while a call runs. It is always the same time ahead, so a slow machine neither
+// reaches it nor comes nearer to it.
 type hurried struct {
 	context.Context
-	at atomic.Pointer[time.Time]
+	left atomic.Int64
 }
 
-func (h *hurried) Deadline() (time.Time, bool) { return *h.at.Load(), true }
-
-func (h *hurried) in(d time.Duration) {
-	t := time.Now().Add(d)
-	h.at.Store(&t)
+func (h *hurried) Deadline() (time.Time, bool) {
+	return time.Now().Add(time.Duration(h.left.Load())), true
 }
+
+func (h *hurried) in(d time.Duration) { h.left.Store(int64(d)) }
 
 // When the time of the call runs out, the sign-in is over already, so what is left under it is dead, and the answer says that not
 // all has ended. The two steps for everything end the rest.
