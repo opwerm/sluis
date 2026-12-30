@@ -906,6 +906,36 @@ flow('the block is read again before it is lifted, and another one than the page
   assert.ok(!names(s).includes('release'));
 });
 
+flow('the question of a block grows old, and is read again before the block can be lifted', async (s) => {
+  // By the clock of this computer: one that is wrong keeps no block.
+  await s.page.clock.install({ time: new Date(s.fake.now().getTime() + 3_600_000) });
+  await askFor(s, CAROL, 'Lift the block');
+  const lift = dialog(s).getByRole('button', { name: 'Lift the block' });
+  await s.page.clock.runFor(4 * 60_000);
+  assert.equal(await lift.getAttribute('aria-disabled'), 'false');
+  await lift.focus();
+  Object.assign(s.fake.person('corp/1043'), { hold: { reason: 'Seen in another country', heldBy: ['corp/1080'] } });
+  await s.page.clock.runFor(2 * 60_000);
+  await dialog(s).getByText('This question was open for more than 5 minutes.').waitFor();
+  assert.equal(await lift.count(), 0);
+  assert.equal(await focused(s), 'H1 Lift the block?');
+  assert.equal(await s.overflow(), 0);
+  assert.deepEqual(await s.barriers(), []);
+  await press(s, 'Read again');
+  await dialog(s).getByText('Seen in another country').waitFor();
+  await dialog(s).getByText('This is not the block that the page showed.').waitFor();
+  assert.equal(await dialog(s).getByText('This question was open').count(), 0);
+  // The computer sleeps, and the button is pressed before the page has looked at the clock.
+  await s.page.clock.runFor(1000);
+  Object.assign(s.fake.person('corp/1043'), { hold: { reason: 'Do not lift', heldBy: ['corp/1080'] } });
+  await s.page.clock.setSystemTime(new Date(s.fake.now().getTime() + 3 * 3_600_000));
+  await lift.click();
+  await dialog(s).getByText('Do not lift').waitFor();
+  assert.ok(!names(s).includes('release'));
+  await press(s, 'Lift the block');
+  await s.page.getByText('The block is lifted.').waitFor();
+});
+
 flow('a block that cannot be read is not lifted', async (s) => {
   await s.goto(CAROL);
   s.fake.refuse('getPerson', Reason.UNAVAILABLE, { times: 1 });
