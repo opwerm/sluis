@@ -303,7 +303,8 @@ func TestEntryRunsOnAReadOnlyFileSystem(t *testing.T) {
 	}
 }
 
-// A caller joins the group of every callee of the registry, and no other.
+// A caller joins the group of every callee of the registry, and no other. The one exception is the console, which another front of entry
+// calls (TestTheConsoleFrontIsSkippedWithoutThePages).
 func TestCallGraphBecomesGroups(t *testing.T) {
 	files := generate(t)
 	for _, a := range registry.Actors() {
@@ -316,8 +317,9 @@ func TestCallGraphBecomesGroups(t *testing.T) {
 				continue
 			}
 			joins := strings.Contains(body, " sluis-"+c.Name+"-%i") || strings.Contains(body, "=sluis-"+c.Name+"-%i")
-			if joins != registry.MayCall(a.Name, c.Name) {
-				t.Errorf("%s -> %s: joins=%t but the registry says MayCall=%t", a.Name, c.Name, joins, registry.MayCall(a.Name, c.Name))
+			want := registry.MayCall(a.Name, c.Name) && (a.Name != "entry" || c.Name != "console")
+			if joins != want {
+				t.Errorf("%s -> %s: joins=%t, want %t (the registry says MayCall=%t)", a.Name, c.Name, joins, want, registry.MayCall(a.Name, c.Name))
 			}
 		}
 	}
@@ -554,8 +556,8 @@ func TestDriversAreAccountedFor(t *testing.T) {
 }
 
 // The console front of entry (ADR 0111) is skipped on a host without the pages. It reaches the console, and store@ and key@ for its
-// limits, and nothing of the person: not session, exchange or the reader. The console itself calls session alone, so without a grant
-// of policy key@ opens nothing for it.
+// limits, and nothing of the person: not session, exchange or the reader. The console itself reads its client from store@ and calls
+// session. It reaches neither key@ nor the audit spool.
 func TestTheConsoleFrontIsSkippedWithoutThePages(t *testing.T) {
 	files := generate(t)
 	front, console := files["sluis-entry-console@.service"], files["sluis-console@.service"]
@@ -569,8 +571,12 @@ func TestTheConsoleFrontIsSkippedWithoutThePages(t *testing.T) {
 			t.Errorf("the console front lacks %q:\n%s", w, front)
 		}
 	}
-	if !strings.Contains(console, "\nSupplementaryGroups=sluis-drv-writer-spool-%i sluis-key-%i sluis-session-%i sluis-store-%i sluis-keyc-002-%i\n") {
+	if !strings.Contains(console, "\nSupplementaryGroups=sluis-session-%i sluis-store-%i\n") {
 		t.Errorf("the console joins other groups:\n%s", console)
+	}
+	// The identity front has the same user, so nothing but the group keeps it from the console's socket.
+	if people := files["sluis-entry@.service"]; people == "" || strings.Contains(people, "sluis-console") {
+		t.Errorf("the identity front joins the console's group, or is not there:\n%s", people)
 	}
 	if !strings.Contains(files["index.tsv"], "sluis-entry-console@dev.service") {
 		t.Error("the index has no row for the console front")

@@ -7,7 +7,6 @@ d /run/sluis/key/dev/adapter-github 2750 sluis-key-dev sluis-keyc-010-dev -
 d /run/sluis/key/dev/adapter-slack 2750 sluis-key-dev sluis-keyc-011-dev -
 d /run/sluis/key/dev/adapter-upstream-oidc 2750 sluis-key-dev sluis-keyc-009-dev -
 d /run/sluis/key/dev/ca 2750 sluis-key-dev sluis-keyc-006-dev -
-d /run/sluis/key/dev/console 2750 sluis-key-dev sluis-keyc-002-dev -
 d /run/sluis/key/dev/entry 2750 sluis-key-dev sluis-keyc-000-dev -
 d /run/sluis/key/dev/exchange 2750 sluis-key-dev sluis-keyc-003-dev -
 d /run/sluis/key/dev/exporter 2750 sluis-key-dev sluis-keyc-013-dev -

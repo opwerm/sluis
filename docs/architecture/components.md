@@ -14,7 +14,7 @@ Every actor belongs to one family, and a port is never shared between two famili
 
 | Family | Actors | Holds at rest | Its ports |
 | ------ | ------ | ------------- | --------- |
-| **Work** | `entry`, `signin`, `console`, `exchange`, `policy`, `signer`, `kv`, `programs`, `ca`, `ssh-ca` and the adapters `adapter-<vendor>` | **Nothing**: no storage, key or export credential | A data port to store@, a keys port to key@, an emit port to audit, and the ports of its job: a listener (`entry`, `programs`), a provider API (adapters), outbound fetch |
+| **Work** | `entry`, `signin`, `console`, `exchange`, `policy`, `signer`, `kv`, `programs`, `ca`, `ssh-ca` and the adapters `adapter-<vendor>` | **Nothing**: no storage, key or export credential | A data port to store@, a keys port to key@, an emit port to audit, and the ports of its job: a listener (`entry`, `programs`), a provider API (adapters), outbound fetch. `console` has the data port alone |
 | **Data** | `store@`, `exporter@` | The credentials of the storage ports, and of the export destinations | Four ports downward for store@, one per storage class; a destination port for exporter@ |
 | **Keys** | `key@` | The card PIN on a board, the KMS permission on AWS | A port to its card or key service |
 
@@ -142,7 +142,7 @@ flowchart LR
   ad --> pol
 ```
 
-`console` calls `signin` today. With the pages of [0027](/decisions/0027-the-console/) it also calls `exchange` and `policy` for a person's grants and for the writes they own, and the adapters whose connect flows it starts. The store refuses any writer but a kind's own, and the console writes only two kinds itself, `Switch` and `LogLevelOverride`. The browser holds no token: its session is an HttpOnly cookie that `signin` has key@ seal. The console embeds audit's page instead of calling an audit reader ([0002](/decisions/0002-families-of-actors/#the-console), [0027](/decisions/0027-the-console/#writes)).
+`console` calls `signin` today, and writes no kind of its own. With the pages of [0027](/decisions/0027-the-console/) it also calls `exchange` and `policy` for a person's grants and for the writes they own, and the adapters whose connect flows it starts. The store refuses any writer but a kind's own, and the console will write only two kinds itself, `Switch` and `LogLevelOverride`, once their pages are built. The browser holds no token: its session is an HttpOnly cookie that `signin` has key@ seal. The console embeds audit's page instead of calling an audit reader ([0002](/decisions/0002-families-of-actors/#the-console), [0027](/decisions/0027-the-console/#writes)).
 
 Rules the graph encodes:
 
@@ -175,7 +175,7 @@ Every kind has exactly one writer. Others read through the store, under the rule
 | An adapter | What its flow makes: `GitHubApp` and `GitHubInstallation` (`adapter-github`), `SlackConnection` (`adapter-slack`), `EntraConnection` (`adapter-upstream-oidc`); the connections `DirectoryConnection`, `MinterConnection` and `MinterTarget`; and the directory facts |
 | `key@` | `DataKeyWrap`, `KeyRevocation`, `KeyCertificate`, and on boards `PinReleaseRequest` and `PinRelease` |
 | `ca`, `ssh-ca` | `IssuedCertificate`, `Revocation`, `Crl`, `TrustBundle`; `IssuedSshCertificate`, `SshRevocation`, `Krl` |
-| `signer`, `entry`, `console` | `SigningRing`, `OpenPgpBinding`; `RateWindow`; exactly two for the console, `Switch` and `LogLevelOverride` |
+| `signer`, `entry`, `console` | `SigningRing`, `OpenPgpBinding`; `RateWindow`; none yet for the console, and later exactly two, `Switch` and `LogLevelOverride` |
 | `store@`, `exporter@` | `MaintenanceMode`; `ExportCursor`, `ExportManifest`, `ExportReport` |
 
 There are two exceptions. The restore command of store@ writes back the kinds it restores. And the **declared self-scoped kinds**, `Lease`, `ReplayGuard` and `SpentGrant`, have an id that starts with the writing actor's name, and the store lets each actor write only ids under its own name. Audit's own kinds belong to audit, which declares them through atoom's `state` registry ([audit 0015](https://github.com/truvity/audit/blob/master/docs/decisions/0015-configuration-kinds.md)); until that code moves, this registry still declares them.

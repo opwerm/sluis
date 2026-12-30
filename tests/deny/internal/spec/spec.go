@@ -26,6 +26,7 @@ import (
 	"atoom.id/source/gen/atoom/source/v1alpha1/sourcev1alpha1connect"
 	"atoom.id/store/gen/atoom/store/v1alpha1/storev1alpha1connect"
 	"atoom.id/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
+	"sluis.id/gen/go/sluis/console/v2alpha1/consolev2alpha1connect"
 	"sluis.id/gen/go/sluis/integration/v2alpha1/integrationv2alpha1connect"
 	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
 	"sluis.id/gen/go/sluis/policy/v2alpha1/policyv2alpha1connect"
@@ -104,6 +105,10 @@ func Targets(boundary string) []Target {
 			Procedure: policyv2alpha1connect.PolicyServiceDecideProcedure, Rule: CallGraph, Who: "policy"},
 		{ID: "adapter", Service: "adapter-upstream-oidc", Socket: fmt.Sprintf("/run/sluis/adapter-upstream-oidc/%s.sock", b), Kind: Connect,
 			Procedure: integrationv2alpha1connect.UpstreamServiceBeginProcedure, Rule: CallGraph, Who: "adapter-upstream-oidc"},
+		// The console refuses a call that no page of its host sent, so the probe that gets past the guard is answered and changes nothing.
+		{ID: "console", Service: "console", Socket: fmt.Sprintf("/run/sluis/console/%s.sock", b), Kind: Connect,
+			Procedure: consolev2alpha1connect.OperatorServiceWhoAmIProcedure, Rule: CallGraph, Who: "console",
+			Note: "the front of the console's host alone; the identity front has the same uid and not the group"},
 		{ID: "entry", Service: "entry", Socket: fmt.Sprintf("/run/sluis/entry/%s.sock", b), Kind: HTTP,
 			Rule: Only, Who: "harness-forwarder", Note: "only the forwarder; any other peer is dropped and audited"},
 		{ID: "spool-emit", Service: "drv-writer-spool", Socket: fmt.Sprintf("/run/sluis/audit/%s/emit.sock", b), Kind: Connect,
@@ -274,9 +279,19 @@ type Row struct {
 	reaches       []string // for a borrower, the targets it must reach
 }
 
-// Allowed says whether the row must reach the target: what the registry lets its caller call, and, for a borrower,
-// only the targets the borrower is listed with.
+// otherFront are the targets that a caller's own unit must not reach although the registry lets the caller call them: another unit of
+// the same uid calls them (a borrower, which lists them). The guard sees one caller for both units, so the socket itself must refuse.
+var otherFront = map[string][]string{
+	// The console is called by the front of its own host alone (ADR 0111).
+	"entry": {"console"},
+}
+
+// Allowed says whether the row must reach the target: what the registry lets its caller call, without what another unit of the same
+// uid calls, and, for a borrower, only the targets the borrower is listed with.
 func (r Row) Allowed(t Target) bool {
+	if !r.borrowed && slices.Contains(otherFront[r.Label], t.ID) {
+		return false
+	}
 	if r.borrowed && !slices.Contains(r.reaches, t.ID) {
 		return false
 	}
@@ -296,9 +311,9 @@ var borrowers = map[string]borrower{
 	// The audit front (ADR 0028, "The audit front"): entry's executable with entry's uid, which holds no key and calls
 	// the reader alone (not a target here); it emits its audit records into the spool. key/entry must refuse it.
 	"entry-audit": {of: "entry", reaches: []string{"spool-emit"}},
-	// The console front (ADR 0111): entry's executable with entry's uid. It calls the console alone (not a target here), and limits
-	// calls as the identity front does, with store@ and entry's own directory of key@. No adapter may answer it.
-	"entry-console": {of: "entry", reaches: []string{"spool-emit", "store", "key/entry"}},
+	// The console front (ADR 0111): entry's executable with entry's uid. It calls the console alone, and limits calls as the identity
+	// front does, with store@ and entry's own directory of key@. No adapter may answer it.
+	"entry-console": {of: "entry", reaches: []string{"spool-emit", "store", "key/entry", "console"}},
 	// The loopback of the upstream (tools/gen/compose): socat in the adapter's network, with the adapter's uid and none
 	// of its groups. It is no sluis process and must reach nothing.
 	"idp-loopback": {of: "adapter-upstream-oidc"},

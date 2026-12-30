@@ -324,6 +324,9 @@ type actorSpec struct {
 	Credentials []string
 	// Joins are registry names whose group the unit joins although the call graph does not say so.
 	Joins []string
+	// OtherFront are actors that the call graph lets this one call and that another unit of the same executable calls: the unit does not
+	// join their groups. The registry has one row for entry, and its fronts share the row.
+	OtherFront []string
 	// State gives the actor a state directory of its own below StateRoot, 0700, named by the --state-dir in Args. It
 	// is for what the actor must remember across a restart (key@'s sticky set of revoked keys) and is no other unit's.
 	State bool
@@ -412,9 +415,11 @@ var actorSpecs = map[string]actorSpec{
 	"session": {AdminDir: true, Args: []string{"--admin-socket", "/run/sluis/session/%i/admin.sock", "--node", "%H"}},
 	// actors/entry: the listener is /run/sluis/entry/<boundary>.sock (the default of --socket here), 0660 for the
 	// forwarder's group, which entry joins to be allowed to give the socket to it; --run-dir has the default /run/sluis.
+	// The console is called by the front of its own host (consoleFront), so the identity front cannot open its socket.
 	"entry": {
-		Args:  []string{"--socket-gid", uidRef(forwarder)},
-		Joins: []string{forwarder},
+		Args:       []string{"--socket-gid", uidRef(forwarder)},
+		Joins:      []string{forwarder},
+		OtherFront: []string{"console"},
 	},
 	// actors/adapter-upstream-oidc: the sockets of store@, the transport and key@ have the defaults of the plan. It holds
 	// no credential: the client secret of an Upstream is the secret kind UpstreamSecret, which store@ serves to it from
@@ -769,6 +774,7 @@ func unit(o Options, regName, kind, binary string, order int) (Unit, error) {
 	u.Joins = groupsOf(regName, kind)
 	if kind == "actor" {
 		u.Joins = append(u.Joins, actorSpecs[regName].Joins...)
+		u.Joins = slices.DeleteFunc(u.Joins, func(n string) bool { return slices.Contains(actorSpecs[regName].OtherFront, n) })
 		slices.Sort(u.Joins)
 	}
 	u.Needs = slices.Clone(u.Joins)

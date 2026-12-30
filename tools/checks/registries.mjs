@@ -249,7 +249,8 @@ for (const [scope, want] of Object.entries(DATA_KEYS)) {
 const all = new Map([...purposes, ...dataKeys]);
 const usersOf = (p) => (p.users ?? []).flatMap((u) => {
   const r = ref(u);
-  if (r.macro === 'every work actor') return [...actors.values()].filter((a) => a.family === 'work').map((a) => a.name);
+  // A work actor without a port to key uses no key (the console, record 0111).
+  if (r.macro === 'every work actor') return [...actors.values()].filter((a) => a.family === 'work' && (a.ports ?? []).includes('keys')).map((a) => a.name);
   if (r.macro === 'adapter-<vendor>') return [];
   return r.name ? [r.name] : [];
 });
@@ -388,7 +389,8 @@ if (backedUp.length) {
     if (!(b.ports ?? []).includes('data')) error(`${ACTORS}: ${BACKUP_READER}: exporter@ reads the backed-up kinds through the data port, which its ports lack`);
   }
 }
-for (const n of CONSOLE_KINDS) if (kinds.has(n) && kinds.get(n).writer !== 'console') error(`${KINDS}: ${n}: the console writes it itself`);
+// They have no writer until the page of the console that sets them is built (record 0111).
+for (const n of CONSOLE_KINDS) if (kinds.has(n) && !['console', 'none yet (console)'].includes(kinds.get(n).writer)) error(`${KINDS}: ${n}: the console writes it itself, or nobody does yet`);
 
 // links, layers, groups
 for (const [n, k] of kinds) {

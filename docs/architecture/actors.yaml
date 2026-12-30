@@ -18,7 +18,7 @@
 # Families (record 0002):
 #   work   entry, signin, console, exchange, policy, signer, kv, programs, ca, ssh-ca and the adapters. A work
 #          actor holds no storage, key or audit credential at rest. It has exactly a `data` port, a `keys` port and an
-#          `audit-emit` port, and the ports of its job.
+#          `audit-emit` port, and the ports of its job. The console alone has the `data` port only (record 0111).
 #   data   store and exporter. store holds the storage credentials and has four ports downward, one per
 #          storage class; exporter holds the credentials of its export destinations.
 #   keys   key: holds the card PIN or the KMS permission; seals, opens, signs and makes keyed hashes.
@@ -189,16 +189,15 @@ actors:
     language_gate: [S1, S10]
     language_note: "Rust unless its design names a serious trade-off; the single-page application is TypeScript."
     placement: { scope: front, instances: any, runtimes: [bare-metal, serverless, kubernetes] }
-    ports: [data, keys, audit-emit]
-    # What the console calls today. The full console of ADR 0027 also calls exchange, policy, reader and the adapters; each edge comes
-    # back with the page that needs it. Without policy it gets no grant, so key@ opens nothing of a tenant for it. The same holds for
-    # what it reads from store@ (kinds.yaml): Boundary and InstallationClient, where its own client stands, and what every actor
-    # reads. The people, their sessions and the audit records come from their owners, which ask policy.
+    # What the console may do today, which is what its code does (ADR 0111). It opens and seals nothing, so it has no port to key@; the
+    # owner that decides about a call writes the audit record of it, so it has no port to the audit transport. It reads Boundary and
+    # InstallationClient, where its own client stands, and what every actor reads, and it writes no kind of its own (kinds.yaml). The
+    # full console of ADR 0027 also calls exchange, policy, reader and the adapters. Each port, edge and kind comes back with the page
+    # that needs it.
+    ports: [data]
     calls: [signin]
     egress: []
-    key_purposes:
-      - { purpose: data, ops: [open] }
-      - { purpose: pseudonym, ops: [mac] }
+    key_purposes: []
     adrs: ['0002', '0012', '0027', '0111']
     requirement_areas: [UX, OPS, DATA]
     standards: [ST-97]

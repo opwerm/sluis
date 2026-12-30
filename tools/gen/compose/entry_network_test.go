@@ -69,6 +69,9 @@ func TestEntryContainersHaveNoNetworkAndMountOnlyTheSocketsOfItsRegistryRow(t *t
 				continue
 			}
 			mounts++
+			if m[2] == "/run/sluis/console" && tc.name != "entry-console" {
+				t.Errorf("%s mounts %s: only the console front calls the console", tc.name, m[2])
+			}
 			if !allowed[m[2]] && m[2] != tc.extra {
 				t.Errorf("%s mounts %s, which the registry row of entry does not allow", tc.name, m[2])
 			}

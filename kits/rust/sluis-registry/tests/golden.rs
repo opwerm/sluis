@@ -107,14 +107,13 @@ fn key_rules() {
     }
 }
 
-/// The purpose `data` is two keys: the tenant's, which eleven actors use, and the boundary's, which
-/// only exchange and console use (`keys.yaml`, record 0006). A rule for the tenant key is no right
+/// The purpose `data` is two keys: the tenant's, which ten actors use, and the boundary's, which
+/// only exchange uses (`keys.yaml`, record 0006). A rule for the tenant key is no right
 /// to the boundary key.
 #[test]
 fn key_data_scope() {
     let tenant_users = [
         "session",
-        "console",
         "exchange",
         "policy",
         "signer",
@@ -130,7 +129,7 @@ fn key_data_scope() {
             key_allows(actor, KeyScope::Tenant, "data", "open"),
             "{actor} opens the tenant data key"
         );
-        if actor == "exchange" || actor == "console" {
+        if actor == "exchange" {
             continue;
         }
         for op in ["seal", "open"] {
@@ -142,8 +141,12 @@ fn key_data_scope() {
     }
     assert!(key_allows("exchange", KeyScope::Boundary, "data", "seal"));
     assert!(key_allows("exchange", KeyScope::Boundary, "data", "open"));
-    assert!(key_allows("console", KeyScope::Boundary, "data", "open"));
-    assert!(!key_allows("console", KeyScope::Boundary, "data", "seal"));
+    // The console opens nothing, for a tenant or without one, and does not reach key@ at all (record 0111).
+    for scope in [KeyScope::Boundary, KeyScope::Tenant] {
+        assert!(!key_allows("console", scope, "data", "open"));
+        assert!(!key_allows("console", scope, "pseudonym", "mac"));
+    }
+    assert!(!may_call("console", "key") && !may_call("console", "transport"));
 }
 
 #[test]

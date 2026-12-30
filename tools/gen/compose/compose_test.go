@@ -457,10 +457,14 @@ func TestTheConsoleFrontReachesTheConsoleAndNothingOfThePerson(t *testing.T) {
 			t.Errorf("the console front has %s", w)
 		}
 	}
-	for _, w := range []string{"run-exchange", "run-policy", "run-reader", "run-signer", "run-adapter"} {
+	for _, w := range []string{"run-exchange", "run-policy", "run-reader", "run-signer", "run-adapter", "/run/sluis/key", "/run/sluis/audit"} {
 		if strings.Contains(svcs["console"], w) {
 			t.Errorf("the console has %s, which it does not call", w)
 		}
+	}
+	// The front of the people runs as the same user as the console's front, and does not have the console's socket.
+	if people := svcs["entry"]; people == "" || strings.Contains(people, "run-console") {
+		t.Errorf("the identity front has the console's socket, or is not there:\n%s", people)
 	}
 	if !strings.Contains(svcs["console"], "run-session:/run/sluis/session:ro") {
 		t.Error("the console does not reach session")

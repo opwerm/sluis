@@ -25,7 +25,6 @@ dir /v/key-adapter-github 61014 61710 2750
 dir /v/key-adapter-slack 61014 61711 2750
 dir /v/key-adapter-upstream-oidc 61014 61709 2750
 dir /v/key-ca 61014 61706 2750
-dir /v/key-console 61014 61702 2750
 dir /v/key-driver 61014 61514 1770
 dir /v/key-entry 61014 61700 2750
 dir /v/key-exchange 61014 61703 2750
@@ -53,7 +52,6 @@ dir /v/run-key/dev/adapter-github 61014 61014 0751
 dir /v/run-key/dev/adapter-slack 61014 61014 0751
 dir /v/run-key/dev/adapter-upstream-oidc 61014 61014 0751
 dir /v/run-key/dev/ca 61014 61014 0751
-dir /v/run-key/dev/console 61014 61014 0751
 dir /v/run-key/dev/driver 61014 61014 0751
 dir /v/run-key/dev/entry 61014 61014 0751
 dir /v/run-key/dev/exchange 61014 61014 0751

@@ -510,7 +510,7 @@ Read-write state that must survive, behind the store's durable port; backed up w
 | [`SignInMethodsTenant`](#signinmethodstenant) | boundary+tenant | plain | Tenant-adjustable | [`exchange`](/reference/actors/#exchange) |
 | [`PolicyLink`](#policylink) | boundary+tenant | sealed | Tenant-adjustable | [`exchange`](/reference/actors/#exchange) |
 | [`PredefinedPolicyLink`](#predefinedpolicylink) | boundary+tenant | plain | Operable | [`exchange`](/reference/actors/#exchange) |
-| [`Switch`](#switch) | boundary | plain | Operable | [`console`](/reference/actors/#console) |
+| [`Switch`](#switch) | boundary | plain | Operable | none yet (console) |
 | [`MaintenanceMode`](#maintenancemode) | boundary | plain | Operable | [`store@`](/reference/actors/#store) |
 | [`GitHubApp`](#githubapp) | boundary+tenant | sealed | Operable | [`adapter-github`](/reference/actors/#adapter-github) |
 | [`GitHubInstallation`](#githubinstallation) | boundary+tenant | sealed | none | [`adapter-github`](/reference/actors/#adapter-github) |
@@ -821,10 +821,10 @@ A link to a built-in predefined policy that tightens; durable. Tenant `-` for th
 
 ### `Switch`
 
-Tighten-only switches: pause a reconciler, recovery off, sign-in paused. Id &lt;actor>/&lt;switch>. Deleting a switch returns to config, which is not a loosening. The console writes it itself (with LogLevelOverride, the only kinds it writes): no owning actor has domain logic for it.
+Tighten-only switches: pause a reconciler, recovery off, sign-in paused. Id &lt;actor>/&lt;switch>. Deleting a switch returns to config, which is not a loosening. Nobody writes it yet. The console will, with the page for it (ADR 0111), and with LogLevelOverride it is the only kind that it writes itself: no owning actor has domain logic for it.
 
-- **Class:** durable; scope boundary; plain; profile Operable; product layer core; serves the work family.
-- **Writer:** [`console`](/reference/actors/#console).
+- **Class:** durable; scope boundary; plain; profile Operable; product layer core; serves the work family. Status: planned.
+- **Writer:** none yet (console).
 - **Readers:** the actor named in the id; plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
 - **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 
@@ -975,7 +975,7 @@ State with a time to live, kept in the temp engine.
 | [`RateWindow`](#ratewindow) | boundary+tenant | plain | none | [`entry`](/reference/actors/#entry) |
 | [`Lease`](#lease) | boundary | plain | none | self |
 | [`SpentGrant`](#spentgrant) | boundary+tenant | hashed | none | self |
-| [`LogLevelOverride`](#logleveloverride) | boundary | plain | Operable | [`console`](/reference/actors/#console) |
+| [`LogLevelOverride`](#logleveloverride) | boundary | plain | Operable | none yet (console) |
 | [`PredefinedPolicyLinkTemporary`](#predefinedpolicylinktemporary) | boundary+tenant | plain | Operable | [`exchange`](/reference/actors/#exchange) |
 | [`SlackInstallState`](#slackinstallstate) | boundary+tenant | hashed | none | [`adapter-slack`](/reference/actors/#adapter-slack) |
 | [`GitHubManifestState`](#githubmanifeststate) | boundary+tenant | hashed | none | [`adapter-github`](/reference/actors/#adapter-github) |
@@ -1160,10 +1160,10 @@ The hash of a sealed grant used for a one-shot irreversible action (an artifact 
 
 ### `LogLevelOverride`
 
-A run-time loosening (debug), so it expires. The console writes it itself (with Switch, the only kinds it writes): every actor reads its own id.
+A run-time loosening (debug), so it expires. Every actor reads its own id. Nobody writes it yet. The console will, with the page for it (ADR 0111), and with Switch it is the only kind that it writes itself.
 
-- **Class:** temp; scope boundary; plain; profile Operable; product layer core; serves the work family.
-- **Writer:** [`console`](/reference/actors/#console).
+- **Class:** temp; scope boundary; plain; profile Operable; product layer core; serves the work family. Status: planned.
+- **Writer:** none yet (console).
 - **Readers:** every actor (its own id only).
 - **Exportable:** no; **backed up:** no.
 - **Lifetime:** default 1h; maximum 24h.
