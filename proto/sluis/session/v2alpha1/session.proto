@@ -301,9 +301,9 @@ message AuthCode {
   bytes sealed_facts = 12;                       // SignInFacts, sealed with the cookie key
   bool spent = 13;                               // true once the code was redeemed
   string session_id = 14;                        // the chain the redemption made; a replay ends it
-  string browser_session = 15;                   // the id of the BrowserSession the code was made under; the chain names it
-  string resource = 16;                          // the declared resource the sign-in asked for, empty for none
-  AgentConsent consent = 17;                     // what the person allowed an agent (0100); only the code of a consent has it, which then has no nonce and no browser_session
+  string browser_session = 15;                   // the id of the BrowserSession the code was made under. The chain of a person's client names it. The code of a consent is redeemed only while it lives, and the chain of the agent does not name it
+  string resource = 16;                         // the declared resource the sign-in asked for, empty for none
+  AgentConsent consent = 17;                     // what the person allowed an agent (0100); only the code of a consent has it, which then has no nonce
   google.protobuf.Timestamp expires_at = 18;     // when the code of a consent stops being redeemed: the item is kept longer, so that its page is answered once. Unset on a person's code, which expires with its item
   string resource_client = 19;                   // the resource client that declared the resource when the person allowed the agent; only on the code of a consent
 }

@@ -57,6 +57,11 @@ var errGateContention = errors.New("sessiond: the agent sessions of the person k
 //
 // A refusal before policy allows the person the client leaves the code: there is no grant to write with, and it is over in a
 // minute. Every refusal after that spends it, so that a consent that was found not to hold is not tried again.
+//
+// The code counts only while the browser session in which the person allowed the agent lives: the end of it, here, from
+// another browser or by an operator, is the end of the code. It is asked before anything is written, and again after the
+// chain is. An ending of everything deletes the browser sessions first and lists the chains after that: it finds this chain,
+// or this redemption finds the browser session gone.
 func (s *Service) issueAgent(ctx context.Context, tc *tokenCtx, id string, version uint64, ac *sessionv2alpha1.AuthCode, pkce string) (*connect.Response[typev2alpha1.HttpReply], error) {
 	subject := ac.GetSubject()
 	person := personSubject(tc.tenant, subject)
@@ -74,7 +79,7 @@ func (s *Service) issueAgent(ctx context.Context, tc *tokenCtx, id string, versi
 	}
 	q := question{
 		tenant: tc.tenant, subject: subject, accounts: facts.GetAccounts(), state: state,
-		client: tc.client, assure: assure, now: tc.now, verbs: []string{"update", "create"}, ops: []string{"seal"},
+		client: tc.client, assure: assure, now: tc.now, verbs: []string{"update", "create", "delete"}, ops: []string{"seal"},
 	}
 	v, err := s.decide(ctx, q)
 	if err != nil {
@@ -96,6 +101,16 @@ func (s *Service) issueAgent(ctx context.Context, tc *tokenCtx, id string, versi
 		return s.refuse(ctx, tc, person, pol, reason, e), nil
 	}
 
+	// A code that names no browser session is of a build before this rule: nobody can say whether its sign-in lives.
+	if ac.GetBrowserSession() == "" {
+		return refused(reasonCode, &v, errInvalidGrant())
+	}
+	switch alive, err := s.sessionAlive(ctx, tc.tenant, ac.GetBrowserSession()); {
+	case err != nil:
+		return nil, err
+	case !alive:
+		return refused(reasonSignedOut, &v, errInvalidGrant())
+	}
 	res, rv, fallen, err := s.consentStands(ctx, q, v, ac.GetResource(), ac.GetResourceClient())
 	switch {
 	case err != nil:
@@ -200,6 +215,16 @@ func (s *Service) issueAgent(ctx context.Context, tc *tokenCtx, id string, versi
 	}
 	if !begun {
 		return nil, unavailable("store", errGateContention)
+	}
+	switch alive, err := s.sessionAlive(ctx, tc.tenant, ac.GetBrowserSession()); {
+	case err != nil:
+		return nil, err
+	case !alive:
+		// Nobody has the refresh token of this chain, and the client never heard of it, so it is owed no logout token.
+		if _, err := s.endedChain(ctx, tc, sid, v.grant, 0, reasonSignedOut, false, nil); err != nil {
+			return nil, err
+		}
+		return s.refuse(ctx, tc, person, &v, reasonSignedOut, errInvalidGrant()), nil
 	}
 
 	out, err := s.mintAgent(ctx, tc, agentTokenInput{

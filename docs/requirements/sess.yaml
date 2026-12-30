@@ -1062,3 +1062,18 @@ requirements:
     verification:
       - {kind: integration-test, ref: "with finished items in the store the rounds of the loop read none of them"}
       - {kind: integration-test, ref: "an item that an older session wrote, without a person and without an index, is found and delivered"}
+  - id: REQ-SESS-071
+    area: SESS
+    statement: "session MUST refuse the code of an agent once the browser sign-in in which the person allowed the agent has ended."
+    rationale: "A code lives for one minute, and an agent that starts after the person or an operator ended everything would keep its access for weeks without anybody having seen it (ADR 0100)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [916]
+    tests: [actors/session/internal/sessiond/agent_code_signout_test.go]
+    verification:
+      - {kind: integration-test, ref: "after a sign-out here, one from another browser and an ending by an operator the code gives no token and is spent"}
+      - {kind: integration-test, ref: "a sign-in that ends while the code is redeemed leaves no session of the agent"}
