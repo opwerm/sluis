@@ -15,8 +15,8 @@ export const WIDTHS = [390, 1440] as const;
 
 const ACE = join(import.meta.dirname, '../node_modules/accessibility-checker-engine/ace.js');
 
-export async function launch(): Promise<Browser> {
-  return chromium.launch({ executablePath: browserPath() });
+export async function launch(options: { env?: Record<string, string>; args?: string[] } = {}): Promise<Browser> {
+  return chromium.launch({ executablePath: browserPath(), ...options });
 }
 
 /** $CHROME (a path, or a name on PATH), or the headless Chromium that Playwright keeps in the home directory. Nothing is ever downloaded. */

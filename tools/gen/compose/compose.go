@@ -477,7 +477,7 @@ func (p *plan) auditFront(b boundary, fwd uint32, _ func(string) (string, string
 // consoleFront is the third instance of entry: the front of the console's host (ADR 0111), the same executable with `--front
 // console`. It listens on <boundary>-console.sock in entry's directory, for the forwarder, and calls the console alone. It has
 // no network and no state. It limits calls, as the identity front does, so it reaches store@ and entry's own directory of
-// key@. The files of the pages are a directory of the host, read-only: the pages of the source tree, or SLUIS_CONSOLE_BUNDLE.
+// key@. The files of the pages are a directory of the host, read-only: the ones that local.sh built from console/, or SLUIS_CONSOLE_BUNDLE.
 func (p *plan) consoleFront(b boundary, fwd uint32, auditDir func() (string, string)) *service {
 	u := p.uid("entry")
 	s := &service{Name: "entry-console", Image: "sluis-local/entry:" + imageTag, Binary: "actors/entry", NoBuild: true,
@@ -497,7 +497,7 @@ func (p *plan) consoleFront(b boundary, fwd uint32, auditDir func() (string, str
 	s.Mounts = append(s.Mounts, mount{"key-entry", fmt.Sprintf("/run/sluis/key/%s/entry", b), true})
 	av, apath := auditDir()
 	s.Mounts = append(s.Mounts, mount{av, apath, true})
-	s.Binds = []string{"${SLUIS_CONSOLE_BUNDLE:-./console}:" + consoleBundle + ":ro"}
+	s.Binds = []string{"${SLUIS_CONSOLE_BUNDLE:-../../dist/local/console}:" + consoleBundle + ":ro"}
 	s.GroupAdd = append(s.GroupAdd, p.keyCallerGID("entry"), p.uid("driver-writer-spool"), fwd)
 	slices.Sort(s.GroupAdd)
 	return s

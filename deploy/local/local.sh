@@ -57,6 +57,7 @@
 #   SLUIS_LOCAL_SUBNET       the subnet of the project's network (default: a free /24 of 10.99.0.0/16, chosen from the project
 #                            name and kept while the project's network exists; see default_subnet). Set it where the
 #                            host's firewall lets only some subnets reach the upstream
+#   SLUIS_CONSOLE_BUNDLE     the directory with the pages of the console (default: built from console/ into dist/local/console)
 #   SLUIS_LOCAL_CLI          the sluis command-line tool the hand-off runs (default dist/local/bin/cli/sluis, which the build
 #                            makes; a run from published images takes it from the release archive)
 #   SLUIS_LOCAL_PRESET       unset or empty (default): the core, with the token certificate off, no intermediate, no hand-off
@@ -383,6 +384,23 @@ prepare() {
 	chmod 0644 "$seed/ca/ca.pem" "$seed/ca/leaf.pem"
 }
 
+# pages builds the pages of the console (console/) from the locked packages into dist/local/console, which the console's front serves
+# (SLUIS_CONSOLE_BUNDLE names another directory, and then nothing is built). The front reads them once, at its start, so it is made
+# again when they changed.
+pages() {
+	[ -z "${SLUIS_CONSOLE_BUNDLE:-}" ] || return 0
+	(cd console && yarn install --immutable >/dev/null && yarn build "$root/dist/local/console.new" >/dev/null) || { echo "local: the pages of the console did not build; run 'just console-build'" >&2; exit 1; }
+	# The front runs as another user.
+	chmod -R u=rwX,go=rX dist/local/console.new
+	if diff -r dist/local/console.new dist/local/console >/dev/null 2>&1; then
+		rm -rf dist/local/console.new
+		return 0
+	fi
+	"${compose[@]}" rm --stop --force entry-console >/dev/null 2>&1 || true
+	rm -rf dist/local/console
+	mv dist/local/console.new dist/local/console
+}
+
 images() {
 	if [ "$images_mode" = release ]; then
 		[ -n "${SLUIS_LOCAL_VERSION:-}${SLUIS_RELEASE_IMAGES:-}" ] || { echo "local: SLUIS_LOCAL_IMAGES=release needs SLUIS_LOCAL_VERSION or SLUIS_RELEASE_IMAGES" >&2; exit 1; }
@@ -409,6 +427,7 @@ cmd_up() {
 	printf 'pair\n' >"$state/key-form"
 	printf '%s\n' "${preset:-core}" >"$state/preset"
 	prepare
+	pages
 	images
 	if [ ! -s "$state/node-keys" ]; then
 		"${compose[@]}" up -d --wait --wait-timeout 180 key || { echo "local: key@ and what it needs did not become healthy; see 'just local-logs key store'" >&2; exit 1; }
