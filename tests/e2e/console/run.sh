@@ -54,7 +54,14 @@ up() {
 smoke() {
 	[ -d "$dir/deploy" ] || { echo "console: there is no copy in $dir: run up first" >&2; exit 1; }
 	# The test is the one of the tree, and the installation is the one of the copy.
-	(cd "$root" && SLUIS_CONSOLE_E2E_CA=$dir/.cache/local/ca/ca.pem just local-console-smoke)
+	# 75: containers of others came or went, and the browser dropped its calls. The test clears what it left, so it can run again.
+	local rc
+	for _ in 1 2 3 4 5; do
+		rc=0
+		(cd "$root" && SLUIS_CONSOLE_E2E_CA=$dir/.cache/local/ca/ca.pem just local-console-smoke) || rc=$?
+		[ "$rc" = 75 ] || return "$rc"
+	done
+	return "$rc"
 }
 
 down() {
