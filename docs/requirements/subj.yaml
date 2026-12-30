@@ -1309,8 +1309,8 @@ requirements:
       - {kind: integration-test, ref: "a sign-in, an agent session, a passkey and a hold in two steps; the calls that do it in one are refused to the console"}
   - id: REQ-SUBJ-094
     area: SUBJ
-    statement: "session MUST NOT end, in the second of the two calls, anything that the first one did not show."
-    rationale: "What began in between was never confirmed, so it stays and is counted, and the operator looks again (ADR 0111)."
+    statement: "session MUST end, in the second of the two calls, each browser sign-in that the first one showed with every application under it, count those that had not been shown, and leave whatever began since outside such a sign-in."
+    rationale: "Otherwise whoever has the browser saves the sign-in with one more application between the two calls; anything else that began since was never confirmed, so it stays and is counted (ADR 0111)."
     level: MUST
     source: design-decision
     status: done
@@ -1320,7 +1320,7 @@ requirements:
     issues: [960]
     tests: [actors/session/internal/sessiond/console_confirm_test.go]
     verification:
-      - {kind: integration-test, ref: "a new sign-in, a new agent session and a shown sign-in with a new application under it stay, and the answer counts them"}
+      - {kind: integration-test, ref: "what began in between under a shown sign-in ends, also with 5202 applications; a new sign-in and a new agent session stay; when the time runs out the sign-in is over and the answer says incomplete"}
   - id: REQ-SUBJ-095
     area: SUBJ
     statement: "session MUST take the handle of the first call once, for five minutes, and only from the sign-in that it was made for and about the same person and action."
@@ -1335,3 +1335,31 @@ requirements:
     tests: [actors/session/internal/sessiond/console_confirm_test.go]
     verification:
       - {kind: integration-test, ref: "refused: a second use, eight uses at one moment but one, another operator, another sign-in of theirs, another person or action, an altered handle, and one after its end"}
+  - id: REQ-SUBJ-096
+    area: SUBJ
+    statement: "session MUST refuse an operator's call with a token of a sign-in that was made at the console when the installation no longer names that client as its console."
+    rationale: "The token would otherwise become one of the command line, which ends things in one call and with an old sign-in, by a change of the configuration (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [960]
+    tests: [actors/session/internal/sessiond/console_test.go]
+    verification:
+      - {kind: integration-test, ref: "with no console named and with another one, the token ends, blocks and lists nothing; the chain says where the sign-in was made, and no token does"}
+  - id: REQ-SUBJ-097
+    area: SUBJ
+    statement: "store MUST refuse a configuration in which another client has an address on the host of the console, or in which that host or the issuer's is not in the one form that is compared."
+    rationale: "Whoever answers on the console's host is sent its cookie, and a browser takes a name in Unicode, or one with a dot at its end, for the same host as another spelling (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [960]
+    tests: [actors/store/src/config/rules.rs]
+    verification:
+      - {kind: integration-test, ref: "refused: a redirect, a post-logout and a logout address of another client on the host, an address as the host, and an issuer in Unicode or with a dot at its end"}

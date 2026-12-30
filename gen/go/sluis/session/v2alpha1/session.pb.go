@@ -3062,6 +3062,7 @@ type SessionChain struct {
 	Resource       string                 `protobuf:"bytes,18,opt,name=resource,proto3" json:"resource,omitempty"`                                   // the declared resource the sign-in asked for, empty for none; every refresh checks it again
 	ResourceClient string                 `protobuf:"bytes,19,opt,name=resource_client,json=resourceClient,proto3" json:"resource_client,omitempty"` // the resource client that declared it at the sign-in; a refresh refuses a resource that has moved to another
 	Consent        *AgentConsent          `protobuf:"bytes,20,opt,name=consent,proto3" json:"consent,omitempty"`                                     // what the person allowed the agent; only on a chain of the class "agent", which names no browser_session
+	Console        bool                   `protobuf:"varint,21,opt,name=console,proto3" json:"console,omitempty"`                                    // the sign-in was made at the console (0111, ConsoleSignIn): its tokens keep the console's rules until it ends, whatever the boundary names by then. No token carries it
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -3220,6 +3221,13 @@ func (x *SessionChain) GetConsent() *AgentConsent {
 		return x.Consent
 	}
 	return nil
+}
+
+func (x *SessionChain) GetConsole() bool {
+	if x != nil {
+		return x.Console
+	}
+	return false
 }
 
 // LogoutDelivery is the kind LogoutDelivery (0060, 0108): a session of a client that ended, and whether the client was told. Its
@@ -4239,7 +4247,7 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"user_agent\x18\x02 \x01(\tR\tuserAgent\"v\n" +
 	"\fAgentConsent\x12=\n" +
 	"\fconsented_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\vconsentedAt\x12'\n" +
-	"\x0fchanging_scopes\x18\x02 \x03(\tR\x0echangingScopes\"\xed\x05\n" +
+	"\x0fchanging_scopes\x18\x02 \x03(\tR\x0echangingScopes\"\x87\x06\n" +
 	"\fSessionChain\x12\x18\n" +
 	"\asubject\x18\x01 \x01(\tR\asubject\x12\x1b\n" +
 	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12\x14\n" +
@@ -4263,7 +4271,8 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\x0fbrowser_session\x18\x11 \x01(\tR\x0ebrowserSession\x12\x1a\n" +
 	"\bresource\x18\x12 \x01(\tR\bresource\x12'\n" +
 	"\x0fresource_client\x18\x13 \x01(\tR\x0eresourceClient\x12>\n" +
-	"\aconsent\x18\x14 \x01(\v2$.sluis.session.v2alpha1.AgentConsentR\aconsentB\x06\n" +
+	"\aconsent\x18\x14 \x01(\v2$.sluis.session.v2alpha1.AgentConsentR\aconsent\x12\x18\n" +
+	"\aconsole\x18\x15 \x01(\bR\aconsoleB\x06\n" +
 	"\x04_acrJ\x04\b\x06\x10\aJ\x04\b\x0f\x10\x10R\fspent_hashesR\x12sealed_chain_facts\"\xe1\x02\n" +
 	"\x0eLogoutDelivery\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x10\n" +

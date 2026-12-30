@@ -204,31 +204,40 @@ func (s *Service) endOther(ctx context.Context, tenant string, bs *browserSessio
 // listedSignIn is one sign-in that a list showed, as it is now: whether the browser session is still there and is the
 // person's, and the chains under it. reason is why it must not or cannot be ended, empty otherwise.
 func (s *Service) listedSignIn(ctx context.Context, tenant, subject, id string) (exists bool, chains []sessionChain, reason string) {
+	bs, reason := s.signInByID(ctx, tenant, subject, id)
+	if reason != "" {
+		return false, nil, reason
+	}
+	// Chains are the person's own by the subject that each names, so one that is left of a session that is gone ends too.
+	chains, err := s.chainsUnder(ctx, tenant, subject, id)
+	if err != nil {
+		return false, nil, reasonIncomplete
+	}
+	return bs != nil, chains, ""
+}
+
+// signInByID is the browser session of an id that was shown, as it is now: nil when it is gone. reason is as of listedSignIn.
+func (s *Service) signInByID(ctx context.Context, tenant, subject, id string) (*browserSession, string) {
 	// The item is opened and held to the person: the list says which id was shown, and the item says whose it is now.
 	it, err := s.sealed.getItem(ctx, browserSessionKind, tenant, id)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
+		return nil, ""
 	case err != nil:
 		_ = unavailable("store", err) // Logged here; the answer is the caller's.
-		return false, nil, reasonIncomplete
-	default:
-		rec := &sessionv2alpha1.BrowserSession{}
-		switch err := s.keys.open(ctx, "chain", browserSessionAddress(tenant, id), it.GetValue(), rec); {
-		case errors.Is(err, errNotOurs):
-			return false, nil, reasonDenied
-		case err != nil:
-			_ = unavailable("key", err)
-			return false, nil, reasonIncomplete
-		case !equal(rec.GetSubject(), subject):
-			return false, nil, reasonDenied
-		}
-		exists = true
+		return nil, reasonIncomplete
 	}
-	// Chains are the person's own by the subject that each names, so one that is left of a session that is gone ends too.
-	if chains, err = s.chainsUnder(ctx, tenant, subject, id); err != nil {
-		return false, nil, reasonIncomplete
+	rec := &sessionv2alpha1.BrowserSession{}
+	switch err := s.keys.open(ctx, "chain", browserSessionAddress(tenant, id), it.GetValue(), rec); {
+	case errors.Is(err, errNotOurs):
+		return nil, reasonDenied
+	case err != nil:
+		_ = unavailable("key", err)
+		return nil, reasonIncomplete
+	case !equal(rec.GetSubject(), subject):
+		return nil, reasonDenied
 	}
-	return exists, chains, ""
+	return &browserSession{rec: rec, id: id, version: it.GetVersion(), ends: rec.GetEndsAt().AsTime()}, ""
 }
 
 func grantReason(state string) string {

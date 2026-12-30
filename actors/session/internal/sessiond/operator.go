@@ -194,8 +194,10 @@ func (s *Service) operatorCall(ctx context.Context, authorization, account strin
 	if !equal(t.claims.Sub, c.operator) {
 		return nil, s.refused(ctx, c, connect.CodeUnauthenticated, "token", reasonBearer)
 	}
+	// The chain says that the sign-in was made at the console, and that does not change with the configuration: when the boundary
+	// names no console or another one by now, the token is not one of an ordinary client, and does nothing.
 	console := isConsole(b, t.client)
-	if a.twoSteps && !console {
+	if (a.twoSteps || t.chain.GetConsole()) && !console {
 		return nil, s.refused(ctx, c, connect.CodePermissionDenied, "client", reasonBearerClient)
 	}
 	if !ok {

@@ -189,6 +189,9 @@
       "chains_ended": {
        "$ref": "defs.schema.json#/$defs/uint"
       },
+      "chains_not_shown": {
+       "$ref": "defs.schema.json#/$defs/uint"
+      },
       "client": {
        "$ref": "defs.schema.json#/$defs/ident"
       },

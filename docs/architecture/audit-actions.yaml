@@ -900,6 +900,9 @@ actions:
   # Reading at which programs a session of the person ended, and whether each was told (ADR 0108), is session.list too: such a
   # record has logouts_listed, and not listed or agents_listed. Root on a node reads it without a sign-in, and its record has no
   # operator but caller, node and peer_uid, as that of person.hold.
+  #
+  # The console ends in two steps (ADR 0111): chains_not_shown are those of chains_ended that the first step had not shown, because
+  # they began after it under a sign-in that ended, or were too many to read. Only its records have the member.
   - name: session.list
     roll_forward: none
     actor: session
@@ -942,6 +945,7 @@ actions:
       person: {type: ident}
       all: {type: bool}
       chains_ended: {type: uint}
+      chains_not_shown: {type: uint}
       sessions_ended: {type: uint}
       agent_client: {type: text}
       agent_sessions_ended: {type: uint}

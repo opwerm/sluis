@@ -9,18 +9,22 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"atoom.id/common/refusal"
 	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
 	"sluis.id/kits/go/store"
 )
 
-// The two steps of the console (ADR 0111). Prepare shows what would end and seals exactly that into a handle; Confirm does what
-// the handle holds. Both are operator's calls like any other (operatorCall) with the rules of the console on top (holdConsole),
-// so Confirm rests on nothing that Prepare found out but the ids.
+// The two steps of the console (ADR 0111). Prepare shows what would end and seals that into a handle; Confirm does what the handle
+// holds. Both are operator's calls like any other (operatorCall) with the rules of the console on top (holdConsole), so Confirm
+// rests on nothing that Prepare found out but the ids.
 //
-// Confirm ends no more than was shown. A sign-in, an agent session or an application that began after Prepare is not in the
-// handle, and stays. A shown sign-in under which an application was signed in since would take that application with it, so it
-// stays whole. The answer counts what is left, and the two steps again end it. One thing cannot be told apart: an application
-// that is signed in between the last look and the delete of its sign-in ends with it, because nothing may outlive its sign-in.
+// A browser sign-in that was shown ends whole, with every application under it: also one that began after Prepare, and one of more
+// than Prepare reads. Otherwise whoever has the browser would save the sign-in by one more application between the two steps, and
+// nothing may outlive its sign-in anyway. The answer and the record say how many of them had not been shown. What stands by
+// itself is ended by its own id: another browser sign-in, an agent session, or an application under no shown sign-in that began
+// after Prepare is not in the handle, stays, and is counted as left.
+//
+// Every reading here is linearizable: the listings ask for it, and a Get is.
 
 const (
 	// confirmAddr is the address kind of a sealed handle of the console.
@@ -28,8 +32,11 @@ const (
 	// confirmLife is how long a handle works, and confirmUseKind the kind that says it has been used, which lives longer.
 	confirmLife    = 5 * time.Minute
 	confirmUseKind = "ConfirmationUse"
-	// confirmChains bounds the applications of one handle, so that it stays small enough for a form of a page.
+	// confirmChains bounds the applications that one handle names, so that it stays small enough for a form of a page. Those under
+	// a shown sign-in are not named.
 	confirmChains = 500
+	// confirmBatch is how many applications of a sign-in end between two looks at the time that is left.
+	confirmBatch = 20
 )
 
 // twoSteps is the ask of a step of the console.
@@ -41,7 +48,8 @@ func twoSteps(a operatorAsk) operatorAsk {
 // sealConfirmation makes the handle of a Prepare for the operator of c and the person subject.
 func (s *Service) sealConfirmation(ctx context.Context, c *operatorCall, subject string, h *sessionv2alpha1.Confirmation) (string, *timestamppb.Timestamp, error) {
 	h.Action, h.Operator, h.Sid, h.Tenant, h.Subject = c.action.Name, c.operator, c.sid, c.tenant, subject
-	h.ExpiresAt = timestamppb.New(s.now().Add(confirmLife))
+	now := s.now()
+	h.ShownAt, h.ExpiresAt = timestamppb.New(now), timestamppb.New(now.Add(confirmLife))
 	handle, err := s.sealHandle(ctx, confirmAddr, h)
 	return handle, h.GetExpiresAt(), err
 }
@@ -158,9 +166,13 @@ func (s *Service) PrepareEnd(ctx context.Context, req *connect.Request[sessionv2
 		case err != nil:
 			return nil, err
 		}
-		if ends = has.only(id); len(ends.signIns)+len(ends.agents) == 0 {
+		if ends, err = s.target(ctx, l.tenant, subject, id, r.GetAgent() != 0, life); err != nil {
+			return nil, err
+		}
+		if len(ends.signIns)+len(ends.agents) == 0 {
 			return nil, s.refused(ctx, l, connect.CodeNotFound, "session", reasonSessionEnded)
 		}
+		has.with(&ends)
 	}
 	res, h := has.show(&ends, s.now(), life)
 	h.All = r.GetAll()
@@ -174,42 +186,60 @@ func (s *Service) PrepareEnd(ctx context.Context, req *connect.Request[sessionv2
 	return noStoreResponse(res), nil
 }
 
-// only is the one sign-in, with what is under it, or the one agent session of the id.
-func (a *access) only(id string) access {
-	out := access{chains: a.chains}
-	for _, o := range a.signIns {
-		if o.id == id {
-			out.signIns = append(out.signIns, o)
+// target is the one sign-in or agent session of the id, and nothing when it is over. It is read by itself, so that a person with
+// more than one reading takes cannot hide it.
+func (s *Service) target(ctx context.Context, tenant, subject, id string, agent bool, life Lifetimes) (access, error) {
+	var (
+		out    access
+		reason string
+		now    = s.now()
+	)
+	if agent {
+		var c *heldChain
+		if c, reason = s.listedAgent(ctx, tenant, subject, id); c != nil {
+			out.agents = liveAgents([]heldChain{*c}, now)
+		}
+	} else {
+		var o *browserSession
+		if o, reason = s.signInByID(ctx, tenant, subject, id); o != nil {
+			out.signIns = listedSignIns([]*browserSession{o}, "", now, life)
 		}
 	}
-	for _, c := range a.agents {
-		if c.id == id {
-			out.agents = append(out.agents, c)
+	if reason == reasonIncomplete {
+		return out, refusal.New(connect.CodeUnavailable, "store", "")
+	}
+	return out, nil
+}
+
+// with adds what a bound of the reading left out.
+func (a *access) with(target *access) {
+	for _, o := range target.signIns {
+		if !slices.ContainsFunc(a.signIns, func(x *browserSession) bool { return x.id == o.id }) {
+			a.signIns = append(a.signIns, o)
 		}
 	}
-	return out
+	for _, c := range target.agents {
+		if !slices.ContainsFunc(a.agents, func(x heldChain) bool { return x.id == c.id }) {
+			a.agents = append(a.agents, c)
+		}
+	}
 }
 
 // show is what the operator is told of ends, a part of a, and the content of the handle, which names the same. A handle has
-// bounds: what does not fit is in neither of the two and stays.
+// bounds: what does not fit is in neither of the two and stays. One target always fits.
 func (a *access) show(ends *access, now time.Time, life Lifetimes) (*sessionv2alpha1.PrepareEndResponse, *sessionv2alpha1.Confirmation) {
 	res, h := &sessionv2alpha1.PrepareEndResponse{More: a.more}, &sessionv2alpha1.Confirmation{}
-	under, apps := bySession(ofClass(a.chains, chainClassHuman)), appsBySession(a.apps, now, life)
+	under, working, apps := bySession(ofClass(a.chains, chainClassHuman)), bySession(a.apps), appsBySession(a.apps, now, life)
 	room := confirmChains
 	shown := map[string]bool{}
-	for _, o := range ends.signIns {
-		if len(h.SignIns) == sessionsShown || len(under[o.id]) > room {
-			continue
-		}
-		e := &sessionv2alpha1.ConfirmedSignIn{Id: o.id}
-		// A chain that is past its limits ends with its sign-in as well. It works no more, so nobody is told of it.
-		for _, c := range under[o.id] {
-			e.Chains = append(e.Chains, c.id)
-		}
-		room -= len(e.Chains)
+	for _, o := range ends.signIns[:min(len(ends.signIns), sessionsShown)] {
 		shown[o.id] = true
-		h.SignIns = append(h.SignIns, e)
-		res.SignIns = append(res.SignIns, signInEntry(o, apps[o.id], life))
+		// A chain that is past its limits ends with its sign-in as well. It works no more, so nobody is told of it, now or as one
+		// that was not shown.
+		h.SignIns = append(h.SignIns, &sessionv2alpha1.ConfirmedSignIn{Id: o.id, Applications: uint32(len(under[o.id]))}) //nolint:gosec // a part of a bounded reading
+		res.SignIns = append(res.SignIns, &sessionv2alpha1.EndingSignIn{
+			SignIn: signInEntry(o, apps[o.id], life), Applications: uint32(len(working[o.id])), //nolint:gosec // as above
+		})
 	}
 	for _, c := range ends.agents[:min(len(ends.agents), agentsShown)] {
 		h.Agents = append(h.Agents, c.id)
@@ -240,7 +270,7 @@ func (a *access) show(ends *access, now time.Time, life Lifetimes) (*sessionv2al
 	return res, h
 }
 
-// ConfirmEnd ends what PrepareEnd showed, and nothing else.
+// ConfirmEnd ends what PrepareEnd showed, each sign-in with everything under it.
 func (s *Service) ConfirmEnd(ctx context.Context, req *connect.Request[sessionv2alpha1.ConfirmEndRequest]) (*connect.Response[sessionv2alpha1.ConfirmEndResponse], error) {
 	c, err := s.asOperator(req.Header())(ctx, req.Msg.GetPerson(),
 		twoSteps(operatorAsk{action: actionSessionEnd, verbs: []string{"delete"}, ops: []string{"open"}}))
@@ -256,15 +286,17 @@ func (s *Service) ConfirmEnd(ctx context.Context, req *connect.Request[sessionv2
 		return nil, err
 	}
 	c.facts["all"] = h.GetAll()
-	n, agents, kept, v, err := s.endConfirmed(ctx, c, subject, h)
-	if err == nil && kept > 0 {
-		err = errNotAll // the record says so too
-	}
+	done, err := s.endConfirmed(ctx, c, subject, h)
+	c.facts["chains_not_shown"] = int64(done.notShown)
 	res := &sessionv2alpha1.ConfirmEndResponse{
-		SignInsEnded: uint32(n.sessions), ApplicationsEnded: uint32(n.chains), AgentSessionsEnded: uint32(agents), Left: uint32(kept), //nolint:gosec // bounded by the handle
+		SignInsEnded: uint32(done.n.sessions), ApplicationsEnded: uint32(done.n.chains), AgentSessionsEnded: uint32(done.agents), //nolint:gosec // bounded by what one request can delete
+		ApplicationsNotShown: uint32(done.notShown), //nolint:gosec // as above
 	}
-	if res.Incomplete, err = s.recordEnd(ctx, c, n, agents, v, err); err != nil {
+	if res.Incomplete, err = s.recordEnd(ctx, c, done.n, done.agents, done.v, err); err != nil {
 		return nil, err
+	}
+	if !h.GetAll() && res.Incomplete {
+		res.Left = 1 // the one entry has not ended whole
 	}
 	if h.GetAll() {
 		// What the person has now, whether it was there at PrepareEnd or not. A reading that fails hides no ending: the
@@ -284,72 +316,171 @@ func (s *Service) ConfirmEnd(ctx context.Context, req *connect.Request[sessionv2
 	return noStoreResponse(res), nil
 }
 
-// endConfirmed ends what h names, as it is now. kept is how many shown sign-ins stay because an application that was not shown
-// is under them.
-func (s *Service) endConfirmed(ctx context.Context, c *operatorCall, subject string, h *sessionv2alpha1.Confirmation) (n endedCount, agents, kept int, v *verdict, err error) {
-	grant := s.operatorGrant(c)
+// confirmedEnd is what a Confirm has ended, by the verdict v. notShown are those of n.chains that Prepare had not shown.
+type confirmedEnd struct {
+	n        endedCount
+	agents   int
+	notShown int
+	v        *verdict
+}
+
+// endConfirmed ends what h names, as it is now, and errNotAll says that something of it is left. The sign-ins go first, all of
+// them: from then on nothing begins under one and no application of it gets another token (sessionAlive), so what is left when
+// the time runs out is dead. Then come the agent sessions, which last longest, and the applications.
+func (s *Service) endConfirmed(ctx context.Context, c *operatorCall, subject string, h *sessionv2alpha1.Confirmation) (done confirmedEnd, err error) {
+	ask := s.operatorGrant(c)
+	// use takes the grant for the next delete, while there is time for one.
+	use := func() ([]byte, error) {
+		if err := roomLeft(ctx); err != nil {
+			return nil, err
+		}
+		got, err := ask(ctx)
+		if got != nil {
+			done.v = got
+		}
+		if err != nil {
+			return nil, err
+		}
+		return got.grant, nil
+	}
+	var skipped bool // an item that was the person's is not now, or does not open: it is left alone
+	shown := map[string]int{}
 	for _, o := range h.GetSignIns() {
-		if err := roomLeft(ctx); err != nil {
-			return n, agents, kept, v, err
+		grant, err := use()
+		if err != nil {
+			return done, err
 		}
-		exists, chains, reason := s.listedSignIn(ctx, c.tenant, subject, o.GetId())
+		bs, reason := s.signInByID(ctx, c.tenant, subject, o.GetId())
 		switch {
+		case reason == reasonDenied:
+			skipped = true
+			continue
 		case reason != "":
-			return n, agents, kept, v, unavailable("store", errors.New("sessiond: a shown sign-in cannot be read"))
-		case !exists && len(chains) == 0:
-			continue // it has ended by itself
-		case slices.ContainsFunc(chains, func(ch sessionChain) bool { return !slices.Contains(o.GetChains(), ch.id) }):
-			kept++
-			continue
-		}
-		m, got, err := s.endSignIn(ctx, c.tenant, subject, o.GetId(), chains, grant, s.now())
-		n.sessions += m.sessions
-		n.chains += m.chains
-		if got != nil {
-			v = got
-		}
-		if err != nil {
-			return n, agents, kept, v, err
-		}
-	}
-	if len(h.GetChains())+len(h.GetAgents()) == 0 {
-		return n, agents, kept, v, nil
-	}
-	all, _, err := s.allChainsOf(ctx, c.tenant, subject)
-	if err != nil {
-		return n, agents, kept, v, err
-	}
-	for _, ch := range all {
-		agent := ch.agent
-		if named := h.GetChains(); !agent && !slices.Contains(named, ch.id) || agent && !slices.Contains(h.GetAgents(), ch.id) {
-			continue
-		}
-		if err := roomLeft(ctx); err != nil {
-			return n, agents, kept, v, err
-		}
-		got, err := grant(ctx)
-		if got != nil {
-			v = got
-		}
-		if err != nil {
-			return n, agents, kept, v, err
-		}
-		one := []sessionChain{ch.sessionChain}
-		if agent {
-			m, err := s.endAgentChains(ctx, c.tenant, one, got.grant, s.now())
-			agents += m
+			return done, refusal.New(connect.CodeUnavailable, "store", "")
+		case bs != nil:
+			deleted, err := s.deleteBrowserSession(ctx, c.tenant, o.GetId(), grant)
 			if err != nil {
-				return n, agents, kept, v, err
+				return done, err
 			}
-			continue
+			if deleted {
+				done.n.sessions++
+			}
 		}
-		m, err := s.endChains(ctx, c.tenant, one, got.grant, s.now())
-		n.chains += m
-		if err != nil {
-			return n, agents, kept, v, err
+		shown[o.GetId()] = int(o.GetApplications())
+	}
+	for _, class := range []string{chainClassAgent, chainClassHuman} {
+		ids, end, count := h.GetAgents(), s.endAgentChains, &done.agents
+		if class == chainClassHuman {
+			ids, end, count = h.GetChains(), s.endChains, &done.n.chains
+		}
+		for _, id := range ids {
+			grant, err := use()
+			if err != nil {
+				return done, err
+			}
+			ch, reason := s.chainByID(ctx, c.tenant, subject, id, class)
+			switch {
+			case reason == reasonDenied:
+				skipped = true
+				continue
+			case reason != "":
+				return done, refusal.New(connect.CodeUnavailable, "store", "")
+			case ch == nil:
+				continue // it has ended by itself
+			}
+			n, err := end(ctx, c.tenant, []sessionChain{ch.sessionChain}, grant, s.now())
+			*count += n
+			if err != nil {
+				return done, err
+			}
 		}
 	}
-	return n, agents, kept, v, nil
+	if err := s.endUnder(ctx, c.tenant, subject, shown, h.GetShownAt().AsTime(), use, &done); err != nil {
+		return done, err
+	}
+	if skipped {
+		return done, errNotAll
+	}
+	return done, nil
+}
+
+// endUnder ends every application under the sign-ins of shown, which are gone already. shown says how many Prepare read under each,
+// at the time at. The index is read to its last page, however many there are, and again until a whole reading finds none: one that
+// was being signed in at the delete of its sign-in is found then.
+func (s *Service) endUnder(ctx context.Context, tenant, subject string, shown map[string]int, at time.Time, use func() ([]byte, error), done *confirmedEnd) error {
+	if len(shown) == 0 {
+		return nil
+	}
+	ix, err := s.chainIndex(ctx, subject)
+	if err != nil {
+		return unavailable("key", err)
+	}
+	older, newer := map[string]int{}, 0
+	alone := done.n.chains // those that stand by themselves, which were all shown
+	defer func() {
+		// One that began after Prepare was not shown, and of the older ones those past the number that it read.
+		done.notShown = newer
+		for id, n := range older {
+			done.notShown += max(0, n-shown[id])
+		}
+		done.notShown = min(done.notShown, done.n.chains-alone)
+	}()
+	for range endPasses {
+		found, token := false, ""
+		for {
+			if err := roomLeft(ctx); err != nil {
+				return err
+			}
+			items, next, err := s.chains.List(ctx, tenant, store.ByIndex(indexBySubject, ix), store.PageSize(chainPage), store.PageToken(token), store.Linearizable())
+			if err != nil {
+				return unavailable("store", err)
+			}
+			var under []heldChain
+			for _, it := range items {
+				c := it.Value
+				if _, ok := shown[c.GetBrowserSession()]; ok && c.GetClass() == chainClassHuman && equal(c.GetSubject(), subject) {
+					under = append(under, heldChain{sessionChain: listedChain(it), session: c.GetBrowserSession(), rec: c})
+				}
+			}
+			for batch := range slices.Chunk(under, confirmBatch) {
+				found = true
+				grant, err := use()
+				if err != nil {
+					return err
+				}
+				chains := make([]sessionChain, len(batch))
+				for i, c := range batch {
+					chains[i] = c.sessionChain
+					if firstToken(c.rec).After(at) {
+						newer++
+					} else {
+						older[c.session]++
+					}
+				}
+				n, err := s.endChains(ctx, tenant, chains, grant, s.now())
+				done.n.chains += n
+				if err != nil {
+					return err
+				}
+			}
+			if token = next; token == "" {
+				break
+			}
+		}
+		if !found {
+			return nil
+		}
+	}
+	return errNotAll
+}
+
+// firstToken is when an application got its first token, as far as the chain says it. Its started_at is the start of the sign-in, and
+// refreshed_at is stamped with the first token and moved by each renewal: of a chain that has renewed only the former is known.
+func firstToken(c *sessionv2alpha1.SessionChain) time.Time {
+	if c.GetGeneration() == 0 {
+		return c.GetRefreshedAt().AsTime()
+	}
+	return c.GetStartedAt().AsTime()
 }
 
 // ---- a hold -------------------------------------------------------------------------------------------------------------
