@@ -19,6 +19,8 @@ import (
 // A node whose state is gone (a new disk, a purged volume, a first start) has no sticky set and starts from the source
 // alone, as it starts with no KeyRevocation item written yet; the items of KeyRevocation that store@ keeps are the other
 // record, and key@ reads the source again at every reload.
+//
+// The operator of a restore puts one more file there (restoremaker.go).
 
 // stickyFile is the file of the sticky set in the state directory.
 const stickyFile = "revocations.sticky"
@@ -59,6 +61,13 @@ func (s *Server) prepareState(save bool) error {
 		return err
 	}
 	s.saveState = save
+	maker, err := readRestoreMaker(s.cfg.StateDir, os.Getuid())
+	if err != nil {
+		return err
+	}
+	if maker != "" {
+		s.restorer.Store(&maker)
+	}
 	return s.declarations.restore(s.cfg.StateDir)
 }
 

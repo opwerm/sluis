@@ -109,16 +109,17 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use buffa_types::google::protobuf::Timestamp;
 use sluis_kit::Client;
-use sluis_proto::sluis::config::v2alpha1::KeyPlan;
 use sluis_proto::sluis::exporter::v2alpha1::{ExportManifest, ExportReport};
 use sluis_proto::sluis::signer::v2alpha1::{SigningKey, SigningRing};
 use sluis_store::KEY_SET_CACHE;
 use sluis_store::revocation::{KeyRevocations, without_revoked};
+use sluis_store::tokenkeys::{KeyPlanKind, RingCheck};
 use sluis_store::{Error as StoreError, Kind, Store, WriteOpts};
 use tokio::sync::Mutex;
 
 use crate::audit::Auditor;
 use crate::claims::HARD_CAP_SECS;
+use crate::config::BoundaryKind;
 use crate::keys::{Alg, Current, KeyAt, KeyError};
 use crate::service::Clock;
 
@@ -290,14 +291,6 @@ impl Kind for RingKind {
     type Id = &'static str;
     type Value = SigningRing;
     const NAME: &'static str = "SigningRing";
-}
-
-/// The kind `KeyPlan`, which `signer` reads (kinds.yaml) for one fact: whether the RS256 purpose is listed.
-struct KeyPlanKind;
-impl Kind for KeyPlanKind {
-    type Id = &'static str;
-    type Value = KeyPlan;
-    const NAME: &'static str = "KeyPlan";
 }
 
 /// How long a key is published before it signs, and after it stopped.
@@ -802,6 +795,8 @@ pub struct RingKeeper {
     manifests: Store<ManifestKind>,
     revocations: KeyRevocations,
     key_plan: Store<KeyPlanKind>,
+    boundary: Store<BoundaryKind>,
+    check: RingCheck,
     /// Since when the KeyPlan has not listed the RS256 purpose, as `signer` has seen it; `None` while it lists it.
     rs256_off_since: Mutex<Option<SystemTime>>,
     /// Until when `signer` does not ask key@ for the RS256 key, after key@ refused the purpose, and the wait it used.
@@ -834,6 +829,8 @@ impl RingKeeper {
             manifests: Store::new(store.clone())?,
             revocations: KeyRevocations::new(store)?,
             key_plan: Store::new(store.clone())?,
+            boundary: Store::new(store.clone())?,
+            check: RingCheck::default(),
             rs256_off_since: Mutex::new(None),
             rs256_retry: Mutex::new((None, Duration::ZERO)),
             key,
@@ -920,18 +917,27 @@ impl RingKeeper {
     }
 
     /// The ring as store@ holds it (empty when none was written), without the keys that
-    /// `KeyRevocation` lists: the ring that the key set is built from (REQ-KEYS-107).
+    /// `KeyRevocation` lists and those that the `KeyPlan` does not (REQ-KEYS-335): the ring that the key set is built from
+    /// (REQ-KEYS-107).
     ///
     /// # Errors
     ///
-    /// [`RingError::Store`], also when `KeyRevocation` cannot be read: a key set that might list a
-    /// revoked key is not served.
+    /// [`RingError::Store`], also when `KeyRevocation`, the `KeyPlan` or the `Boundary` cannot be read: a key set that might
+    /// list a revoked or an unlisted key is not served.
     pub async fn read(&self) -> Result<SigningRing, RingError> {
         let ring = match tokio::time::timeout(CALL, self.store.get("", ID)).await {
             Ok(Ok(item)) => item.value,
             Ok(Err(StoreError::NotFound)) => SigningRing::default(),
             _ => return Err(RingError::Store),
         };
+        let (plan, boundary) = tokio::join!(
+            tokio::time::timeout(CALL, self.key_plan.get("", ID)),
+            tokio::time::timeout(CALL, self.boundary.get("", ID)),
+        );
+        let (Ok(Ok(plan)), Ok(Ok(boundary))) = (plan, boundary) else {
+            return Err(RingError::Store);
+        };
+        let ring = self.check.ring(ring, &plan.value, &boundary.value);
         let revoked = self.revoked().await?;
         Ok(without_revoked(ring, &revoked))
     }

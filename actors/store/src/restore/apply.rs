@@ -712,7 +712,7 @@ async fn said(audit: &Emitter, event: Event) -> bool {
 impl Report {
     /// What the operator does next.
     fn next(&self) -> Vec<String> {
-        let mut steps = vec![
+        let mut steps: Vec<String> = vec![
             "start the durable driver again without --allow-restore".into(),
             "delete the job-state.json of exporter@".into(),
             "start store@, then the other actors".into(),
@@ -722,7 +722,14 @@ impl Report {
             ),
             "wait one hour before users are let in: spent grants and replay guards are not restored".into(),
         ];
-        if self.withdrawals.node_thumbprint.is_some() {
+        if let Some(restorer) = &self.withdrawals.restorer {
+            steps.insert(
+                2,
+                format!(
+                    "before key@ starts: write the label of the pair that prepared the document, {restorer}, to the file \
+                     restore-maker in key@'s state directory; key@ removes it when it has made every wrap itself"
+                ),
+            );
             steps.push(
                 "when the node is a new one, revoke the token keys of the lost node (`sluis key revoke`, reason lost-board): until then the new key waits to sign"
                     .into(),
@@ -753,6 +760,9 @@ impl Report {
             "prepared_sha384": self.withdrawals.prepared_sha384,
             "without_log": self.withdrawals.without_log,
             "older_wraps_left_out": self.withdrawals.older_wraps_left_out,
+            "unreadable_wraps_left_out": self.withdrawals.unreadable_wraps_left_out,
+            "keys_left_out": self.withdrawals.keys_left_out,
+            "wraps_put_right": self.withdrawals.wraps_put_right,
             "mark_kept": true,
             "next": self.next(),
         })
@@ -778,7 +788,7 @@ impl Report {
         if self.withdrawals.older_wraps_left_out > 0 {
             writeln!(
                 s,
-                "older data key wraps left out, for a P-384 key alone: {}",
+                "older data key wraps left out: {}",
                 self.withdrawals.older_wraps_left_out
             )?;
         }

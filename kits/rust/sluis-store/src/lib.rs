@@ -29,6 +29,7 @@ pub mod programid;
 pub mod ratebound;
 pub mod ratewindow;
 pub mod revocation;
+pub mod tokenkeys;
 pub mod watch;
 
 pub use lease::{BACKUP_LEASE, BACKUP_LEASE_HOLDER};

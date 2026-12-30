@@ -17,13 +17,14 @@ import (
 )
 
 // `sluis key rotate` (cli.md, "The key commands"; ADR 0047) asks key@ on this node for the next generation of the data key of
-// one KV store. key@ decides; the command reports. The older values stay readable, and `sluis kv rewrap` moves them to
-// the new key.
+// one KV store or of one key of a program. key@ decides; the command reports. The older values stay readable. `sluis kv rewrap`
+// moves those of a store to the new key, and a program seals its own again.
 
 // rotateOut is the `rotate` member of the JSON object of `sluis key rotate`.
 type rotateOut struct {
-	Store string `json:"store"`
-	// Generation is the newest generation of the store's key now.
+	Store      string `json:"store,omitempty"`
+	ProgramKey string `json:"program_key,omitempty"`
+	// Generation is the newest generation of the key now.
 	Generation uint32 `json:"generation"`
 	// Already is true when that generation was there before the call.
 	Already bool `json:"already"`
@@ -34,13 +35,14 @@ type rotateOut struct {
 // keyRotateCommand is `sluis key rotate`.
 func (a *app) keyRotateCommand() command {
 	var (
-		store, socket string
-		generation    uint64
+		store, program, socket string
+		generation             uint64
 	)
 	return command{
 		name: "key rotate",
 		flags: func(fs *flag.FlagSet) {
 			fs.StringVar(&store, "store", "", "the KV store that gets a new data key")
+			fs.StringVar(&program, "program-key", "", "the key of a program that gets a new data key, as photos.root")
 			fs.Uint64Var(&generation, "generation", 0, "the generation to make, so that a repeat makes no second one; by default the one after the newest")
 			fs.StringVar(&socket, "socket", "", "key@'s admin socket; by default "+keyAdminSocketPrefix+"/<boundary>/admin.sock")
 		},
@@ -48,8 +50,8 @@ func (a *app) keyRotateCommand() command {
 			if len(positional) != 0 {
 				return cli.Usage(errors.New("key rotate takes no argument"))
 			}
-			if store == "" {
-				return cli.Usage(errors.New("name the KV store with --store"))
+			if (store == "") == (program == "") {
+				return cli.Usage(errors.New("name the KV store with --store, or the key of a program with --program-key"))
 			}
 			if generation > math.MaxUint32 {
 				return cli.Usage(errors.New("--generation is too large"))
@@ -58,15 +60,15 @@ func (a *app) keyRotateCommand() command {
 			if err != nil {
 				return err
 			}
-			return a.rotateStoreKey(ctx, sock, store, uint32(generation), res)
+			return a.rotateStoreKey(ctx, sock, &keyv2alpha1.RotateStoreKeyRequest{Store: store, ProgramKey: program, Generation: uint32(generation)}, res)
 		},
 	}
 }
 
-func (a *app) rotateStoreKey(ctx context.Context, socket, store string, generation uint32, res *result) error {
+func (a *app) rotateStoreKey(ctx context.Context, socket string, req *keyv2alpha1.RotateStoreKeyRequest, res *result) error {
 	hc, url := rpc.Dial(socket)
 	c := keyv2alpha1connect.NewKeyAdminServiceClient(hc, url, rpc.ClientOptions()...)
-	r, err := c.RotateStoreKey(ctx, connect.NewRequest(&keyv2alpha1.RotateStoreKeyRequest{Store: store, Generation: generation}))
+	r, err := c.RotateStoreKey(ctx, connect.NewRequest(req))
 	if err != nil {
 		reason, ok := krefusal.Reason(err)
 		if code := connect.CodeOf(err); ok && (code == connect.CodeFailedPrecondition || code == connect.CodeInvalidArgument) {
@@ -77,14 +79,18 @@ func (a *app) rotateStoreKey(ctx context.Context, socket, store string, generati
 		}
 		return fmt.Errorf("key rotate: %w", keyStatusError(err, socket))
 	}
-	o := &rotateOut{Store: store, Generation: r.Msg.GetGeneration(), Already: r.Msg.GetAlready(), Audited: r.Msg.GetAudited()}
+	o := &rotateOut{Store: req.GetStore(), ProgramKey: req.GetProgramKey(), Generation: r.Msg.GetGeneration(), Already: r.Msg.GetAlready(), Audited: r.Msg.GetAudited()}
 	res.Rotate = o
 	state := "is made"
 	if o.Already {
 		state = "was there already"
 	}
-	res.Text = fmt.Sprintf("store %s: generation %d of its key %s. New values use it; sluis kv rewrap %s --generation %d moves the older ones.",
-		store, o.Generation, state, store, o.Generation)
+	name, older := "store "+o.Store, fmt.Sprintf("sluis kv rewrap %s --generation %d moves the older ones", o.Store, o.Generation)
+	if o.ProgramKey != "" {
+		name, older = "program key "+o.ProgramKey, "the program moves the older ones when it opens and seals them again"
+	}
+	res.Text = fmt.Sprintf("%s: generation %d of its key %s. New values use it; %s. Then set it in least_generations of the KeyPlan, so that no node goes back to an older one.",
+		name, o.Generation, state, older)
 	if !o.Audited {
 		// The text is printed only on success; a person reads what happened on standard error here.
 		_, _ = fmt.Fprintln(a.stderr, res.Text)

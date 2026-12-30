@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -267,7 +268,7 @@ func (b *board) run(step, cli string, earlier []*board, tokenOnly bool) error {
 		if err := sameWraps(e.wraps, wraps.Items); err != nil {
 			return fmt.Errorf("node %s, which ran before: %w: the boards do not share the store", e.node, err)
 		}
-		fmt.Printf("shared:        found the SigningRing key %s and all %d DataKeyWrap items (same ids, versions not older) of %s, which ran before\n", e.keyID, len(e.wraps), e.node)
+		fmt.Printf("shared:        found the SigningRing key %s and every data key (same ids, versions not older) of %s, which ran before\n", e.keyID, e.node)
 	}
 	b.wraps = wraps.Items
 
@@ -280,19 +281,25 @@ func (b *board) run(step, cli string, earlier []*board, tokenOnly bool) error {
 	return nil
 }
 
-// sameWraps checks that a board read what an earlier one read. The ids of DataKeyWrap items are hashes and carry no node name,
-// so the proof is the item set itself: every item the earlier board read (its id) is on this board too, at its version or a
-// newer one (a later write may have bumped it, but a shared store never goes back). Items that are new on this board are
-// fine; items that are gone, or older, mean the board reads another store.
+// keyItem says whether a DataKeyWrap item is the one of the data key itself: <purpose>/<generation>, with neither recipient nor maker.
+func keyItem(it itemOut) bool { return strings.Count(it.ID, "/") == 1 }
+
+// sameWraps checks that a board read what an earlier one read: the item of each data key is on this board too, at its version or a
+// newer one (a later write may have bumped it, but a shared store never goes back). The wraps are not compared, because each board
+// deletes those that others made for it once it has its own. Items that are new on this board are fine; items that are gone, or
+// older, mean the board reads another store.
 func sameWraps(earlier, now []itemOut) error {
-	if len(earlier) == 0 {
-		return errors.New("the earlier board read no DataKeyWrap item, so there is nothing to compare")
+	if !slices.ContainsFunc(earlier, keyItem) {
+		return errors.New("the earlier board read no item of a data key, so there is nothing to compare")
 	}
 	byID := make(map[string]uint64, len(now))
 	for _, it := range now {
 		byID[it.ID] = it.Version
 	}
 	for _, it := range earlier {
+		if !keyItem(it) {
+			continue
+		}
 		v, ok := byID[it.ID]
 		if !ok {
 			return fmt.Errorf("DataKeyWrap item %s is missing", it.ID)

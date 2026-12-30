@@ -1,8 +1,9 @@
-//! The document `restore-input/2` (ADR 0089): what `store restore prepare` makes on the operator's machine and
+//! The document `restore-input/3` (ADR 0089): what `store restore prepare` makes on the operator's machine and
 //! `store restore plan` and `apply` take on the board. Canonical JSON (RFC 8785), so that one content has one digest.
 //!
-//! The identity, the node, the wrap of the archive key and each added data key wrap are of a pair (ADR 0101). The form
-//! `restore-input/1`, with the same members and P-384 keys alone in them, is of an older release, and is refused by name.
+//! The identity, the node, the wrap of the archive key and each added data key wrap are of a pair (ADR 0101), and each added wrap
+//! proves that the identity made it. The forms `restore-input/1` and `restore-input/2`, with the same members and wraps of an older
+//! form, are of older releases, and are refused by name.
 //!
 //! It holds wraps and addresses: no KV path, no secret's name, no value and no unwrapped key. The address of a wrap
 //! names a tenant or a KV store by its id. The file is made with mode 0600.
@@ -21,9 +22,9 @@ use sluis_backup::pair::{PAIR_METHOD, is_label};
 use sluis_kit::cli::{Refused, Usage};
 
 /// The name of the form.
-pub const FORMAT: &str = "restore-input/2";
-/// The name of the form of an older release.
-const OLDER_FORMAT: &str = "restore-input/1";
+pub const FORMAT: &str = "restore-input/3";
+/// The names of the forms of older releases.
+const OLDER_FORMATS: [&str; 2] = ["restore-input/1", "restore-input/2"];
 /// The most bytes of a document. An archive holds at most 8 MiB, and a pair wrap takes about 2.7 KB in a document, so there is
 /// room for one new wrap of every data key of a full archive.
 pub const MAX: u64 = 64 << 20;
@@ -35,7 +36,7 @@ pub struct Input {
     /// Of the archive that was read.
     pub archive_sha384: String,
     pub boundary: String,
-    /// The label of the pair that opened the archive.
+    /// The label of the pair that opened the archive, which is the maker of each added data key wrap.
     pub identity_thumbprint: String,
     /// The label of the new node's pair; none when nothing was wrapped anew.
     pub node_thumbprint: Option<String>,
@@ -49,6 +50,9 @@ pub struct Input {
     pub add: Vec<Added>,
     /// Addresses of items of the archive that are not to be written.
     pub withhold: Vec<String>,
+    /// The addresses of the items of data keys that the operator named with `--without-key`, sorted. Neither the key nor a wrap of it
+    /// is written.
+    pub without_keys: Vec<String>,
 }
 
 /// A copy of the audit log, as far as it was read.
@@ -157,10 +161,11 @@ impl Input {
         }
         let not_one = || Refused(format!("--prepared: not a document of the form {FORMAT}"));
         let input: Self = serde_json::from_slice(&bytes).map_err(|_| not_one())?;
-        if input.format == OLDER_FORMAT {
+        if OLDER_FORMATS.contains(&input.format.as_str()) {
             return Err(Refused(format!(
-                "--prepared: a document of the form {OLDER_FORMAT}, which an older release made: make it again with `store \
-                 restore prepare` of this release"
+                "--prepared: a document of the form {}, which an older release made: make it again with `store \
+                 restore prepare` of this release",
+                input.format
             ))
             .into());
         }
@@ -188,7 +193,7 @@ impl Input {
         if bytes.len() as u64 > MAX {
             return Err(too_large());
         }
-        write_new(path, &bytes)?;
+        write_new("out", path, &bytes)?;
         Ok(sha384(&bytes))
     }
 
@@ -207,13 +212,13 @@ fn too_large() -> anyhow::Error {
     .into()
 }
 
-/// Writes `--out`: a new file that only its owner reads.
+/// Writes the file of an option, such as `--out`: a new file that only its owner reads.
 ///
 /// # Errors
 ///
 /// As [`Input::write_new`].
-pub(super) fn write_new(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    let cannot = |kind: ErrorKind| Usage(format!("--out: the file cannot be written ({kind})"));
+pub(super) fn write_new(flag: &str, path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    let cannot = |kind: ErrorKind| Usage(format!("--{flag}: the file cannot be written ({kind})"));
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -221,7 +226,10 @@ pub(super) fn write_new(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         .open(path)
         .map_err(|e| -> anyhow::Error {
             if e.kind() == ErrorKind::AlreadyExists {
-                Refused("--out: the file exists, and it is never written over".into()).into()
+                Refused(format!(
+                    "--{flag}: the file exists, and it is never written over"
+                ))
+                .into()
             } else {
                 cannot(e.kind()).into()
             }

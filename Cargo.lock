@@ -3672,6 +3672,7 @@ name = "sluis-store"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "aws-lc-rs",
  "base64 0.23.1",
  "buffa",
  "buffa-types",
@@ -3685,6 +3686,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

@@ -795,7 +795,7 @@ async fn a_rewrap_moves_one_store_to_its_new_key_and_can_be_run_again() {
 }
 
 /// Two nodes, each with its own key@. The key of the store is changed on the first one, and the second one remembers the old key
-/// for a time. Nobody notices.
+/// until it opens a value under the new one, or for a time. Nobody notices.
 ///
 /// verifies: REQ-KV-034
 #[tokio::test(flavor = "multi_thread")]
@@ -834,30 +834,32 @@ async fn values_stay_readable_on_every_node_while_the_key_changes() {
     let remembered = std::time::Instant::now();
     assert_eq!(r.rotate("dev").await, 2);
     there.extend([put("first", "d", 4).await, put("second", "e", 5).await]);
-    check("during", there.clone()).await;
-    // The second node takes nothing back: what is under the new key stays there. And it says which key it used.
-    let stale = b.rewrap(&o, page("dev", 0)).await.unwrap();
+    let of = |all: &[(String, u32)], g: u32| all.iter().filter(|(_, x)| *x == g).count();
+    let all = r.generations("kv-version").await;
     assert!(
         remembered.elapsed() < TTL,
         "the machine is too slow for this test: the second node may have forgotten the old key"
     );
-    assert_eq!((stale.versions_rewrapped, stale.generation), (0, 1));
-    let of = |all: &[(String, u32)], g: u32| all.iter().filter(|(_, x)| *x == g).count();
-    let all = r.generations("kv-version").await;
     assert_eq!(
         (of(&all, 1), of(&all, 2)),
         (4, 1),
         "only the first node seals under the new key: {all:?}"
     );
-    // The first node moves everything, and the second one reads it.
-    let moved = a.rewrap(&o, page("dev", 0)).await.unwrap();
+    check("during", there.clone()).await;
+
+    // By that reading the second node knows the new key, and seals under it before its time is up. So it can move everything too.
+    let moved = b.rewrap(&o, page("dev", 0)).await.unwrap();
+    assert!(
+        remembered.elapsed() < TTL,
+        "the machine is too slow for this test: the second node may have forgotten the old key"
+    );
     assert_eq!((moved.versions_rewrapped, moved.generation), (4, 2));
     check("rewrapped", there.clone()).await;
-    // A write of the second node after that run is under the old key again, and both read it.
     there.extend([put("second", "b", 6).await]);
     check("a late write", there.clone()).await;
+    assert_eq!(of(&r.generations("kv-version").await, 1), 0);
 
-    // Later the second node has the new key too, and one more run leaves nothing under the old one.
+    // Later, when its time is up, nothing has changed, and one more run leaves nothing under the old key.
     tokio::time::sleep(TTL.saturating_sub(remembered.elapsed()) + Duration::from_secs(1)).await;
     there.extend([put("second", "f", 7).await]);
     let last = b.rewrap(&o, page("dev", 0)).await.unwrap();

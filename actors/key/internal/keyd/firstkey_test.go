@@ -258,7 +258,7 @@ func TestAColdBurstOfOpensOfOneKeyIsOneCallToTheDriver(t *testing.T) {
 				t.Fatalf("%s opens did not end", purpose)
 			}
 		}
-		if got := n.driver.ecdhs.Load() - before; got != 1 {
+		if got := n.driver.ecdhs.Load() - before; got != 2 { // one open is two agreements
 			t.Errorf("%d opens of the %s key cold made %d calls to the driver, want 1", burst, purpose, got)
 		}
 	}
@@ -328,7 +328,7 @@ func TestAFlightSurvivesTheCallerThatStartedIt(t *testing.T) {
 			t.Fatalf("waiter %d hung", i)
 		}
 	}
-	if got := n.driver.ecdhs.Load() - before; got != 1 {
+	if got := n.driver.ecdhs.Load() - before; got != 2 { // one open is two agreements
 		t.Errorf("%d calls to the driver, want 1", got)
 	}
 	if left := flightsLeft(n); left != 0 {

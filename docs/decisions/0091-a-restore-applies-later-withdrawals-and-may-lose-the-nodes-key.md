@@ -8,6 +8,8 @@
 
 Proposal: [issue #835](https://github.com/truvity/sluis/issues/835).
 
+> **Amended 2026-12-30 by [0101](/decisions/0101-stored-keys-are-closed-to-a-pair-of-a-post-quantum-key-and-a-p-384-key/).** `store restore prepare` now takes the `KeyPlan` that was in force when the archive was made (`--key-plan`), and opens only wraps that a node of it made. The wraps that it adds are made by the pair of `--identity`, which must be in `recovery_keys` of the target's `KeyPlan`. key@ opens these only while the file `restore-maker` in its own state directory names that pair. The operator writes it on the node, and key@ removes it when it has made every wrap itself. `--without-recipient` leaves out the wraps for and by the named pair.
+
 ## Context
 
 [0089](/decisions/0089-a-restore-is-a-one-shot-command-of-the-store-binary-run-with-store-stopped-into-an-empty-target/) built the first restore. It does not read the audit log, so what was withdrawn after the archive comes back. It needs the private key of a listed node, so the loss of a single node cannot be restored. Both can be closed with two things that are kept off the node: the backup recovery key and the copy of the audit log ([0082](/decisions/0082-a-board-copies-its-audit-log-to-a-locked-bucket-through-the-exporter/)). Today only two kinds of withdrawal can come back: a key revocation, and a KV delete or destroy. No code writes a hold, an erasure or a shred yet.

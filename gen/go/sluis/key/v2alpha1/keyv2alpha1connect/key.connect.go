@@ -354,7 +354,7 @@ func (UnimplementedKeyServiceHandler) TokenKey(context.Context, *connect.Request
 // KeyAdminServiceClient is a client for the sluis.key.v2alpha1.KeyAdminService service.
 type KeyAdminServiceClient interface {
 	Revoke(context.Context, *connect.Request[v2alpha1.RevokeRequest]) (*connect.Response[v2alpha1.RevokeResponse], error)
-	// RotateStoreKey makes the next generation of the data key of one KV store (ADR 0047). What is sealed from then on uses it, and
+	// RotateStoreKey makes the next generation of the data key of one KV store (ADR 0047) or of one key of a program (ADR 0093). What is sealed from then on uses it, and
 	// the older generations stay and open what they sealed. No declaration is needed: it takes nothing away.
 	RotateStoreKey(context.Context, *connect.Request[v2alpha1.RotateStoreKeyRequest]) (*connect.Response[v2alpha1.RotateStoreKeyResponse], error)
 }
@@ -404,7 +404,7 @@ func (c *keyAdminServiceClient) RotateStoreKey(ctx context.Context, req *connect
 // KeyAdminServiceHandler is an implementation of the sluis.key.v2alpha1.KeyAdminService service.
 type KeyAdminServiceHandler interface {
 	Revoke(context.Context, *connect.Request[v2alpha1.RevokeRequest]) (*connect.Response[v2alpha1.RevokeResponse], error)
-	// RotateStoreKey makes the next generation of the data key of one KV store (ADR 0047). What is sealed from then on uses it, and
+	// RotateStoreKey makes the next generation of the data key of one KV store (ADR 0047) or of one key of a program (ADR 0093). What is sealed from then on uses it, and
 	// the older generations stay and open what they sealed. No declaration is needed: it takes nothing away.
 	RotateStoreKey(context.Context, *connect.Request[v2alpha1.RotateStoreKeyRequest]) (*connect.Response[v2alpha1.RotateStoreKeyResponse], error)
 }

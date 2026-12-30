@@ -1,13 +1,19 @@
 //! `store restore prepare` (ADR 0089, ADR 0091): what a restore needs a key of the operator for, done on the operator's
-//! machine. It reads the archive, opens the wraps of the data keys with `--identity`, wraps them again for the new node,
+//! machine. It reads the archive, opens the wraps of the data keys that a node of `--key-plan` made for `--identity`, wraps the
+//! keys again for the new node with that pair as the maker,
 //! reads a copy of the audit log ([`super::rollforward`]), and writes one document ([`super::input`]). It reads no
 //! bootstrap file, dials nothing and writes nothing else.
 //!
-//! The new node's key and the key of the archive are pairs (ADR 0101). A data key wrap that an older release made for a P-384
-//! key alone may still stand in the archive beside those for pairs: it is not opened, and is counted for the operator.
+//! The makers come from the `KeyPlan` of the time of the archive, which the operator takes from the history of the configuration. Which
+//! key a data key is, its own item says: it has a check that only a holder of the key can make. A wrap by another pair, one that does
+//! not open and one that holds another key is passed over and counted while another wrap of the key opens. A wrap of an older release
+//! is not opened, and is counted too.
+//!
+//! A data key that `--identity` does not open stops the document, with its address, for the operator to look at. `--without-key` leaves
+//! such a key out.
 
-use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
 use std::path::Path;
 
@@ -17,8 +23,8 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use buffa::Message as _;
 use buffa_types::google::protobuf::Timestamp;
 use serde_json::Value;
-use sluis_backup::datakey::{DataKey, WrapContext};
-use sluis_backup::pair::{PAIR_METHOD, PAIR_PUBLIC_LEN, PairRecipient, wrap_data_key_for_pair};
+use sluis_backup::datakey::{CheckedItem, DataKey, WrapContext};
+use sluis_backup::pair::{DATA_KEY_FORM, PAIR_PUBLIC_LEN, PairRecipient};
 use sluis_backup::sluis::{LABELS, SCHEMA_VERSION};
 use sluis_backup::{ArchiveKey, Error, Identity, Item, Labels, Reader, Recipient as _, Stanza};
 use sluis_kit::BACKUP_ARCHIVE_MAX;
@@ -27,10 +33,10 @@ use sluis_proto::sluis::key::v2alpha1::DataKeyWrap;
 
 use super::input::{self, Added, Input};
 use super::prepared::{
-    KV_SECRET_KIND, KV_VERSION_KIND, NAMED_PURPOSES, PASSKEY_KIND, WRAP_KIND, WrapForm,
-    older_wraps_hint, quoted, wrap_form,
+    Ends, KV_SECRET_KIND, KV_VERSION_KIND, NAMED_PURPOSES, PASSKEY_KIND, WRAP_KIND, WrapForm,
+    WrapId, data_key_at, older_wraps_hint, wrap_form,
 };
-use super::rollforward::{self, Findings, Logs};
+use super::rollforward::{self, Findings, Logs, MAC_PURPOSE};
 use super::source::{ArchiveSource, KeyFile};
 use crate::config::rules::is_older_key;
 
@@ -49,8 +55,14 @@ pub struct Request<'a> {
     /// The name of the archive; None for the newest of the boundary.
     pub archive: Option<&'a str>,
     pub identity: &'a KeyFile,
+    /// The nodes of the `KeyPlan` of the time of the archive: whose wraps are opened.
+    pub makers: &'a [PairRecipient],
     pub expect_sha384: &'a str,
     pub rewrap: Option<Rewrap>,
+    /// The data keys to leave out, as `TENANT/PURPOSE[/OWNER]/GENERATION`.
+    pub without_keys: &'a BTreeSet<String>,
+    /// A new file for the names of all data keys that stand in the way, when there are any: the refusal itself names a few.
+    pub closed_keys: Option<&'a Path>,
     /// The copies of the audit log to roll forward from; None for `--without-log`.
     pub log: Option<&'a Logs>,
     /// The release that restores.
@@ -63,8 +75,11 @@ pub struct Made {
     pub input: Input,
     /// Of the log.
     pub findings: Option<Findings>,
-    /// The data key wraps of the archive that an older release made for a P-384 key alone. `plan` and `apply` leave them out.
+    /// The data key wraps of the archive that are of an older form. `plan` and `apply` leave them out.
     pub older_wraps_left_out: u64,
+    /// The wraps for `--identity` that another wrap of their key stood in for: by a pair that is no maker, that did not open, or that
+    /// hold another key than the item of the data key says.
+    pub wraps_passed_over: u64,
 }
 
 fn refused(why: impl Into<String>) -> anyhow::Error {
@@ -165,22 +180,70 @@ fn read_archive(request: &Request<'_>, kinds: &[&str]) -> anyhow::Result<Archive
     })
 }
 
-/// The wraps of one data key, by the label of their recipient.
-type Wraps<'a> = BTreeMap<&'a str, &'a Item>;
+/// What the archive has of one data key.
+#[derive(Default)]
+struct OfKey<'a> {
+    /// The item of the key itself.
+    item: Option<&'a Item>,
+    /// There is an item at that address, and it is not one of a data key.
+    spoiled: bool,
+    /// The wraps for `--identity`, by the label of their maker.
+    mine: BTreeMap<&'a str, &'a Item>,
+    /// It has a wrap of an older release, which made no such item.
+    older: bool,
+    /// There is a wrap of it, of any form. The item of the key itself is none.
+    wrapped: bool,
+    /// There is a whole wrap of it for a node of `--key-plan`, by one of them or by `--identity`.
+    served: bool,
+}
+
+/// The names of the data keys that stand in the way of a restore, as `--without-key` takes them.
+#[derive(Default)]
+struct InTheWay {
+    /// No wrap of them opens.
+    closed: Vec<String>,
+    /// Their own item is spoiled.
+    spoiled: Vec<String>,
+    /// Some other data key of the archive is good.
+    some_good: bool,
+}
 
 /// The data keys of an archive, and the key of `--identity` that opens their wraps.
 pub(super) struct DataKeys<'a> {
     boundary: &'a str,
     identity: &'a KeyFile,
-    /// The wraps by (tenant of the address, purpose or `secret/<store>` or `program/<program>.<key>`, generation). A data key
+    /// The pairs whose wraps are opened, by label.
+    makers: BTreeMap<&'a str, &'a PairRecipient>,
+    /// What there is by (tenant of the address, purpose or `secret/<store>` or `program/<program>.<key>`, generation). A data key
     /// whose wraps are all of an older release is there with none.
-    keys: BTreeMap<(&'a str, &'a str, &'a str), Wraps<'a>>,
+    keys: BTreeMap<(&'a str, &'a str, &'a str), OfKey<'a>>,
     /// The wraps of an older release.
     older: u64,
+    /// The addresses of the wraps for `--identity` that were passed over.
+    passed_over: RefCell<BTreeSet<String>>,
+    /// The addresses of the data keys that the operator named.
+    without: Vec<String>,
+    /// Some data key has wraps for `--identity`, and none of them by a maker.
+    unproved: Cell<bool>,
 }
 
 fn not_a_wrap() -> anyhow::Error {
     refused("a data key wrap of the archive is not of the form of one")
+}
+
+/// What a refusal says of a data key that stands in the way.
+const WITHOUT_KEY: &str = "; --without-key leaves out one that nothing was sealed under";
+
+/// How many data keys a refusal names.
+const NAMED: usize = 20;
+
+/// The data keys of a refusal, as `--without-key` takes them.
+pub(super) fn list(keys: &[String]) -> String {
+    let more = match keys.len().saturating_sub(NAMED) {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    keys[..keys.len().min(NAMED)].join(", ") + &more
 }
 
 /// The purpose of a key's name, and the KV store or the program's key that the data key belongs to.
@@ -193,35 +256,82 @@ fn purpose_of(name: &str) -> anyhow::Result<(&str, Option<&str>)> {
 }
 
 impl<'a> DataKeys<'a> {
-    fn new(boundary: &'a str, identity: &'a KeyFile, wraps: &'a [Item]) -> anyhow::Result<Self> {
-        let mut keys: BTreeMap<_, Wraps<'a>> = BTreeMap::new();
+    fn new(
+        boundary: &'a str,
+        identity: &'a KeyFile,
+        makers: &'a [PairRecipient],
+        wraps: &'a [Item],
+        without: &BTreeSet<String>,
+    ) -> anyhow::Result<Self> {
+        let mut keys: BTreeMap<_, OfKey<'a>> = BTreeMap::new();
         let mut older = 0;
+        let mut left_out = BTreeSet::new();
+        let node = |label: &str| makers.iter().any(|m| m.label() == label);
         for item in wraps {
             let mut parts = item.address.splitn(4, '/').skip(1);
             let (Some(tenant), Some(_), Some(id)) = (parts.next(), parts.next(), parts.next())
             else {
                 return Err(not_a_wrap());
             };
-            let (rest, recipient) = id.rsplit_once('/').ok_or_else(not_a_wrap)?;
-            let (name, generation) = rest.rsplit_once('/').ok_or_else(not_a_wrap)?;
-            let of_key = keys.entry((tenant, name, generation)).or_default();
-            if wrap_form(id, &item.value) == WrapForm::Older {
-                older += 1;
-            } else {
-                of_key.insert(recipient, item);
+            // It is at no address of a data key, so no data key misses it. The plan leaves it out and counts it.
+            let Some(id) = WrapId::parse(id) else {
+                continue;
+            };
+            let named = format!("{tenant}/{}", id.key);
+            if without.contains(&named) {
+                left_out.insert(named);
+                continue;
             }
+            let of_key = keys.entry((tenant, id.name, id.generation)).or_default();
+            let form = wrap_form(&id, &item.value);
+            of_key.wrapped |= id.ends.is_some();
+            if form == WrapForm::Older {
+                of_key.older = true;
+                older += 1;
+            }
+            if let (
+                WrapForm::Pair,
+                Some(Ends {
+                    recipient,
+                    maker: Some(maker),
+                }),
+            ) = (form, id.ends)
+            {
+                of_key.served |= node(recipient) && (node(maker) || maker == identity.label());
+            }
+            match id.ends {
+                None if form == WrapForm::Key => of_key.item = Some(item),
+                None => of_key.spoiled = true,
+                Some(Ends {
+                    recipient,
+                    maker: Some(maker),
+                }) if recipient == identity.label() => {
+                    of_key.mine.insert(maker, item);
+                }
+                Some(_) => {}
+            }
+        }
+        if let Some(name) = without.iter().find(|name| !left_out.contains(*name)) {
+            return Err(refused(format!(
+                "--without-key or --without-keys-from names {name:?}, which the archive has no data key of"
+            )));
         }
         Ok(Self {
             boundary,
             identity,
+            makers: makers.iter().map(|m| (m.label(), m)).collect(),
             keys,
             older,
+            passed_over: RefCell::default(),
+            without: left_out
+                .iter()
+                .map(|name| {
+                    let (tenant, key) = name.split_once('/').unwrap_or_default();
+                    format!("{boundary}/{tenant}/{WRAP_KIND}/{key}")
+                })
+                .collect(),
+            unproved: Cell::new(false),
         })
-    }
-
-    /// The wrap of a data key that is for the pair of `--identity`.
-    fn mine(&self, of_key: &Wraps<'a>) -> Option<&'a Item> {
-        of_key.get(self.identity.label()).copied()
     }
 
     /// Whether the archive has a data key of the purpose for the tenant.
@@ -229,23 +339,182 @@ impl<'a> DataKeys<'a> {
         self.generations(tenant, name).next().is_some()
     }
 
-    /// The generations of the data key that the archive has.
+    /// The generations of the data key that the archive has a wrap of.
     pub(super) fn generations<'b>(
         &'b self,
         tenant: &'b str,
         name: &'b str,
     ) -> impl Iterator<Item = &'a str> + 'b {
         self.keys
-            .keys()
-            .filter(move |(t, n, _)| *t == tenant && *n == name)
-            .map(|(_, _, g)| *g)
+            .iter()
+            .filter(move |((t, n, _), of_key)| *t == tenant && *n == name && of_key.wrapped)
+            .map(|((_, _, g), _)| *g)
+    }
+
+    /// Whether `key` is the data key of the item, which has the check of it.
+    fn is_key_of(key: &DataKey, item: &Item, context: &WrapContext<'_>) -> bool {
+        let id = item.address.splitn(4, '/').nth(3).unwrap_or_default();
+        DataKeyWrap::decode_from_slice(&item.value).is_ok_and(|w| {
+            let of = CheckedItem {
+                id,
+                form: &w.form,
+                ephemeral: &w.ephemeral_public,
+                wrapped: &w.wrapped_key,
+            };
+            let context = WrapContext {
+                recipient: "",
+                ..*context
+            };
+            key.checks(&context, &of, &w.check)
+        })
+    }
+
+    /// Opens every wrap that a maker made for `--identity`, and gives the key that the item of the data key is of. `None` when none
+    /// holds it. A key without its item is being erased; what was sealed under it is still read, so then the wraps must agree.
+    ///
+    /// # Errors
+    ///
+    /// [`Refused`] when there is no item and two of them hold different keys: which one is the data key is not known here.
+    fn open_mine(
+        &self,
+        of_key: &OfKey<'a>,
+        context: &WrapContext<'_>,
+    ) -> anyhow::Result<Option<DataKey>> {
+        let mut found: Option<DataKey> = None;
+        let mut passed = Vec::new();
+        for (maker, item) in &of_key.mine {
+            let opened = self.makers.get(maker).and_then(|maker| {
+                let id = item.address.splitn(4, '/').nth(3).and_then(WrapId::parse)?;
+                if wrap_form(&id, &item.value) != WrapForm::Pair {
+                    return None;
+                }
+                let wrap = DataKeyWrap::decode_from_slice(&item.value).ok()?;
+                self.identity.open_wrap(maker, &wrap, context).ok()
+            });
+            let opened =
+                opened.filter(|key| of_key.item.is_none_or(|i| Self::is_key_of(key, i, context)));
+            match (opened, &found) {
+                (None, _) => passed.push(item.address.clone()),
+                (Some(key), None) => found = Some(key),
+                (Some(key), Some(first)) if key.as_bytes() == first.as_bytes() => {}
+                (Some(_), Some(_)) => {
+                    return Err(refused(format!(
+                        "two wraps of a data key of the purpose {} hold different keys, and it has no item of its own that says which is right",
+                        context.purpose
+                    )));
+                }
+            }
+        }
+        if found.is_some() {
+            self.passed_over.borrow_mut().extend(passed);
+        } else if !passed.is_empty() {
+            self.unproved.set(true);
+        }
+        Ok(found)
+    }
+
+    fn context<'b>(
+        &'b self,
+        tenant: &'b str,
+        name: &'b str,
+        generation: &str,
+        recipient: &'b str,
+    ) -> anyhow::Result<WrapContext<'b>> {
+        let (purpose, owner) = purpose_of(name)?;
+        Ok(WrapContext {
+            boundary: self.boundary,
+            tenant: owner.unwrap_or(tenant),
+            purpose,
+            generation: generation.parse().map_err(|_| not_a_wrap())?,
+            recipient,
+        })
+    }
+
+    /// The end of a refusal about data keys that `--identity` does not open.
+    fn hint(&self) -> String {
+        let unproved = if self.unproved.get() {
+            "; the archive has wraps for --identity that no node of --key-plan made, that do not open or that hold another key: give the \
+             KeyPlan that was in force when the archive was made"
+        } else {
+            ""
+        };
+        unproved.to_owned() + &older_wraps_hint(self.older)
+    }
+
+    /// Whether the archive has the item of the data key itself. Without it a key is being erased or is unknown, and the plan leaves it
+    /// out.
+    pub(super) fn has_item(&self, tenant: &str, name: &str, generation: &str) -> bool {
+        self.keys
+            .get(&(tenant, name, generation))
+            .is_some_and(|k| k.item.is_some() || k.spoiled || k.older)
+    }
+
+    /// Finds the data keys that `plan` would refuse for a target whose nodes are those of `--key-plan` and hold their keys still: the
+    /// rule of its `check_keys`. With copies of the log the names of the KV secrets are needed too, so a key of theirs is one of them
+    /// when `--identity` does not open it.
+    fn in_the_way(&self, with_log: bool) -> anyhow::Result<InTheWay> {
+        let mut found = InTheWay::default();
+        for ((tenant, name, generation), of_key) in self.keys.iter().filter(|(_, k)| k.wrapped) {
+            let named = format!("{tenant}/{name}/{generation}");
+            if of_key.spoiled {
+                found.spoiled.push(named);
+                continue;
+            }
+            if of_key.item.is_none() && !of_key.older {
+                continue;
+            }
+            let read = !(with_log && *tenant == "-" && *name == MAC_PURPOSE) || {
+                let context = self.context(tenant, name, generation, self.identity.label())?;
+                self.open_mine(of_key, &context)?.is_some()
+            };
+            if of_key.item.is_some() && of_key.served && read {
+                found.some_good = true;
+            } else {
+                found.closed.push(named);
+            }
+        }
+        Ok(found)
+    }
+
+    /// Refuses when data keys stand in the way, and writes all their names to the new file `closed_keys`. When there is no good one, the
+    /// flags are wrong and not the archive, so no names are written: with them the restore would leave out every data key.
+    fn refuse(&self, found: &InTheWay, by: &str, closed_keys: Option<&Path>) -> anyhow::Result<()> {
+        let names: BTreeSet<&String> = found.closed.iter().chain(&found.spoiled).collect();
+        if let (Some(path), false, true) = (closed_keys, names.is_empty(), found.some_good) {
+            let lines: String = names
+                .iter()
+                .flat_map(|name| [name.as_str(), "\n"])
+                .collect();
+            input::write_new("closed-keys", path, lines.as_bytes())?;
+        }
+        if !names.is_empty() && !found.some_good && closed_keys.is_some() {
+            return Err(refused(format!(
+                "no data key of the archive has a wrap that {by} can open, so --identity or --key-plan is not the one of the archive; \
+                 --closed-keys writes no names{}",
+                self.hint()
+            )));
+        }
+        if !found.closed.is_empty() {
+            return Err(refused(format!(
+                "data keys with no wrap that {by} can open: {}{}{WITHOUT_KEY}",
+                list(&found.closed),
+                self.hint()
+            )));
+        }
+        if !found.spoiled.is_empty() {
+            return Err(refused(format!(
+                "data keys whose own item is spoiled, so that nothing says which key they are: {}{WITHOUT_KEY}",
+                list(&found.spoiled)
+            )));
+        }
+        Ok(())
     }
 
     /// The data key; `None` when the archive has no wrap of it at all.
     ///
     /// # Errors
     ///
-    /// [`Refused`] when the archive has wraps of it and `--identity` opens none.
+    /// [`Refused`] when the archive has wraps of it and `--identity` opens none that a maker made, or when two of them differ.
     pub(super) fn open(
         &self,
         tenant: &str,
@@ -255,100 +524,91 @@ impl<'a> DataKeys<'a> {
         let Some(((tenant, name, generation), of_key)) = self
             .keys
             .iter()
-            .find(|((t, n, g), _)| *t == tenant && *n == name && *g == generation)
+            .find(|((t, n, g), k)| k.wrapped && *t == tenant && *n == name && *g == generation)
         else {
             return Ok(None);
         };
-        let (purpose, owner) = purpose_of(name)?;
-        let item = self.mine(of_key).ok_or_else(|| {
+        let context = self.context(tenant, name, generation, self.identity.label())?;
+        self.open_mine(of_key, &context)?.map(Some).ok_or_else(|| {
             refused(format!(
-                "a data key of the purpose {purpose} has no wrap that --identity can open{}",
-                older_wraps_hint(self.older)
+                "the data key {tenant}/{name}/{generation} has no wrap that --identity can open{}{WITHOUT_KEY}",
+                self.hint()
             ))
-        })?;
-        let held = DataKeyWrap::decode_from_slice(&item.value).map_err(|_| not_a_wrap())?;
-        let context = WrapContext {
-            boundary: self.boundary,
-            tenant: owner.unwrap_or(tenant),
-            purpose,
-            generation: generation.parse().map_err(|_| not_a_wrap())?,
-            recipient: self.identity.label(),
-        };
-        // A form that this build does not know is refused: a wrap is never opened as another one than it says it is.
-        self.identity
-            .open_wrap(&held, &context)
-            .ok_or_else(|| {
-                refused(format!(
-                    "a data key wrap of the purpose {purpose} is of a form that this restore does not open with --identity: {}",
-                    quoted(&held.form)
-                ))
-            })?
-            .map(Some)
-            .map_err(|_| {
-                refused(format!(
-                    "a data key wrap of the purpose {purpose} does not open with --identity"
-                ))
-            })
+        })
     }
 
-    /// Wraps every data key of the archive for the new node: one wrap for each (tenant, purpose, generation), KV store
-    /// and program's key that has none for it yet.
-    fn rewrap(&self, node: &PairRecipient) -> anyhow::Result<Vec<Added>> {
-        let to = node.label();
+    /// Wraps every data key of the archive for the new node, with `--identity` as the maker: one wrap for each (tenant, purpose,
+    /// generation), KV store and program's key. A wrap for the node that the archive has already is not counted on: whether it opens
+    /// is not known here. One at the same address, of a restore before this one, is replaced. A key without its item, or without a wrap,
+    /// is passed by: key@ uses neither, and the plan leaves them out.
+    fn rewrap(
+        &self,
+        node: &PairRecipient,
+        closed_keys: Option<&Path>,
+    ) -> anyhow::Result<Vec<Added>> {
+        let (to, by) = (node.label(), self.identity.label());
         let boundary = self.boundary;
-        let mut closed = BTreeMap::<&str, u64>::new();
+        let mut found = InTheWay::default();
         let mut add = Vec::new();
-        for ((tenant, name, generation), of_key) in &self.keys {
-            if of_key.contains_key(to) {
+        for ((tenant, name, generation), of_key) in self.keys.iter().filter(|(_, k)| k.wrapped) {
+            if of_key.spoiled {
+                found.spoiled.push(format!("{tenant}/{name}/{generation}"));
+            }
+            if of_key.item.is_none() {
+                // An older release made no such item, so its key was not erased.
+                if of_key.older && !of_key.spoiled {
+                    found.closed.push(format!("{tenant}/{name}/{generation}"));
+                }
                 continue;
             }
-            let (purpose, owner) = purpose_of(name)?;
-            if self.mine(of_key).is_none() {
-                *closed.entry(purpose).or_default() += 1;
+            let own = self.context(tenant, name, generation, by)?;
+            let Some(key) = self.open_mine(of_key, &own)? else {
+                found.closed.push(format!("{tenant}/{name}/{generation}"));
                 continue;
-            }
-            let key = self
-                .open(tenant, name, generation)?
-                .ok_or_else(not_a_wrap)?;
-            let number: u32 = generation.parse().map_err(|_| not_a_wrap())?;
-            let context = WrapContext {
-                boundary,
-                tenant: owner.unwrap_or(tenant),
-                purpose,
-                generation: number,
-                recipient: to,
             };
-            let wrap = wrap_data_key_for_pair(node, &key, &context).map_err(archive_error)?;
+            let context = WrapContext {
+                recipient: to,
+                ..own
+            };
+            let wrap = self
+                .identity
+                .wrap(node, &key, &context)
+                .map_err(archive_error)?;
+            let id = format!("{name}/{generation}/{to}/{by}");
+            let check = key
+                .check(
+                    &context,
+                    &CheckedItem {
+                        id: &id,
+                        form: DATA_KEY_FORM,
+                        ephemeral: &wrap.enc,
+                        wrapped: &wrap.wrapped,
+                    },
+                )
+                .map_err(archive_error)?;
             let value = DataKeyWrap {
-                purpose: purpose.to_owned(),
-                generation: number,
+                purpose: context.purpose.to_owned(),
+                generation: context.generation,
                 recipient: to.to_owned(),
+                maker: by.to_owned(),
                 ephemeral_public: wrap.enc,
                 wrapped_key: wrap.wrapped,
-                form: PAIR_METHOD.to_owned(),
+                form: DATA_KEY_FORM.to_owned(),
+                check: check.to_vec(),
                 ..DataKeyWrap::default()
             }
             .encode_to_vec();
             add.push(Added::new(
-                format!("{boundary}/{tenant}/{WRAP_KIND}/{name}/{generation}/{to}"),
+                format!("{boundary}/{tenant}/{WRAP_KIND}/{id}"),
                 &value,
                 &[
-                    ("by_purpose", purpose.as_bytes()),
+                    ("by_purpose", context.purpose.as_bytes()),
                     ("by_recipient", to.as_bytes()),
                 ],
             ));
         }
-        if !closed.is_empty() {
-            let list = closed
-                .iter()
-                .map(|(purpose, n)| format!("{purpose} {n}"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            return Err(refused(format!(
-                "data keys with no wrap that --identity can open, by purpose: {list}{}",
-                older_wraps_hint(self.older)
-            )));
-        }
+        found.some_good = !add.is_empty();
+        self.refuse(&found, "--identity", closed_keys)?;
         Ok(add)
     }
 }
@@ -383,9 +643,17 @@ pub fn prepare(request: &Request<'_>) -> anyhow::Result<Made> {
         archive_stanza: None,
         add: Vec::new(),
         withhold: Vec::new(),
+        without_keys: Vec::new(),
     };
     let of_kind = |kind: &str| archive.items.get(kind).map_or(&[][..], Vec::as_slice);
-    let keys = DataKeys::new(request.boundary, request.identity, of_kind(WRAP_KIND))?;
+    let keys = DataKeys::new(
+        request.boundary,
+        request.identity,
+        request.makers,
+        of_kind(WRAP_KIND),
+        request.without_keys,
+    )?;
+    input.without_keys.clone_from(&keys.without);
     if let Some(to) = &request.rewrap {
         input.node_thumbprint = Some(to.node.label().to_owned());
         input.archive_stanza = Some(
@@ -393,7 +661,10 @@ pub fn prepare(request: &Request<'_>) -> anyhow::Result<Made> {
                 .wrap(&LABELS, &archive.key, request.boundary)
                 .map_err(archive_error)?,
         );
-        input.add = keys.rewrap(&to.node)?;
+        input.add = keys.rewrap(&to.node, request.closed_keys)?;
+    } else if request.closed_keys.is_some() {
+        let found = keys.in_the_way(request.log.is_some())?;
+        keys.refuse(&found, "a node of --key-plan", request.closed_keys)?;
     }
     let mut findings = None;
     if let Some(logs) = request.log {
@@ -422,11 +693,52 @@ pub fn prepare(request: &Request<'_>) -> anyhow::Result<Made> {
         findings = Some(forward.findings);
     }
     input.add.sort_by(|a, b| a.address.cmp(&b.address));
-    let older_wraps_left_out = keys.older;
     Ok(Made {
         input,
         findings,
-        older_wraps_left_out,
+        older_wraps_left_out: keys.older,
+        wraps_passed_over: keys.passed_over.borrow().len() as u64,
+    })
+}
+
+/// The most bytes of a file of names: as much as the document may hold.
+const NAMES_MAX: u64 = 64 << 20;
+
+/// Reads the names of data keys, one in a line, as `--closed-keys` writes them.
+///
+/// # Errors
+///
+/// [`Usage`]: the file cannot be read, or a line is not the name of a data key.
+pub fn read_names(path: &Path) -> anyhow::Result<Vec<String>> {
+    let flag = "--without-keys-from";
+    let unreadable =
+        |e: std::io::Error| Usage(format!("{flag}: the file cannot be read ({})", e.kind()));
+    let mut text = String::new();
+    std::fs::File::open(path)
+        .map_err(unreadable)?
+        .take(NAMES_MAX + 1)
+        .read_to_string(&mut text)
+        .map_err(unreadable)?;
+    if text.len() as u64 > NAMES_MAX {
+        return Err(Usage(format!("{flag}: the file is too large")).into());
+    }
+    text.lines()
+        .enumerate()
+        .map(|(i, name)| {
+            if is_data_key(name) {
+                Ok(name.to_owned())
+            } else {
+                Err(Usage(format!("{flag}: line {} is not a data key", i + 1)).into())
+            }
+        })
+        .collect()
+}
+
+/// Whether `--without-key` names a data key: `TENANT/PURPOSE[/OWNER]/GENERATION`, with `-` for the tenant of a key of the boundary.
+#[must_use]
+pub fn is_data_key(name: &str) -> bool {
+    name.split_once('/').is_some_and(|(tenant, key)| {
+        data_key_at("", &format!("/{tenant}/{WRAP_KIND}/{key}")).is_some()
     })
 }
 
@@ -467,4 +779,61 @@ pub fn read_public_pair(flag: &str, path: &Path) -> anyhow::Result<PairRecipient
     PairRecipient::from_bytes(&bytes)
         .or_else(|_| PairRecipient::from_bytes(&decoded))
         .map_err(|_| not_one().into())
+}
+
+/// The most bytes of a `KeyPlan` document: far more than the pairs of 63 recipients.
+const KEY_PLAN_MAX: u64 = 1 << 20;
+
+/// Reads the pairs of the nodes from a `KeyPlan` document, as the configuration has it: the member `node_keys` of the item `default`.
+/// Whether the other rules of a plan hold is not asked: an older plan was in force once.
+///
+/// # Errors
+///
+/// [`Usage`]: the file cannot be read, or is no such document. [`Refused`] when it lists no node, or one that is not a pair.
+pub fn read_makers(path: &Path) -> anyhow::Result<Vec<PairRecipient>> {
+    let unreadable = |e: std::io::Error| {
+        Usage(format!(
+            "--key-plan: the file cannot be read ({})",
+            e.kind()
+        ))
+    };
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .map_err(unreadable)?
+        .take(KEY_PLAN_MAX + 1)
+        .read_to_end(&mut bytes)
+        .map_err(unreadable)?;
+    let not_one = || Usage("--key-plan: not a KeyPlan document".into());
+    if bytes.len() as u64 > KEY_PLAN_MAX {
+        return Err(not_one().into());
+    }
+    let document: Value = serde_json::from_slice(&bytes).map_err(|_| not_one())?;
+    let plan = document
+        .get("default")
+        .and_then(Value::as_object)
+        .ok_or_else(not_one)?;
+    let nodes = match plan.get("node_keys") {
+        None => &[][..],
+        Some(nodes) => nodes.as_array().ok_or_else(not_one)?,
+    };
+    if nodes.is_empty() {
+        return Err(refused(
+            "--key-plan: the KeyPlan lists no node in node_keys, so it says of no wrap who made it",
+        ));
+    }
+    nodes
+        .iter()
+        .enumerate()
+        .map(|(i, node)| {
+            node.as_str()
+                .and_then(|text| {
+                    STANDARD
+                        .decode(text)
+                        .or_else(|_| URL_SAFE_NO_PAD.decode(text))
+                        .ok()
+                })
+                .and_then(|key| PairRecipient::from_bytes(&key).ok())
+                .ok_or_else(|| refused(format!("--key-plan: node_keys[{i}] is not a public pair")))
+        })
+        .collect()
 }

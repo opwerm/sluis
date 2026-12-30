@@ -11,6 +11,7 @@ import (
 	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/rsa"
+	"crypto/sha256"
 	"encoding/base32"
 	"encoding/base64"
 	"errors"
@@ -171,6 +172,8 @@ type Server struct {
 	// pair is this node's pair (pairfile.go), and pairLabel its label: its id in the KeyPlan and in its wraps.
 	pair      *wrap.PairPrivate
 	pairLabel string
+	// restorer is the label of the recovery pair whose wraps for this node are opened too, until a restore is finished (restoremaker.go).
+	restorer atomic.Pointer[string]
 
 	reported sync.Map // the recipient problems already audited, so that a pass repeats none
 
@@ -197,12 +200,23 @@ type Server struct {
 	flightWG      sync.WaitGroup
 	flightsClosed bool
 	panics        panicLog
-	tenants       sync.Map // the tenants whose keys this node has used: a rewrap pass visits them with those the store lists
+	// suspects are the data keys with a wrap that did not open for a request, or that held another key: the next pass looks at them.
+	suspects sync.Map
+	// least holds the least generations of the KeyPlan as key@ last read it (planMakers).
+	least atomic.Pointer[map[owner]uint32]
+	// shutAt holds the data keys of which no wrap opened when this node last tried, each with its shut.
+	shutAt sync.Map
+	// checked is the digest of the items of each data key that a pass found in order with the key in its hand. rewrapMu guards it, and
+	// waiting: since when a data key has had no wrap for this node.
+	checked map[keyRef][sha256.Size]byte
+	waiting map[keyRef]time.Time
+	tenants sync.Map // the tenants whose keys this node has used: a rewrap pass visits them with those the store lists
 	// rewrapMu lets one rewrap pass run at a time, and guards walk, what the passes remember between them, and
 	// rewrapOpened, when the last key of a pass was opened (rewrap.go).
 	rewrapMu     sync.Mutex
 	walk         walk
 	rewrapOpened time.Time
+	rewrapSpent  int // the opens since then
 	limits       *limiters
 	// unindexed is the listing of KeyRevocation that covers the items with no entry in the index by_target (revocation.go).
 	unindexed unindexedRevocations
@@ -239,6 +253,8 @@ func newServer(cfg Config, st storev2alpha1connect.StoreServiceClient, driver ke
 	if err != nil {
 		return nil, err
 	}
+	// One value that does not decode must not hide the other wraps of its tenant.
+	ws.Undecodable(func() *keyv2alpha1.DataKeyWrap { return &keyv2alpha1.DataKeyWrap{Form: undecodableForm} })
 	certs, err := store.New(st, "KeyCertificate", func() *keyv2alpha1.KeyCertificate { return &keyv2alpha1.KeyCertificate{} })
 	if err != nil {
 		return nil, err

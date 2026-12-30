@@ -35,7 +35,9 @@ use buffa_types::google::protobuf::Timestamp;
 use common::{BOUNDARY, Parts, put_raw};
 use connectrpc::Router;
 use connectrpc::error::ErrorCode;
-use sluis_backup::pair::{AgreeError, PAIR_METHOD, PairKey, PairRecipient, open_pair};
+use sluis_backup::pair::{
+    AgreeError, DATA_KEY_FORM, DATA_KEY_ITEM_FORM, PairKey, PairRecipient, open_pair,
+};
 use sluis_backup::sluis::{LABELS, SCHEMA_VERSION, backed_up_kinds};
 use sluis_backup::{
     About, ArchiveKey, Builder, Error, Identity, Item, Labels, Recipient, Stanza, wrap_for,
@@ -144,8 +146,9 @@ impl Identity for Key {
 /// The value of a data key wrap for a pair that stands under `id`: whole as far as a plan sees it, and with `inside` in place
 /// of a wrapped key, so that nothing opens it.
 fn wrap_value(id: &str, inside: &[u8]) -> Vec<u8> {
-    let mut parts = id.rsplitn(3, '/');
-    let (label, generation) = (parts.next().unwrap(), parts.next().unwrap());
+    let mut parts = id.rsplitn(4, '/');
+    let (maker, label) = (parts.next().unwrap(), parts.next().unwrap());
+    let generation = parts.next().unwrap();
     let purpose = parts.next().unwrap().split('/').next().unwrap();
     let mut wrapped_key = inside.to_vec();
     wrapped_key.resize(48, 0);
@@ -153,9 +156,23 @@ fn wrap_value(id: &str, inside: &[u8]) -> Vec<u8> {
         purpose: purpose.to_owned(),
         generation: generation.parse().unwrap(),
         recipient: label.to_owned(),
+        maker: maker.to_owned(),
         ephemeral_public: vec![4; 1665],
         wrapped_key,
-        form: PAIR_METHOD.to_owned(),
+        form: DATA_KEY_FORM.to_owned(),
+        ..DataKeyWrap::default()
+    }
+    .encode_to_vec()
+}
+
+/// The value of the item of a data key that stands at `address`, with a check that nothing here can compare.
+fn key_value(address: &str) -> Vec<u8> {
+    let mut parts = address.splitn(4, '/').nth(3).unwrap().split('/');
+    DataKeyWrap {
+        purpose: parts.next().unwrap().to_owned(),
+        generation: parts.next_back().unwrap().parse().unwrap(),
+        form: DATA_KEY_ITEM_FORM.to_owned(),
+        check: vec![9; 48],
         ..DataKeyWrap::default()
     }
     .encode_to_vec()
@@ -213,6 +230,19 @@ impl Content {
                 indexes: Vec::new(),
             });
         }
+        // Each data key has its own item beside its wraps.
+        let wraps = c.items.entry("data-key-wrap".to_owned()).or_default();
+        let keys: BTreeSet<String> = wraps
+            .iter()
+            .filter_map(|i| Some(i.address.rsplitn(3, '/').nth(2)?.to_owned()))
+            .collect();
+        wraps.extend(keys.into_iter().map(|address| Item {
+            version: 3,
+            value: key_value(&address),
+            expires_at: None,
+            indexes: Vec::new(),
+            address,
+        }));
         for of_kind in c.items.values_mut() {
             of_kind.sort_by(|a, b| a.address.cmp(&b.address));
         }
@@ -707,8 +737,10 @@ async fn an_unknown_schema_version_an_unknown_kind_and_a_newer_release_are_refus
     assert!(refusal(w.plan(&content).await).contains("is not a version"));
 }
 
+/// The address of the wrap that a pair made for itself.
 fn wrap(tenant: &str, name: &str, key: &Key) -> String {
-    format!("{tenant}/data-key-wrap/{name}/1/{}", key.label())
+    let label = key.label();
+    format!("{tenant}/data-key-wrap/{name}/1/{label}/{label}")
 }
 
 /// verifies: REQ-BACKUP-011
@@ -739,7 +771,10 @@ async fn a_data_key_that_only_the_recovery_key_opens_is_refused() {
     let other = wrap("zed", "data", &Key::new());
     let closed = Content::with(&[(&node, "w", None), (&chain, "w", None), (&other, "w", None)]);
     let why = refusal(w.plan(&closed).await);
-    assert!(why.ends_with("by purpose: chain 1, data 1"), "{why}");
+    assert!(
+        why.starts_with("data keys with no wrap") && why.ends_with(": acme/chain/1, zed/data/1"),
+        "{why}"
+    );
 
     // Without a BackupPlan the recovery key cannot be told from a node's.
     w.parts.docs.set("backup-plan", b"{}");

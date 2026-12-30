@@ -294,7 +294,7 @@ actors:
       - { purpose: mac, ops: [mac] }
       - { purpose: pseudonym, ops: [mac] }
     adrs: ['0002', '0012', '0047', '0081', '0085']
-    requirement_areas: [KV]
+    requirement_areas: [KV, KEYS]
     standards: []
     label: actor:kv
     issues: [798]

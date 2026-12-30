@@ -180,8 +180,8 @@ Data keys are software AES-256 keys that key generates and wraps; they are store
 ### How a data key is wrapped
 
 - **AWS:** GenerateDataKey under the boundary's one symmetric key, with the encryption context {domain, installation, scope, purpose, generation}; the copy under that key and a wrap for the backup recovery key are stored; for a tenant declared customer-account, under that account's KMS key (0074).
-- **Board:** A software data key wrapped in atoom's form atoom-key-pair-v1 for the pair of each board and of the backup recovery key: an ML-KEM-1024 key and a P-384 key, which on a board is the key-agreement key (ADR 0101). The wrap is bound to the full address.
-- **Backup archive:** An archive key is not a data key of a boundary and is not wrapped under the boundary's symmetric key. On AWS: GenerateDataKey under the dedicated archive KMS key, which may live in another account and which only the restore role decrypts. On a board: the same wrap for a pair as a data key, for each pair that the BackupPlan names.
+- **Board:** A software data key wrapped in atoom's form atoom-key-pair-proven-v1, by the pair of the board that made the wrap, for the pair of each board and of the backup recovery key: an ML-KEM-1024 key and a P-384 key, which on a board is the key-agreement key (ADR 0101). The wrap is bound to the full address.
+- **Backup archive:** An archive key is not a data key of a boundary and is not wrapped under the boundary's symmetric key. On AWS: GenerateDataKey under the dedicated archive KMS key, which may live in another account and which only the restore role decrypts. On a board: wrapped in atoom's form atoom-key-pair-v1 for each pair that the BackupPlan names.
 
 ## Board slot plan
 

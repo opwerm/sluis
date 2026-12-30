@@ -125,6 +125,8 @@ type fakeStore struct {
 	items      map[string]*storev2alpha1.Item
 	wrapWrites int // CREATE operations of data-key-wrap that were applied
 	failWrites bool
+	// failListOf is the tenant whose items cannot be listed.
+	failListOf string
 	// writesLeft, when above zero, is how many more writes succeed before every write fails, as a store@ that goes
 	// down half way.
 	writesLeft int
@@ -158,6 +160,9 @@ type fakeStore struct {
 	// beforeList, when set, runs at the start of each List with the kind it asks for and with no lock held, until it says
 	// it is done: what happens between a read of one item and the listing that follows it.
 	beforeList func(kind string) (done bool)
+	// afterList, when set, runs once when a List of that kind has its answer and has not given it yet, with no lock held: what it changes
+	// is not in the answer.
+	afterList map[string]func()
 }
 
 // ListTenants names the tenants that hold items of the kind, sorted, in pages: the token is "after:" and the last name of the
@@ -265,7 +270,19 @@ func (f *fakeStore) signedCallCount() int {
 	return f.signedCalls
 }
 
-func (f *fakeStore) List(_ context.Context, req *connect.Request[storev2alpha1.ListRequest]) (*connect.Response[storev2alpha1.ListResponse], error) {
+func (f *fakeStore) List(ctx context.Context, req *connect.Request[storev2alpha1.ListRequest]) (*connect.Response[storev2alpha1.ListResponse], error) {
+	res, err := f.list(ctx, req)
+	f.mu.Lock()
+	after := f.afterList[req.Msg.GetKind()]
+	delete(f.afterList, req.Msg.GetKind())
+	f.mu.Unlock()
+	if after != nil {
+		after()
+	}
+	return res, err
+}
+
+func (f *fakeStore) list(_ context.Context, req *connect.Request[storev2alpha1.ListRequest]) (*connect.Response[storev2alpha1.ListResponse], error) {
 	f.mu.Lock()
 	hook := f.beforeList
 	f.mu.Unlock()
@@ -278,6 +295,9 @@ func (f *fakeStore) List(_ context.Context, req *connect.Request[storev2alpha1.L
 	defer f.mu.Unlock()
 	f.itemCalls++
 	if f.failKind != "" && req.Msg.GetKind() == f.failKind {
+		return nil, refusal.New(connect.CodeUnavailable, "engine", "")
+	}
+	if f.failListOf != "" && req.Msg.GetTenant() == f.failListOf {
 		return nil, refusal.New(connect.CodeUnavailable, "engine", "")
 	}
 	var all []*storev2alpha1.Item
@@ -387,7 +407,7 @@ func (f *fakeStore) Write(_ context.Context, req *connect.Request[storev2alpha1.
 		it := &storev2alpha1.Item{Address: op.GetAddress(), Version: cur.GetVersion() + 1, Value: op.GetValue(), Indexes: op.GetIndexes()}
 		f.items[k] = it
 		out = append(out, it)
-		if op.GetAddress().GetKind() == "data-key-wrap" && op.GetVerb() == storev2alpha1.Verb_CREATE {
+		if isWrap(it) && op.GetVerb() == storev2alpha1.Verb_CREATE {
 			f.wrapWrites++
 		}
 	}
@@ -399,7 +419,7 @@ func (f *fakeStore) wrapCount() int {
 	defer f.mu.Unlock()
 	n := 0
 	for _, it := range f.items {
-		if it.GetAddress().GetKind() == "data-key-wrap" {
+		if isWrap(it) {
 			n++
 		}
 	}
@@ -770,6 +790,7 @@ func (e *testEnv) dropSource(name string) {
 // listNodes adds the pairs of nodes to the KeyPlan, as a reviewed commit would.
 func (e *testEnv) listNodes(pairs ...*wrap.PairPublic) {
 	e.t.Helper()
+	knownMakers(pairs...)
 	plan := proto.Clone(e.plan).(*configv2alpha1.KeyPlan)
 	for _, p := range pairs {
 		if !slices.Contains(plan.Recipients, p.Label()) {
@@ -955,6 +976,7 @@ func (n *node) start() {
 		cancel()
 		n.e.t.Fatalf("Init: %v", err)
 	}
+	knownMakers(n.srv.pair.Public())
 	n.cancel = cancel
 	n.done = make(chan error, 1)
 	go func() { n.done <- n.srv.Serve(ctx) }()

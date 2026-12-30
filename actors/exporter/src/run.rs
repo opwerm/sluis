@@ -60,6 +60,8 @@ use crate::state::{Cursors, Manifest, Points, Read, Reports, Source, usable};
 pub const RECONCILE: Duration = Duration::from_secs(24 * 60 * 60);
 /// The default wait before a publication that is not finished is tried again.
 pub const RETRY: Duration = Duration::from_secs(15);
+/// How often the token-signing keys that the `KeyPlan` lists are compared with those of the last look: a config kind has no watch.
+pub const LISTED: Duration = Duration::from_secs(60);
 /// How long a watch that ended with an error waits before it starts again (and lists again).
 const RESTART: Duration = Duration::from_secs(5);
 /// How long one attempt to reach a socket may take.
@@ -91,6 +93,8 @@ pub struct EngineConfig<D> {
     pub refused: Vec<DocRefused>,
     /// The time between full reconciles.
     pub reconcile: Duration,
+    /// The time between two looks at the keys that the `KeyPlan` lists.
+    pub listed: Duration,
     /// The wait before an unfinished publication is tried again.
     pub retry: Duration,
     /// The budget and backoff of a publication.
@@ -276,6 +280,7 @@ struct Inner<D> {
     manifest: Manifest,
     publisher: Publisher,
     reconcile: Duration,
+    listed: Duration,
     retry: Duration,
     now: fn() -> SystemTime,
     shared: Shared,
@@ -326,6 +331,7 @@ impl<D: Destination + 'static> Engine<D> {
             refused: c.refused,
             audit,
             reconcile: c.reconcile,
+            listed: c.listed,
             retry: c.retry,
             now: c.now,
             shared: Shared::default(),
@@ -540,6 +546,9 @@ impl<D: Destination + 'static> Inner<D> {
         };
         let mut ended = [0u32; 2];
         let mut next_full = Instant::now() + self.reconcile;
+        let mut next_listed = Instant::now() + self.listed;
+        // Of the last look. The first one is after the first round of each worker, so it always asks for a round.
+        let mut listed = None;
         loop {
             tokio::select! {
                 () = &mut *shutdown => return Ok(()),
@@ -604,6 +613,15 @@ impl<D: Destination + 'static> Inner<D> {
                 () = tokio::time::sleep_until(next_full.into()) => {
                     next_full = Instant::now() + self.reconcile;
                     poke(true, true, false, &[]);
+                }
+                () = tokio::time::sleep_until(next_listed.into()) => {
+                    let now = self.source.listed().await;
+                    next_listed = Instant::now() + self.listed;
+                    // One that cannot be read says nothing: the next look or the next round finds out.
+                    if now.is_some() && now != listed {
+                        listed = now;
+                        poke(true, false, false, &[]);
+                    }
                 }
             }
         }
@@ -752,6 +770,7 @@ pub async fn serve(s: Settings, shutdown: impl Future<Output = ()>) -> anyhow::R
         targets,
         refused: loaded.refused,
         reconcile: s.reconcile,
+        listed: LISTED,
         retry: RETRY,
         timing: Timing::default(),
         backoff: Backoff::default(),

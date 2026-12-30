@@ -1,8 +1,9 @@
 // Package wrap wraps a data key for a recipient and opens it (ADR 0006, "DataKeyWrap"; ADR 0101). A recipient is a pair of
 // an ML-KEM-1024 key and a P-384 key, and the form of the wrap is atoom's (SealPair and OpenPair).
 //
-// Making a wrap needs only the two public halves. Opening one needs both private halves: the P-384 one stays in the key
-// store, which is asked for one key agreement.
+// Making a wrap needs the two public halves of the recipient and the maker's P-384 key, which stays in the key store and is
+// asked for one key agreement. Opening one needs both private halves of the recipient, whose P-384 one is asked for two, and the
+// maker's public halves. The maker is not in what a wrap is bound to here: the form binds both pairs itself.
 package wrap
 
 import (

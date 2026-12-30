@@ -36,7 +36,7 @@ const KEEP: Duration = Duration::from_secs(10);
 /// How long one read may take.
 const READ: Duration = Duration::from_secs(5);
 
-struct BoundaryKind;
+pub(crate) struct BoundaryKind;
 impl Kind for BoundaryKind {
     type Id = &'static str;
     type Value = Boundary;

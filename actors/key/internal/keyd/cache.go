@@ -62,6 +62,9 @@ type cache struct {
 	// newest holds, for each KV store and each key of a program, the generation that Seal uses. An entry lives as long as a key
 	// does.
 	newest map[owner]newest
+	// opened holds, for each of them, the highest generation that this process has opened. It does not expire, also when the
+	// whole key is erased: no generation is ever taken back, so when a lower one is the newest, a generation is gone.
+	opened map[owner]uint32
 	ttl    time.Duration
 	now    func() time.Time
 	// closed is set when the server shuts down: a key put after it is wiped and not kept, so nothing refills the cache that
@@ -70,7 +73,7 @@ type cache struct {
 }
 
 func newCache(ttl time.Duration, now func() time.Time) *cache {
-	return &cache{m: map[keyRef]*entry{}, newest: map[owner]newest{}, ttl: ttl, now: now}
+	return &cache{m: map[keyRef]*entry{}, newest: map[owner]newest{}, opened: map[owner]uint32{}, ttl: ttl, now: now}
 }
 
 // get returns the live entry of ref, or nil. An expired entry is wiped and dropped.
@@ -100,6 +103,9 @@ func (c *cache) put(ref keyRef, key []byte) *entry {
 	}
 	old := c.m[ref]
 	c.m[ref] = e
+	if of := ref.owner(); of.scope() != "" {
+		c.opened[of] = max(c.opened[of], ref.generation)
+	}
 	c.mu.Unlock()
 	if old != nil {
 		go old.wipe()
@@ -118,11 +124,36 @@ func (c *cache) newestOf(of owner) (uint32, bool) {
 	return n.generation, true
 }
 
+// openedOf is the highest generation of the key of a KV store or of a program that this process has opened, 0 when none.
+func (c *cache) openedOf(of owner) uint32 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.opened[of]
+}
+
+// owners are the KV stores and the keys of programs of which this process has opened a generation.
+func (c *cache) owners() map[owner]bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make(map[owner]bool, len(c.opened))
+	for of := range c.opened {
+		out[of] = true
+	}
+	return out
+}
+
 // putNewest notes the newest generation of the key of one KV store or program.
 func (c *cache) putNewest(of owner, generation uint32) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.newest[of] = newest{generation: generation, expires: c.now().Add(c.ttl)}
+}
+
+// forgetNewest makes the next seal for the owner look at the store again.
+func (c *cache) forgetNewest(of owner) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.newest, of)
 }
 
 // setNewest replaces what is known of every KV store and every key of a program by what one listing of the wraps says: one that

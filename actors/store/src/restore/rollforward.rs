@@ -39,7 +39,7 @@ const LOG_KIND: &str = "audit";
 const BEFORE_MS: i64 = 60_000;
 /// The purpose of the data keys that the records are sealed under, and of the one that names a KV secret's item.
 const EVIDENCE_PURPOSE: &str = "evidence";
-const MAC_PURPOSE: &str = "mac";
+pub(super) const MAC_PURPOSE: &str = "mac";
 /// The action that removes a passkey (ADR 0106).
 const PASSKEY_REMOVE: &str = "person.passkey_remove";
 
@@ -469,8 +469,11 @@ fn withheld(
     }
     let mut macs = Vec::new();
     for generation in keys.generations("-", MAC_PURPOSE) {
-        if let Some(key) = keys.open("-", MAC_PURPOSE, generation)? {
-            macs.push(key);
+        match keys.open("-", MAC_PURPOSE, generation) {
+            Ok(key) => macs.extend(key),
+            // The target gets no such key, so nothing that it names is found there.
+            Err(_) if !keys.has_item("-", MAC_PURPOSE, generation) => {}
+            Err(e) => return Err(e),
         }
     }
     if macs.is_empty() {

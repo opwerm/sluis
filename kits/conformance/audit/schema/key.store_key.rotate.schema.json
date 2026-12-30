@@ -154,12 +154,14 @@
       },
       "peer_uid": {
        "$ref": "defs.schema.json#/$defs/uint"
+      },
+      "program_key": {
+       "$ref": "defs.schema.json#/$defs/ident"
       }
      },
      "required": [
       "already",
       "generation",
-      "kv_store",
       "node",
       "peer_uid"
      ],

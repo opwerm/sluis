@@ -1,5 +1,7 @@
 //! What `exporter` reads and writes in store@.
 //!
+//! - **Reads of the configuration.** Only the `KeyPlan` says which keys may sign: a key of the ring that it does not list is not
+//!   published (REQ-KEYS-335). [`Source::listed`] is asked every minute, because a config kind has no watch.
 //! - **Reads, linearizable.** [`Source::read`] lists `SigningRing` and `KeyRevocation` asking for a linearizable read
 //!   (`ListRequest.consistency`), after the change that woke `exporter`. A revocation decides whether a key is in the
 //!   document, so a listing from a leader that no longer leads, which might miss a revocation acknowledged before it,
@@ -13,14 +15,18 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use buffa_types::google::protobuf::Timestamp;
 use sluis_kit::Client;
+use sluis_proto::sluis::config::v2alpha1::{Boundary, KeyPlan};
 use sluis_proto::sluis::exporter::v2alpha1::export_manifest::Entry;
 use sluis_proto::sluis::exporter::v2alpha1::{ExportCursor, ExportManifest, ExportReport};
 use sluis_proto::sluis::signer::v2alpha1::SigningRing;
 use sluis_store::revocation::KeyRevocations;
+use sluis_store::tokenkeys::{KeyPlanKind, RingCheck, TokenKeys};
 use sluis_store::{Error, Kind, ResumePoint, Store, WriteOpts};
 
 /// The singleton id of the ring.
 const RING_ID: &str = "default";
+/// The singleton id of a singleton config kind.
+const CONFIG_ID: &str = "default";
 /// The singleton id of the manifest.
 const MANIFEST_ID: &str = "default";
 /// How long one read of store@ may take.
@@ -36,6 +42,14 @@ impl Kind for RingKind {
     type Id = String;
     type Value = SigningRing;
     const NAME: &'static str = "SigningRing";
+}
+
+/// The kind `Boundary`.
+struct BoundaryKind;
+impl Kind for BoundaryKind {
+    type Id = &'static str;
+    type Value = Boundary;
+    const NAME: &'static str = "Boundary";
 }
 
 /// The kind `ExportCursor`.
@@ -65,7 +79,7 @@ impl Kind for ReportKind {
 /// What `exporter` builds a document from.
 #[derive(Clone, Debug)]
 pub struct Snapshot {
-    /// The ring.
+    /// The ring, with only the keys that the `KeyPlan` lists.
     pub ring: SigningRing,
     /// Every kid `KeyRevocation` lists.
     pub revoked: HashSet<String>,
@@ -74,7 +88,7 @@ pub struct Snapshot {
 /// What a read gave.
 #[derive(Clone, Debug)]
 pub enum Read {
-    /// Both kinds were read.
+    /// Every kind was read.
     Snapshot(Snapshot),
     /// The ring does not exist yet: nothing to publish, and nothing wrong.
     NoRing,
@@ -84,9 +98,12 @@ pub enum Read {
     Unreadable(&'static str, HashSet<String>),
 }
 
-/// The reader of the two kinds the key set is built from.
+/// The reader of the kinds the key set is built from.
 pub struct Source {
     ring: Store<RingKind>,
+    plan: Store<KeyPlanKind>,
+    boundary: Store<BoundaryKind>,
+    check: RingCheck,
     revocations: KeyRevocations,
 }
 
@@ -99,6 +116,9 @@ impl Source {
     pub fn new(store: &Client) -> Result<Self, Error> {
         Ok(Self {
             ring: Store::new(store.clone())?,
+            plan: Store::new(store.clone())?,
+            boundary: Store::new(store.clone())?,
+            check: RingCheck::default(),
             revocations: KeyRevocations::new(store)?,
         })
     }
@@ -132,6 +152,21 @@ impl Source {
         ))
     }
 
+    /// The `KeyPlan` and the `Boundary`; `None` when one of them cannot be read.
+    async fn config(&self) -> Option<(KeyPlan, Boundary)> {
+        let (plan, boundary) = tokio::join!(
+            tokio::time::timeout(READ, self.plan.get("", CONFIG_ID)),
+            tokio::time::timeout(READ, self.boundary.get("", CONFIG_ID)),
+        );
+        Some((plan.ok()?.ok()?.value, boundary.ok()?.ok()?.value))
+    }
+
+    /// The token-signing keys that the configuration names now; `None` when it cannot be read.
+    pub async fn listed(&self) -> Option<TokenKeys> {
+        let (plan, boundary) = self.config().await?;
+        Some(TokenKeys::of(&plan, &boundary))
+    }
+
     /// Reads the ring and then the revocations, both linearizable. The order matters: every key in the ring that was read
     /// is checked against a list of revocations read after it, so a revocation acknowledged before the ring was read is
     /// in the list; one that comes later is a change, and wakes `exporter` again.
@@ -141,7 +176,13 @@ impl Source {
         let revoked =
             tokio::time::timeout(READ, self.revocations.revoked_kids_linearizable()).await;
         match (ring, revoked) {
-            (Ok(Ok(Some(ring))), Ok(Ok(revoked))) => Read::Snapshot(Snapshot { ring, revoked }),
+            (Ok(Ok(Some(ring))), Ok(Ok(revoked))) => match self.config().await {
+                Some((plan, boundary)) => Read::Snapshot(Snapshot {
+                    ring: self.check.ring(ring, &plan, &boundary),
+                    revoked,
+                }),
+                None => Read::Unreadable("key_plan", revoked),
+            },
             (Ok(Ok(None)), Ok(Ok(_))) => Read::NoRing,
             (Ok(Ok(_)), _) => Read::Unreadable("key_revocation", HashSet::new()),
             (_, Ok(Ok(revoked))) => Read::Unreadable("signing_ring", revoked),

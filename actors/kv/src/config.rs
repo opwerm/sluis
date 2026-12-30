@@ -10,6 +10,7 @@ use sluis_proto::sluis::config::v2alpha1::{Boundary, KvStore};
 use sluis_proto::sluis::signer::v2alpha1::SigningRing;
 use sluis_proto::sluis::store::v2alpha1::MaintenanceMode;
 use sluis_store::revocation::{KeyRevocations, without_revoked};
+use sluis_store::tokenkeys::{KeyPlanKind, RingCheck};
 use sluis_store::{Error as StoreError, KEY_SET_CACHE, Kind, Store};
 use tokio::sync::{Mutex, OnceCell};
 
@@ -75,6 +76,8 @@ pub struct Trust {
 pub struct Config {
     boundary: Store<BoundaryKind>,
     ring: Store<RingKind>,
+    plan: Store<KeyPlanKind>,
+    check: RingCheck,
     kv: Store<KvStoreKind>,
     revocations: KeyRevocations,
     /// The trust that was read last, with the time. A revoked key stops being taken at most this long after.
@@ -94,6 +97,8 @@ impl Config {
         Ok(Self {
             boundary: Store::new(store.clone())?,
             ring: Store::new(store.clone())?,
+            plan: Store::new(store.clone())?,
+            check: RingCheck::default(),
             kv: Store::new(store.clone())?,
             revocations: KeyRevocations::new(store)?,
             kept: Mutex::new(None),
@@ -149,14 +154,19 @@ impl Config {
     }
 
     async fn read(&self) -> Result<Trust, ConnectError> {
-        let (boundary, ring, revoked) = tokio::join!(
+        let (boundary, ring, plan, revoked) = tokio::join!(
             tokio::time::timeout(READ, self.boundary.get("", ID)),
             tokio::time::timeout(READ, self.ring.get("", ID)),
+            tokio::time::timeout(READ, self.plan.get("", ID)),
             tokio::time::timeout(READ, self.revocations.revoked_kids_linearizable()),
         );
-        let (Ok(Ok(boundary)), Ok(Ok(ring)), Ok(Ok(revoked))) = (boundary, ring, revoked) else {
+        let (Ok(Ok(boundary)), Ok(Ok(ring)), Ok(Ok(plan)), Ok(Ok(revoked))) =
+            (boundary, ring, plan, revoked)
+        else {
             return Err(down("config"));
         };
+        // Only the configuration says which keys may sign (REQ-KEYS-335).
+        let ring = self.check.ring(ring.value, &plan.value, &boundary.value);
         let (issuer, tenant) = (boundary.value.issuer, boundary.value.default_tenant);
         if issuer.is_empty() || tenant.is_empty() {
             return Err(down("config"));
@@ -164,7 +174,7 @@ impl Config {
         Ok(Trust {
             issuer,
             tenant,
-            keys: token::keys(&without_revoked(ring.value, &revoked)),
+            keys: token::keys(&without_revoked(ring, &revoked)),
         })
     }
 

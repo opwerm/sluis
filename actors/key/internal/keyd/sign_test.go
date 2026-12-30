@@ -348,7 +348,7 @@ func TestMacKeyIsNeverMadeInAnotherGeneration(t *testing.T) {
 	defer e.store.mu.Unlock()
 	seen := map[string]int{}
 	for _, it := range e.store.items {
-		if it.GetAddress().GetKind() != "data-key-wrap" {
+		if !isWrap(it) {
 			continue
 		}
 		w := &keyv2alpha1.DataKeyWrap{}

@@ -5,7 +5,9 @@ use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use sluis_backup::datakey::{DataKey, WrapContext};
-use sluis_backup::pair::{PAIR_METHOD, open_data_key_with_pair, open_pair};
+use sluis_backup::pair::{
+    PairRecipient, PairWrap, open_data_key_with_pair, open_pair, wrap_data_key_for_pair,
+};
 use sluis_backup::{ArchiveKey, Error, Identity, Labels, Stanza};
 use sluis_kit::cli::{Refused, Usage};
 use sluis_proto::sluis::key::v2alpha1::DataKeyWrap;
@@ -159,21 +161,38 @@ impl KeyFile {
         self.0.recipient.label()
     }
 
-    /// Opens a data key wrap that stands under `context.recipient`. `None` when the wrap is not of the form of a pair or
-    /// stands under another label, and then no private key was used.
+    /// Opens a data key wrap that the pair `maker` made for this one.
+    ///
+    /// # Errors
+    ///
+    /// As [`open_data_key_with_pair`].
     pub(super) fn open_wrap(
         &self,
+        maker: &PairRecipient,
         wrap: &DataKeyWrap,
         context: &WrapContext<'_>,
-    ) -> Option<Result<DataKey, Error>> {
-        (wrap.form == PAIR_METHOD && context.recipient == self.label()).then(|| {
-            open_data_key_with_pair(
-                &self.0.key,
-                &wrap.ephemeral_public,
-                &wrap.wrapped_key,
-                context,
-            )
-        })
+    ) -> Result<DataKey, Error> {
+        open_data_key_with_pair(
+            &self.0.key,
+            maker,
+            &wrap.ephemeral_public,
+            &wrap.wrapped_key,
+            context,
+        )
+    }
+
+    /// Wraps a data key for `recipient`, with this pair as the maker.
+    ///
+    /// # Errors
+    ///
+    /// As [`wrap_data_key_for_pair`].
+    pub(super) fn wrap(
+        &self,
+        recipient: &PairRecipient,
+        key: &DataKey,
+        context: &WrapContext<'_>,
+    ) -> Result<PairWrap, Error> {
+        wrap_data_key_for_pair(&self.0.key, recipient, key, context)
     }
 }
 

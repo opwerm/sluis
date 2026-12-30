@@ -22,6 +22,7 @@ use sluis_kit::{Client, dial};
 use sluis_proto::sluis::config::v2alpha1::Boundary;
 use sluis_proto::sluis::signer::v2alpha1::SigningRing;
 use sluis_store::revocation::{KeyRevocations, without_revoked};
+use sluis_store::tokenkeys::{KeyPlanKind, RingCheck};
 use sluis_store::{Kind, Store};
 use tokio::sync::Mutex;
 
@@ -64,6 +65,7 @@ pub(crate) struct Documents {
 pub(crate) struct Source {
     store: Client,
     kept: Mutex<Option<(Instant, Documents)>>,
+    check: RingCheck,
 }
 
 impl Source {
@@ -71,6 +73,7 @@ impl Source {
         Self {
             store: dial(store_socket),
             kept: Mutex::new(None),
+            check: RingCheck::default(),
         }
     }
 
@@ -91,26 +94,31 @@ impl Source {
         let unavailable = Refuse::new(503, "store");
         let boundary = Store::<BoundaryKind>::new(self.store.clone()).map_err(|_| unavailable)?;
         let ring = Store::<RingKind>::new(self.store.clone()).map_err(|_| unavailable)?;
+        let plan = Store::<KeyPlanKind>::new(self.store.clone()).map_err(|_| unavailable)?;
         let revocations = KeyRevocations::new(&self.store).map_err(|_| unavailable)?;
-        let (b, r, revoked) = tokio::join!(
+        let (b, r, plan, revoked) = tokio::join!(
             tokio::time::timeout(READ, boundary.get("", ID)),
             tokio::time::timeout(READ, ring.get("", ID)),
+            tokio::time::timeout(READ, plan.get("", ID)),
             tokio::time::timeout(READ, revocations.revoked_kids()),
         );
         let b = b.map_err(|_| unavailable)?.map_err(|_| unavailable)?;
         let r = r.map_err(|_| unavailable)?.map_err(|_| unavailable)?;
+        let plan = plan.map_err(|_| unavailable)?.map_err(|_| unavailable)?;
+        // Only the configuration says which keys may sign (REQ-KEYS-335).
+        let ring = self.check.ring(r.value, &plan.value, &b.value);
         // An unreadable KeyRevocation is no revocation to apply, and not "none revoked": the key set is withheld.
         let revoked = revoked.ok().and_then(Result::ok);
         // RS256 is offered while the ring holds an active RS256 key that `KeyRevocation` does not list. With the revocations
         // unreadable nothing is known to be live, and the document does not promise the algorithm.
         let rs256 = revoked
             .as_ref()
-            .is_some_and(|kids| rs256_active(&without_revoked(r.value.clone(), kids)));
+            .is_some_and(|kids| rs256_active(&without_revoked(ring.clone(), kids)));
         let discovery = discovery(&b.value, rs256).ok_or(Refuse::new(503, "boundary_issuer"))?;
         Ok(Documents {
             discovery: Bytes::from(discovery),
             issuer_path: issuer_path(&b.value.issuer).to_owned(),
-            jwks: revoked.map(|kids| Bytes::from(jwks(&without_revoked(r.value, &kids)))),
+            jwks: revoked.map(|kids| Bytes::from(jwks(&without_revoked(ring, &kids)))),
         })
     }
 }

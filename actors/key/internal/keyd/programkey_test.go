@@ -338,14 +338,14 @@ func TestAProgramHasItsOwnKeysAndAValueCannotBeMoved(t *testing.T) {
 	// A wrap copied to a key that has none yet, by one who can write to the store.
 	w := &keyv2alpha1.DataKeyWrap{}
 	e.store.mu.Lock()
-	err = proto.Unmarshal(e.store.items["|data-key-wrap|"+wrapID(programRef(programPhotos, 1), n.srv.pairLabel)].GetValue(), w)
+	err = proto.Unmarshal(e.store.items["|data-key-wrap|"+wrapID(programRef(programPhotos, 1), n.srv.pairLabel, n.srv.pairLabel)].GetValue(), w)
 	e.store.mu.Unlock()
 	if err != nil || w.GetPurpose() != programPurpose {
 		t.Fatalf("no wrap of %s: %v", programPhotos, err)
 	}
-	e.store.put("data-key-wrap", "", wrapID(programRef("music.spare", 1), n.srv.pairLabel), w)
+	e.store.put("data-key-wrap", "", wrapID(programRef("music.spare", 1), n.srv.pairLabel, n.srv.pairLabel), w)
 	_, err = sealProgram(n, programID("music.spare", "a"), []byte("x"), grant)
-	wantRefusalNamed(t, "a seal under the wrap of another key", err, connect.CodeInternal, "wrap")
+	wantRefusalNamed(t, "a seal under the wrap of another key", err, connect.CodeUnavailable, "wrap")
 }
 
 // verifies: REQ-KEYS-307
@@ -527,7 +527,9 @@ func TestANodeWithoutAWrapOfAProgramsKeyIsUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.store.mu.Lock()
-	delete(e.store.items, "|data-key-wrap|"+wrapID(programRef(programPhotos, 1), b.srv.pairLabel))
+	for _, maker := range []*node{a, b} {
+		delete(e.store.items, "|data-key-wrap|"+wrapID(programRef(programPhotos, 1), b.srv.pairLabel, maker.srv.pairLabel))
+	}
 	e.store.mu.Unlock()
 	before := e.store.wrapWriteCount()
 	_, err = openProgram(b, id, env, grant)
@@ -606,13 +608,16 @@ func TestASealUsesTheNewestGenerationOfAProgramsKey(t *testing.T) {
 // The id of a wrap has the name of the key for the purpose program, and what the wrap is bound to has it in the place of the
 // tenant. What is stored under these texts must open for ever.
 func TestTheWrapOfAProgramsKey(t *testing.T) {
-	ref, recipient, ok := parseWrapID("program/photos.root/2/r")
-	if !ok || ref != programRef(programPhotos, 2) || recipient != "r" || wrapID(ref, recipient) != "program/photos.root/2/r" {
-		t.Errorf("parseWrapID = %+v, %q, %v", ref, recipient, ok)
+	ref, of, ok := parseWrapID("program/photos.root/2/r/m")
+	if !ok || ref != programRef(programPhotos, 2) || of != (ends{"r", "m"}) || wrapID(ref, "r", "m") != "program/photos.root/2/r/m" {
+		t.Errorf("parseWrapID = %+v, %q, %v", ref, of, ok)
+	}
+	if ref, of, ok := parseWrapID("program/photos.root/2"); !ok || ref != programRef(programPhotos, 2) || of != (ends{}) || keyItemID(ref) != "program/photos.root/2" {
+		t.Errorf("the item of the key: %+v, %q, %v", ref, of, ok)
 	}
 	for _, id := range []string{
 		"program/2/r", "program/photos/2/r", "program//2/r", "program/photos./2/r", "program/.root/2/r", "program/photos.root.x/2/r", "program/-.root/2/r",
-		"program/photos.-/2/r", "program/photos.root/x/r", "program/photos.root/2/r/r", "program/photos.root/2", "program", "secret/photos.root/1/r", "data/photos.root/1/r",
+		"program/photos.-/2/r", "program/photos.root/x/r", "program/photos.root/2/r/m/x", "program/photos.root/02/r/m", "program/photos.root/2/r/", "program/photos.root/2//m", "program/photos.root", "program", "secret/photos.root/1/r", "data/photos.root/1/r",
 	} {
 		if ref, _, ok := parseWrapID(id); ok {
 			t.Errorf("parseWrapID(%q) = %+v, want none", id, ref)
@@ -641,12 +646,12 @@ func TestTheWrapOfAProgramsKey(t *testing.T) {
 	if _, err := rand.Read(dk); err != nil {
 		t.Fatal(err)
 	}
-	enc, wrapped, err := wrap.SealPair(s.wrapContext(programRef(programPhotos, 1), s.pairLabel), s.pair.Public(), dk)
+	enc, wrapped, err := wrap.SealPair(ctx, s.wrapContext(programRef(programPhotos, 1), s.pairLabel), s.pair, s.pair.Public(), dk)
 	if err != nil {
 		t.Fatal(err)
 	}
 	own := wrap.Context{Boundary: testBoundary, Tenant: programPhotos, Purpose: "program", Generation: 1, Recipient: s.pairLabel}
-	if got, err := wrap.OpenPair(ctx, own, s.pair, enc, wrapped); err != nil || !bytes.Equal(got, dk) {
+	if got, err := wrap.OpenPair(ctx, own, s.pair, s.pair.Public(), enc, wrapped); err != nil || !bytes.Equal(got, dk) {
 		t.Fatalf("the wrap does not open with the name of the key as its scope: %v", err)
 	}
 	for what, ref := range map[string]keyRef{
@@ -658,15 +663,15 @@ func TestTheWrapOfAProgramsKey(t *testing.T) {
 		"a tenant of the name":       {purpose: "data", generation: 1, tenant: programPhotos},
 		"the boundary's data key":    {purpose: "data", generation: 1},
 	} {
-		if _, err := wrap.OpenPair(ctx, s.wrapContext(ref, s.pairLabel), s.pair, enc, wrapped); err == nil {
+		if _, err := wrap.OpenPair(ctx, s.wrapContext(ref, s.pairLabel), s.pair, s.pair.Public(), enc, wrapped); err == nil {
 			t.Errorf("the wrap opened as that of %s", what)
 		}
 	}
-	held := &keyv2alpha1.DataKeyWrap{Purpose: programPurpose, Generation: 1, Recipient: s.pairLabel, Form: wrap.PairForm, EphemeralPublic: enc, WrappedKey: wrapped}
-	if got, err := s.unwrap(ctx, programRef(programPhotos, 1), held); err != nil || !bytes.Equal(got, dk) {
+	held := &keyv2alpha1.DataKeyWrap{Purpose: programPurpose, Generation: 1, Recipient: s.pairLabel, Maker: s.pairLabel, Form: wrap.PairForm, EphemeralPublic: enc, WrappedKey: wrapped}
+	if got, err := s.unwrap(ctx, programRef(programPhotos, 1), s.pairLabel, s.pair.Public(), held); err != nil || !bytes.Equal(got, dk) {
 		t.Errorf("key@ does not open the wrap: %v", err)
 	}
-	_, err = s.unwrap(ctx, keyRef{purpose: programPurpose, generation: 1, tenant: "photos", program: programPhotos}, held)
+	_, err = s.unwrap(ctx, keyRef{purpose: programPurpose, generation: 1, tenant: "photos", program: programPhotos}, s.pairLabel, s.pair.Public(), held)
 	if err == nil || !strings.Contains(err.Error(), "address") {
 		t.Errorf("the wrap at a tenant's address: %v, want a refusal for the address", err)
 	}

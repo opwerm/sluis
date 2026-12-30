@@ -9,14 +9,16 @@ import (
 	"atoom.id/key/pair"
 )
 
-// The form of a wrap (ADR 0101): a data key sealed for a pair of an ML-KEM-1024 key and a P-384 key, so that whoever wants
-// to open it must break both. The form is atoom's, pair.Form, and its name stands in what the wrap is bound to. What sluis
-// binds a wrap to is Context.info.
+// The form of a wrap (ADR 0101): a data key sealed by one pair of an ML-KEM-1024 key and a P-384 key for another, or for
+// itself. Whoever wants to open it must break both keys of the recipient, and it opens only under the maker that made it. The
+// form is atoom's, pair.FormProven, and its name stands in what the wrap is bound to. What sluis binds a wrap to is
+// Context.info.
 
 const (
-	// PairForm is the name of the form, as a DataKeyWrap says it in its field form.
-	PairForm = pair.Form
-	// PairEncLen is the length of what the sender adds: the ML-KEM ciphertext and an ephemeral P-384 point.
+	// PairForm is the name of the form, as a DataKeyWrap says it in its field form. It is the one form that key@ makes and
+	// opens.
+	PairForm = pair.FormProven
+	// PairEncLen is the length of what the maker adds: the ML-KEM ciphertext and an ephemeral P-384 point.
 	PairEncLen = pair.EncapsulatedSize
 	// PairWrappedLen is the length of a data key that is sealed for a pair.
 	PairWrappedLen = DataKeyLen + pair.Overhead
@@ -68,9 +70,18 @@ func (c Context) pairBinding(p *pair.Public) ([]byte, error) {
 	return c.info(), nil
 }
 
-// SealPair wraps dataKey for both public halves of recipient, whose label c.Recipient must be. It returns what the recipient
-// needs beside its keys (PairEncLen bytes) and the wrapped key (PairWrappedLen bytes). Neither is secret.
-func SealPair(c Context, recipient *pair.Public, dataKey []byte) (enc, wrapped []byte, err error) {
+// ErrMaker is a wrap that is made or opened without a maker.
+var ErrMaker = errors.New("wrap: no maker")
+
+// SealPair wraps dataKey, as the pair maker, for both public halves of recipient, whose label c.Recipient must be. The maker may
+// be the recipient. It asks the maker's P-384 half for one key agreement. It returns what the recipient needs beside its keys
+// (PairEncLen bytes) and the wrapped key (PairWrappedLen bytes). Neither is secret.
+//
+// An agreement that failed is pair.ErrAgree with the error of whoever holds the P-384 half.
+func SealPair(ctx context.Context, c Context, maker *pair.Private, recipient *pair.Public, dataKey []byte) (enc, wrapped []byte, err error) {
+	if maker == nil {
+		return nil, nil, ErrMaker
+	}
 	if recipient == nil {
 		return nil, nil, errors.New("wrap: no recipient")
 	}
@@ -81,22 +92,26 @@ func SealPair(c Context, recipient *pair.Public, dataKey []byte) (enc, wrapped [
 	if len(dataKey) != DataKeyLen {
 		return nil, nil, errors.New("wrap: data key is not 32 bytes")
 	}
-	if enc, wrapped, err = recipient.Seal(binding, dataKey); err != nil {
+	if enc, wrapped, err = maker.SealTo(ctx, recipient, binding, dataKey); err != nil {
 		return nil, nil, fmt.Errorf("wrap: %w", err)
 	}
 	return enc, wrapped, nil
 }
 
-// OpenPair opens a wrap that SealPair made for the pair of key, whose label c.Recipient must be. It asks the P-384 half for
-// one key agreement, and for none when the context names another recipient or a part of the wrap has another length.
+// OpenPair opens a wrap that SealPair of the pair maker made for the pair of key, whose label c.Recipient must be. The caller
+// takes maker from the KeyPlan and never from the store. It asks the P-384 half for two key agreements, and for none when the
+// context names another recipient or a part of the wrap has another length.
 //
-// For errors.Is, a refusal is ErrRecipient; or pair.ErrOpen, a wrap that does not open, which says nothing more; or
-// pair.ErrAgree, an agreement that failed, with the error of whoever holds the P-384 half. So a card that did not answer is
-// not taken for a wrap that was changed. A call without a key or with a context that is none is another error. The caller
-// wipes the data key.
-func OpenPair(ctx context.Context, c Context, key *pair.Private, enc, wrapped []byte) ([]byte, error) {
+// For errors.Is, a refusal is ErrRecipient; or pair.ErrOpen, a wrap that does not open or that another maker made, which says
+// nothing more; or pair.ErrAgree, an agreement that failed, with the error of whoever holds the P-384 half. So a card that did
+// not answer is not taken for a wrap that was changed. A call without a key or a maker, or with a context that is none, is
+// another error. The caller wipes the data key.
+func OpenPair(ctx context.Context, c Context, key *pair.Private, maker *pair.Public, enc, wrapped []byte) ([]byte, error) {
 	if key == nil {
 		return nil, errors.New("wrap: no key to open with")
+	}
+	if maker == nil {
+		return nil, ErrMaker
 	}
 	binding, err := c.pairBinding(key.Public())
 	if err != nil {
@@ -105,7 +120,7 @@ func OpenPair(ctx context.Context, c Context, key *pair.Private, enc, wrapped []
 	if len(enc) != PairEncLen || len(wrapped) != PairWrappedLen {
 		return nil, fmt.Errorf("wrap: a part has the wrong length: %w", pair.ErrOpen)
 	}
-	dataKey, err := key.Open(ctx, binding, enc, wrapped)
+	dataKey, err := key.OpenFrom(ctx, maker, binding, enc, wrapped)
 	if err != nil {
 		return nil, fmt.Errorf("wrap: %w", err)
 	}

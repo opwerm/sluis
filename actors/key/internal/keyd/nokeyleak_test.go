@@ -185,7 +185,7 @@ func recoverKeys(t *testing.T, e *testEnv, n *node) map[keyRef][]byte {
 	defer e.store.mu.Unlock()
 	out := map[keyRef][]byte{}
 	for _, it := range e.store.items {
-		if it.GetAddress().GetKind() != "data-key-wrap" {
+		if !isWrap(it) {
 			continue
 		}
 		w := &keyv2alpha1.DataKeyWrap{}
@@ -203,7 +203,7 @@ func recoverKeys(t *testing.T, e *testEnv, n *node) map[keyRef][]byte {
 		// The tenant's place of the context: the tenant, the store of a store's key, the name of a program's key, or "-".
 		scope := cmp.Or(ref.tenant, ref.store, ref.program, envelope.NoTenant)
 		c := wrap.Context{Boundary: testBoundary, Tenant: scope, Purpose: ref.purpose, Generation: ref.generation, Recipient: n.srv.pairLabel}
-		key, err := wrap.OpenPair(context.Background(), c, own, w.GetEphemeralPublic(), w.GetWrappedKey())
+		key, err := openStored(c, own, w)
 		if err != nil {
 			t.Fatalf("the node's own wrap of %v does not open: %v", ref, err)
 		}
@@ -564,12 +564,13 @@ func TestAnExpiredDataKeyIsZeroedInMemory(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	// The next call opens it again from the wrap, in a new buffer.
+	ecdhs := n.driver.ecdhs.Load()
 	if _, err := seal1(n.client("session"), "cookie", "cookie", "", "s2", []byte("x"), nil); err != nil {
 		t.Fatal(err)
 	}
-	// The first Seal made the key in memory (no ECDH); the second opened it from its wrap (one), and made no new key.
-	if n.driver.ecdhs.Load() != 1 || e.store.wrapCount() != 1 {
-		t.Fatalf("ECDH calls = %d, wraps = %d, want 1 and 1: the key was not opened again from its wrap", n.driver.ecdhs.Load(), e.store.wrapCount())
+	// It took the two agreements of one open, and made no new key.
+	if got := n.driver.ecdhs.Load() - ecdhs; got != 2 || e.store.wrapCount() != 1 {
+		t.Fatalf("ECDH calls = %d, wraps = %d, want 2 and 1: the key was not opened again from its wrap", got, e.store.wrapCount())
 	}
 }
 
@@ -647,12 +648,12 @@ func TestNoResponseOfKeyAtHasAFieldThatCouldHoldADataKey(t *testing.T) {
 			t.Errorf("the list names %s, which no response has: the list is stale", f)
 		}
 	}
-	// The kinds key@ keeps: a DataKeyWrap holds the wrapped key and the sender's public key, and nothing else in bytes.
+	// The kinds key@ keeps: a DataKeyWrap holds the wrapped key, the sender's public key and a keyed hash, and nothing else in bytes.
 	var wrapFields []string
 	bytesFields(keyv2alpha1.File_sluis_key_v2alpha1_key_proto.Messages().ByName("DataKeyWrap"), map[protoreflect.FullName]bool{}, &wrapFields)
 	slices.Sort(wrapFields)
-	if !slices.Equal(wrapFields, []string{"DataKeyWrap.ephemeral_public", "DataKeyWrap.wrapped_key"}) {
-		t.Errorf("DataKeyWrap bytes fields = %v, want the sender's public key and the wrapped key only", wrapFields)
+	if !slices.Equal(wrapFields, []string{"DataKeyWrap.check", "DataKeyWrap.ephemeral_public", "DataKeyWrap.wrapped_key"}) {
+		t.Errorf("DataKeyWrap bytes fields = %v, want the sender's public key, the wrapped key and the check only", wrapFields)
 	}
 	// What key@ sends its driver for a data key's sake: the peer's public key, to derive the wrapping secret. And for
 	// a signature: a digest. No request of the driver that key@ uses has a field for a data key.

@@ -125,8 +125,8 @@ func TestRestartOpensFromTheWrap(t *testing.T) {
 	if err != nil || string(pt) != "cookie value" {
 		t.Fatalf("after the restart: %q, %v", pt, err)
 	}
-	if a.driver.ecdhs.Load() != ecdhs+1 {
-		t.Fatalf("ECDH calls = %d, want %d: the key was not opened from its wrap", a.driver.ecdhs.Load(), ecdhs+1)
+	if a.driver.ecdhs.Load() != ecdhs+2 { // one open is two agreements
+		t.Fatalf("ECDH calls = %d, want %d: the key was not opened from its wrap", a.driver.ecdhs.Load(), ecdhs+2)
 	}
 	if got := e.store.wrapWriteCount(); got != writes {
 		t.Fatalf("wraps written = %d, want %d: the restart made a new wrap", got, writes)
@@ -201,20 +201,21 @@ func TestCacheTimeToLive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	before := b.driver.ecdhs.Load()
 	read()
 	read()
-	if got := b.driver.ecdhs.Load(); got != 1 {
-		t.Fatalf("ECDH calls after two opens = %d, want 1 (the second is cached)", got)
+	if got := b.driver.ecdhs.Load() - before; got != 2 {
+		t.Fatalf("ECDH calls after two opens = %d, want the 2 of one (the second is cached)", got)
 	}
 	e.clock.advance(14 * time.Minute)
 	read()
-	if got := b.driver.ecdhs.Load(); got != 1 {
-		t.Fatalf("ECDH calls inside the TTL = %d, want 1", got)
+	if got := b.driver.ecdhs.Load() - before; got != 2 {
+		t.Fatalf("ECDH calls inside the TTL = %d, want 2", got)
 	}
 	e.clock.advance(2 * time.Minute)
 	read()
-	if got := b.driver.ecdhs.Load(); got != 2 {
-		t.Fatalf("ECDH calls after the TTL = %d, want 2", got)
+	if got := b.driver.ecdhs.Load() - before; got != 4 {
+		t.Fatalf("ECDH calls after the TTL = %d, want 4", got)
 	}
 }
 

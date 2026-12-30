@@ -28,11 +28,11 @@ var update = flag.Bool("update", false, "write this language's half of the vecto
 const pairVectorPath = "../../../../tests/testdata/key/pair-wrap-vectors.json"
 
 const pairVectorNote = "TEST DATA ONLY: the private keys and the data keys below are public and protect nothing. Fixed vectors for the wrap of a key " +
-	"for a pair, in the form that the member form names (ADR 0101; docs/reference/backup-archive.md): a data key of a tenant, one of the boundary, " +
-	"one of a KV store, and the key of a backup archive. binding is what the wrap is bound to: \"sluis-wrap-v1\" | u16 len | boundary | u16 len | " +
+	"for a pair (ADR 0101; docs/reference/backup-archive.md): a data key of a tenant, one of the boundary and one of a KV store, in the form that the " +
+	"member form names, by the pair of the member maker, which is the recipient itself in one of them; and the key of a backup archive, whose own form needs no maker. binding is what the wrap is bound to: \"sluis-wrap-v1\" | u16 len | boundary | u16 len | " +
 	"tenant, or the KV store, or - | u16 len | purpose | u32 generation | u16 len | recipient, big-endian. enc is the ML-KEM-1024 ciphertext " +
 	"(1568 octets) and an ephemeral P-384 point (97 octets). Bytes are hex. A case of refused takes from the wrap that it names whatever it does not " +
-	"say itself; want is the refusal (unwrap: it does not open; recipient: the context is not for the key), and agreements is how often the " +
+	"say itself, and is opened as a data key; want is the refusal (unwrap: it does not open; recipient: the context is not for the key), and agreements is how often the " +
 	"P-384 half is asked. made_by says which language made a wrap: `go test -tags sluis_test ./actors/key/internal/wrap -run " +
 	"TestTheVectorsForAPair -update` writes the keys, its own two wraps and the refused cases, and then `cargo test -p sluis-backup -- --ignored " +
 	"write_the_pair_wraps_of_the_vectors` the other two."
@@ -58,7 +58,9 @@ type pairKey struct {
 type pairWrap struct {
 	Name       string  `json:"name"`
 	MadeBy     string  `json:"made_by"`
+	Form       string  `json:"form,omitempty"` // of the archive alone
 	Key        string  `json:"key"`
+	Maker      string  `json:"maker,omitempty"` // of the others
 	Boundary   string  `json:"boundary"`
 	Tenant     string  `json:"tenant"`
 	Purpose    string  `json:"purpose"`
@@ -79,6 +81,7 @@ type pairRefusal struct {
 	Name       string   `json:"name"`
 	Wrap       string   `json:"wrap"`
 	Key        string   `json:"key,omitempty"`
+	Maker      string   `json:"maker,omitempty"`
 	Boundary   string   `json:"boundary,omitempty"`
 	Tenant     string   `json:"tenant,omitempty"`
 	Purpose    string   `json:"purpose,omitempty"`
@@ -98,6 +101,7 @@ func (r pairRefusal) of(w pairWrap) pairWrap {
 		}
 	}
 	set(&w.Key, r.Key)
+	set(&w.Maker, r.Maker)
 	set(&w.Boundary, r.Boundary)
 	set(&w.Tenant, r.Tenant)
 	set(&w.Purpose, r.Purpose)
@@ -152,8 +156,8 @@ func readPairVectors(t testing.TB) pairVectors {
 	if err := d.Decode(&v); err != nil {
 		t.Fatal(err)
 	}
-	if v.Form != pair.Form {
-		t.Fatalf("the vectors are of the form %q, and atoom's is %q", v.Form, pair.Form)
+	if v.Form != wrap.PairForm {
+		t.Fatalf("the vectors are of the form %q, and key@'s is %q", v.Form, wrap.PairForm)
 	}
 	return v
 }
@@ -229,6 +233,7 @@ func counted(first byte, n int) []byte {
 
 const (
 	ownPair      = "own"
+	makerPair    = "maker"
 	mlkemSwapped = "own, with another ML-KEM-1024 half"
 	p384Swapped  = "own, with another P-384 half"
 )
@@ -237,11 +242,12 @@ const (
 // the older form.
 func makePairVectors(t *testing.T, old pairVectors) pairVectors {
 	t.Helper()
-	v := pairVectors{Note: pairVectorNote, Form: pair.Form}
+	v := pairVectors{Note: pairVectorNote, Form: wrap.PairForm}
 	for _, k := range []pairKey{
 		{Name: ownPair, Seed: counted(0x00, pair.SeedSize), Private: counted(0x01, 48)},
 		{Name: mlkemSwapped, Seed: counted(0x40, pair.SeedSize), Private: counted(0x01, 48)},
 		{Name: p384Swapped, Seed: counted(0x00, pair.SeedSize), Private: counted(0x31, 48)},
+		{Name: makerPair, Seed: counted(0x80, pair.SeedSize), Private: counted(0x61, 48)},
 	} {
 		p, err := pair.NewPrivate(k.Seed, k.scalar(t).PublicKey(), pair.Software(k.scalar(t)))
 		if err != nil {
@@ -252,13 +258,22 @@ func makePairVectors(t *testing.T, old pairVectors) pairVectors {
 	}
 	own := v.key(t, ownPair)
 	to := own.recipient(t)
+	maker, _ := v.key(t, makerPair).private(t)
 	for _, w := range []pairWrap{
 		{Name: "tenant", Boundary: "prod", Tenant: "acme", Purpose: "data", Generation: 1, DataKey: counted(0xa0, 32)},
 		{Name: "archive", Boundary: "prod", Tenant: "-", Purpose: "backup-archive", Generation: 1, DataKey: counted(0xc0, 32)},
 	} {
 		w.MadeBy, w.Key, w.Recipient = "go", ownPair, own.Label
 		w.Binding = info(w.context())
-		enc, wrapped, err := wrap.SealPair(w.context(), to, w.DataKey)
+		var enc, wrapped []byte
+		var err error
+		if w.Purpose == "backup-archive" { // whoever makes an archive holds no private key
+			w.Form = pair.Form
+			enc, wrapped, err = to.Seal(w.Binding, w.DataKey)
+		} else {
+			w.Maker = makerPair
+			enc, wrapped, err = wrap.SealPair(t.Context(), w.context(), maker, to, w.DataKey)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -281,7 +296,7 @@ func makePairVectors(t *testing.T, old pairVectors) pairVectors {
 	some := func(b []byte) *unhexed { u := unhexed(b); return &u }
 	// sealed is a key sealed for the own pair with atoom alone, so with a binding or of a length that SealPair refuses.
 	sealed := func(c wrap.Context, key []byte) (*unhexed, *unhexed) {
-		enc, wrapped, err := to.Seal(info(c), key)
+		enc, wrapped, err := maker.SealTo(t.Context(), to, info(c), key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -302,8 +317,8 @@ func makePairVectors(t *testing.T, old pairVectors) pairVectors {
 		c := w.context()
 		c.Recipient = other.Label
 		enc, wrapped := sealed(c, w.DataKey)
-		add(pairRefusal{Name: half + ", and the wrap bound to its label", Key: name, Recipient: other.Label, Enc: enc, Wrapped: wrapped, Want: "unwrap", Agreements: 1})
-		add(pairRefusal{Name: "a wrap for the own pair, bound to the label of the pair with " + half, Enc: enc, Wrapped: wrapped, Want: "unwrap", Agreements: 1})
+		add(pairRefusal{Name: half + ", and the wrap bound to its label", Key: name, Recipient: other.Label, Enc: enc, Wrapped: wrapped, Want: "unwrap", Agreements: 2})
+		add(pairRefusal{Name: "a wrap for the own pair, bound to the label of the pair with " + half, Enc: enc, Wrapped: wrapped, Want: "unwrap", Agreements: 2})
 	}
 
 	// The binding.
@@ -316,12 +331,30 @@ func makePairVectors(t *testing.T, old pairVectors) pairVectors {
 		{Name: "another generation", Generation: 2},
 		{Name: "the key of the boundary as that of a tenant", Wrap: "boundary", Tenant: "acme"},
 		{Name: "the key of a KV store as that of a tenant with its name", Wrap: "kv-store", Purpose: "data"},
-		{Name: "the key of an archive as a data key of the boundary", Wrap: "archive", Purpose: "data"},
+		{Name: "the key of an archive as a data key of the boundary", Wrap: "archive", Maker: makerPair, Purpose: "data"},
+		{Name: "the key of an archive as a data key that the recipient made", Wrap: "archive", Maker: ownPair},
 	} {
-		r.Want, r.Agreements = "unwrap", 1
+		r.Want, r.Agreements = "unwrap", 2
 		add(r)
 	}
 	add(pairRefusal{Name: "another recipient", Recipient: v.key(t, mlkemSwapped).Label, Want: "recipient"})
+
+	// The maker. The labels in the store choose one of the plan, and the wrap says whether it is the right one.
+	for _, r := range []pairRefusal{
+		{Name: "the recipient as the maker", Maker: ownPair},
+		{Name: "a pair with the recipient's P-384 half as the maker", Maker: mlkemSwapped},
+		{Name: "another maker than the recipient itself", Wrap: "boundary", Maker: makerPair},
+	} {
+		r.Want, r.Agreements = "unwrap", 2
+		add(r)
+	}
+	enc, wrapped, err := to.Seal(w.Binding, w.DataKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, by := range []string{makerPair, ownPair} {
+		add(pairRefusal{Name: "sealed in the form without a maker, as made by " + by, Maker: by, Enc: some(enc), Wrapped: some(wrapped), Want: "unwrap", Agreements: 2})
+	}
 
 	// The lengths.
 	for _, r := range []pairRefusal{
@@ -342,22 +375,25 @@ func makePairVectors(t *testing.T, old pairVectors) pairVectors {
 
 	// The octets. A changed point is on the curve no more, so the P-384 half is not asked about it.
 	for _, r := range []pairRefusal{
-		{Name: "the first octet of enc changed", Enc: changed(w.Enc, 0), Agreements: 1},
-		{Name: "the last octet of the ML-KEM ciphertext changed", Enc: changed(w.Enc, pair.MLKEM1024Size-1), Agreements: 1},
+		{Name: "the first octet of enc changed", Enc: changed(w.Enc, 0), Agreements: 2},
+		{Name: "the last octet of the ML-KEM ciphertext changed", Enc: changed(w.Enc, pair.MLKEM1024Size-1), Agreements: 2},
 		{Name: "the first octet of the point changed", Enc: changed(w.Enc, pair.MLKEM1024Size)},
 		{Name: "the last octet of enc changed", Enc: changed(w.Enc, len(w.Enc)-1)},
-		{Name: "the first octet of wrapped changed", Wrapped: changed(w.Wrapped, 0), Agreements: 1},
-		{Name: "the last octet of wrapped changed", Wrapped: changed(w.Wrapped, len(w.Wrapped)-1), Agreements: 1},
+		{Name: "the first octet of wrapped changed", Wrapped: changed(w.Wrapped, 0), Agreements: 2},
+		{Name: "the last octet of wrapped changed", Wrapped: changed(w.Wrapped, len(w.Wrapped)-1), Agreements: 2},
 	} {
 		r.Want = "unwrap"
 		add(r)
 	}
 
-	// The older form, for the P-384 half alone. No code makes one any more, so its two cases are kept as they are: the keys and
+	// The older form, for the P-384 half alone. No code makes one any more, so its two cases keep their octets: the keys and
 	// the context that they were made for never change.
 	kept := 0
 	for _, r := range old.Refused {
 		if strings.HasPrefix(r.Name, "a wrap of the older form") {
+			if r.Agreements > 0 { // as long as a wrap of this form, so the key is asked twice
+				r.Agreements = 2
+			}
 			add(r)
 			kept++
 		}
@@ -372,7 +408,7 @@ func makePairVectors(t *testing.T, old pairVectors) pairVectors {
 // and at the place that the file says. The binding of each is written here from the documented layout, and opens the wrap with
 // atoom's module alone, so the code is bound to no other octets.
 //
-// verifies: REQ-KEYS-301
+// verifies: REQ-KEYS-301, REQ-KEYS-331
 func TestTheVectorsForAPair(t *testing.T) {
 	if *update {
 		var old pairVectors
@@ -404,24 +440,32 @@ func TestTheVectorsForAPair(t *testing.T) {
 	for _, w := range v.Wraps {
 		made[w.MadeBy]++
 		c := w.context()
-		if !bytes.Equal(info(c), w.Binding) {
+		if !bytes.Equal(info(c), w.Binding) || !bytes.Equal(wrap.Info(c), w.Binding) {
 			t.Errorf("%s: the binding is %x", w.Name, w.Binding)
 		}
 		k := v.key(t, w.Key)
 		own, asked := k.private(t)
-		got, err := wrap.OpenPair(t.Context(), c, own, w.Enc, w.Wrapped)
-		if err != nil || !bytes.Equal(got, w.DataKey) || *asked != 1 {
+		if w.Maker == "" { // the archive
+			if got, err := own.Open(t.Context(), w.Binding, w.Enc, w.Wrapped); err != nil || !bytes.Equal(got, w.DataKey) || w.Form != pair.Form {
+				t.Errorf("%s: %x, %v", w.Name, got, err)
+			}
+			continue
+		}
+		maker := v.key(t, w.Maker).recipient(t)
+		got, err := wrap.OpenPair(t.Context(), c, own, maker, w.Enc, w.Wrapped)
+		if err != nil || !bytes.Equal(got, w.DataKey) || *asked != 2 || w.Form != "" {
 			t.Errorf("%s: OpenPair = %x, %v, after %d agreements", w.Name, got, err, *asked)
 		}
-		if got, err = own.Open(t.Context(), w.Binding, w.Enc, w.Wrapped); err != nil || !bytes.Equal(got, w.DataKey) {
+		if got, err = own.OpenFrom(t.Context(), maker, w.Binding, w.Enc, w.Wrapped); err != nil || !bytes.Equal(got, w.DataKey) {
 			t.Errorf("%s: with the binding of the file = %x, %v", w.Name, got, err)
 		}
-		// A new wrap of the same key is another one, and is bound to the same octets.
-		enc, wrapped, err := wrap.SealPair(c, k.recipient(t), w.DataKey)
-		if err != nil || len(enc) != wrap.PairEncLen || len(wrapped) != wrap.PairWrappedLen || bytes.Equal(enc, w.Enc) {
-			t.Fatalf("%s: SealPair = %d and %d octets, %v", w.Name, len(enc), len(wrapped), err)
+		// A new wrap of the same key is another one, and is bound to the same octets. Making one takes one agreement of the maker.
+		theirs, made := v.key(t, w.Maker).private(t)
+		enc, wrapped, err := wrap.SealPair(t.Context(), c, theirs, k.recipient(t), w.DataKey)
+		if by := *made; err != nil || len(enc) != wrap.PairEncLen || len(wrapped) != wrap.PairWrappedLen || bytes.Equal(enc, w.Enc) || by != 1 {
+			t.Fatalf("%s: SealPair = %d and %d octets, %v, after %d agreements", w.Name, len(enc), len(wrapped), err, by)
 		}
-		if got, err = own.Open(t.Context(), w.Binding, enc, wrapped); err != nil || !bytes.Equal(got, w.DataKey) {
+		if got, err = own.OpenFrom(t.Context(), maker, w.Binding, enc, wrapped); err != nil || !bytes.Equal(got, w.DataKey) {
 			t.Errorf("%s: a new wrap, with the binding of the file = %x, %v", w.Name, got, err)
 		}
 	}
@@ -435,7 +479,7 @@ func TestTheVectorsForAPair(t *testing.T) {
 	for _, r := range v.Refused {
 		w := r.of(v.wrap(t, r.Wrap))
 		own, asked := v.key(t, w.Key).private(t)
-		got, err := wrap.OpenPair(t.Context(), w.context(), own, w.Enc, w.Wrapped)
+		got, err := wrap.OpenPair(t.Context(), w.context(), own, v.key(t, w.Maker).recipient(t), w.Enc, w.Wrapped)
 		if refusal(err) != r.Want || got != nil {
 			t.Errorf("%s: OpenPair = %x, %v, want the refusal %q", r.Name, got, err, r.Want)
 		}
@@ -474,9 +518,15 @@ func TestAFailedAgreementIsNoWrapThatDoesNotOpen(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := wrap.OpenPair(context.WithValue(t.Context(), called{}, true), w.context(), own, w.Enc, w.Wrapped)
+		ctx := context.WithValue(t.Context(), called{}, true)
+		maker := v.key(t, w.Maker).recipient(t)
+		got, err := wrap.OpenPair(ctx, w.context(), own, maker, w.Enc, w.Wrapped)
 		if got != nil || !errors.Is(err, pair.ErrAgree) || errors.Is(err, pair.ErrOpen) || (c.err != nil && !errors.Is(err, errCard)) {
 			t.Errorf("%s: OpenPair = %x, %v", name, got, err)
+		}
+		// The maker's half can fail too, and nothing is made then.
+		if enc, wrapped, err := wrap.SealPair(ctx, w.context(), own, k.recipient(t), w.DataKey); enc != nil || wrapped != nil || !errors.Is(err, pair.ErrAgree) {
+			t.Errorf("%s: SealPair = %x, %x, %v", name, enc, wrapped, err)
 		}
 	}
 }
@@ -488,19 +538,21 @@ func TestSealPairRefusesWhatNoReaderOpens(t *testing.T) {
 	w := v.wrap(t, "tenant")
 	to := v.key(t, w.Key).recipient(t)
 	c := w.context()
+	by, sealed := v.key(t, w.Maker).private(t)
+	maker := by.Public()
 
 	for _, n := range []int{0, 16, 31, 33} {
-		if _, _, err := wrap.SealPair(c, to, make([]byte, n)); err == nil {
+		if _, _, err := wrap.SealPair(t.Context(), c, by, to, make([]byte, n)); err == nil {
 			t.Errorf("a key of %d octets was wrapped", n)
 		}
 	}
-	if _, _, err := wrap.SealPair(c, v.key(t, mlkemSwapped).recipient(t), w.DataKey); !errors.Is(err, wrap.ErrRecipient) {
+	if _, _, err := wrap.SealPair(t.Context(), c, by, v.key(t, mlkemSwapped).recipient(t), w.DataKey); !errors.Is(err, wrap.ErrRecipient) {
 		t.Errorf("for another pair than the context names: %v", err)
 	}
-	if _, _, err := wrap.SealPair(c, nil, w.DataKey); err == nil {
+	if _, _, err := wrap.SealPair(t.Context(), c, by, nil, w.DataKey); err == nil {
 		t.Error("a key was wrapped for nobody")
 	}
-	if _, err := wrap.OpenPair(t.Context(), c, nil, w.Enc, w.Wrapped); err == nil {
+	if _, err := wrap.OpenPair(t.Context(), c, nil, maker, w.Enc, w.Wrapped); err == nil {
 		t.Error("a wrap opened with no key")
 	}
 
@@ -514,23 +566,27 @@ func TestSealPairRefusesWhatNoReaderOpens(t *testing.T) {
 	} {
 		bad := c
 		edit(&bad)
-		if _, _, err := wrap.SealPair(bad, to, w.DataKey); err == nil {
+		if _, _, err := wrap.SealPair(t.Context(), bad, by, to, w.DataKey); err == nil {
 			t.Errorf("%s: a key was wrapped", name)
 		}
 		// Sealed with atoom alone for exactly this context, so that only the check stands in the way.
-		enc, wrapped, err := to.Seal(info(bad), w.DataKey)
+		if *sealed != 0 {
+			t.Errorf("%s: the maker's half was asked %d times", name, *sealed)
+		}
+		enc, wrapped, err := by.SealTo(t.Context(), to, info(bad), w.DataKey)
 		if err != nil {
 			t.Fatal(err)
 		}
+		*sealed = 0
 		own, asked := v.key(t, w.Key).private(t)
-		if got, err := wrap.OpenPair(t.Context(), bad, own, enc, wrapped); err == nil || *asked != 0 {
+		if got, err := wrap.OpenPair(t.Context(), bad, own, maker, enc, wrapped); err == nil || *asked != 0 {
 			t.Errorf("%s: OpenPair = %x, %v, after %d agreements", name, got, err, *asked)
 		}
 	}
 }
 
 // FuzzOpenPair gives OpenPair any wrap and any context. The one wrap that opens is the one that was sealed, in its own context, and the
-// P-384 half, which is a slow card in life, is asked only for a wrap of the right form for the right recipient. `go test` runs the
+// P-384 half, which is a slow card in life, is asked only for a wrap of the right lengths for the right recipient. `go test` runs the
 // seeds; `just go-fuzz-wrap` explores beyond them.
 func FuzzOpenPair(f *testing.F) {
 	v := readPairVectors(f)
@@ -540,6 +596,7 @@ func FuzzOpenPair(f *testing.F) {
 	for _, w := range v.Wraps {
 		add(w)
 	}
+	maker := v.key(f, makerPair).recipient(f)
 	for _, r := range v.Refused {
 		add(r.of(v.wrap(f, r.Wrap)))
 	}
@@ -548,12 +605,12 @@ func FuzzOpenPair(f *testing.F) {
 	f.Fuzz(func(t *testing.T, enc, wrapped []byte, boundary, tenant, purpose string, generation uint32, recipient string) {
 		c := wrap.Context{Boundary: boundary, Tenant: tenant, Purpose: purpose, Generation: generation, Recipient: recipient}
 		*asked = 0
-		key, err := wrap.OpenPair(t.Context(), c, own, enc, wrapped)
-		if *asked > 1 || (*asked == 1 && (recipient != label || len(enc) != 1665 || len(wrapped) != 48 || tenant == "")) {
+		key, err := wrap.OpenPair(t.Context(), c, own, maker, enc, wrapped)
+		if *asked > 2 || (*asked > 0 && (recipient != label || len(enc) != 1665 || len(wrapped) != 48 || tenant == "")) {
 			t.Fatalf("%d agreements for %d and %d octets for %q", *asked, len(enc), len(wrapped), recipient)
 		}
 		same := func(w pairWrap) bool {
-			return bytes.Equal(w.Enc, enc) && bytes.Equal(w.Wrapped, wrapped) && w.context() == c
+			return w.Maker == makerPair && bytes.Equal(w.Enc, enc) && bytes.Equal(w.Wrapped, wrapped) && w.context() == c
 		}
 		i := slices.IndexFunc(v.Wraps, same)
 		switch {

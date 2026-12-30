@@ -27,6 +27,7 @@ use sluis_proto::atoom::transport::v1alpha1::{
     AckRequest, AckResponse, EmitRequest, EmitResponse, ReceiveRequest, ReceiveResponse,
     TransportService, TransportServiceExt,
 };
+use sluis_proto::sluis::config::v2alpha1::{Boundary, KeyPlan, NodeSlotMap, SlotKey};
 use sluis_proto::sluis::exporter::v2alpha1::{ExportCursor, ExportManifest, ExportReport};
 use sluis_proto::sluis::key::v2alpha1::KeyRevocation;
 use sluis_proto::sluis::signer::v2alpha1::{SigningKey, SigningRing};
@@ -109,6 +110,38 @@ impl FakeStore {
         drop(i);
         self.changed.notify_waiters();
         seq
+    }
+
+    /// Sets a config kind, which has no place in the log: no watch tells of it.
+    fn configure(&self, kind: &str, value: Vec<u8>) {
+        let key = (kind.to_owned(), "default".to_owned());
+        self.inner.lock().unwrap().items.insert(key, (1, value));
+    }
+
+    /// Sets the environment of the boundary, and the keys that the `KeyPlan` lists for signing with ES384 at their node.
+    pub fn list_keys(&self, environment: &str, keys: &[&SigningKey]) {
+        let boundary = Boundary {
+            environment: environment.into(),
+            ..Boundary::default()
+        };
+        let slot_map = keys
+            .iter()
+            .map(|k| NodeSlotMap {
+                node: k.node.clone(),
+                slots: vec![SlotKey {
+                    purpose: "token-signing".into(),
+                    public_key: k.spki_der.clone(),
+                    ..SlotKey::default()
+                }],
+                ..NodeSlotMap::default()
+            })
+            .collect();
+        let plan = KeyPlan {
+            slot_map,
+            ..KeyPlan::default()
+        };
+        self.configure("boundary", boundary.encode_to_vec());
+        self.configure("key-plan", plan.encode_to_vec());
     }
 
     /// Sets the ring.
@@ -577,6 +610,8 @@ impl World {
     pub async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(FakeStore::default());
+        // The names of most keys here are not their thumbprints, which a development boundary that lists none takes.
+        store.list_keys("development", &[]);
         let spool = Arc::new(FakeSpool::default());
         let stops = vec![
             fake_server(
@@ -626,6 +661,7 @@ impl World {
             targets,
             refused: Vec::new(),
             reconcile: Duration::from_secs(3600),
+            listed: Duration::from_secs(3600),
             retry: Duration::from_millis(150),
             // The budget and the call limit are what a destination that is slow is held to, and no test of the
             // default timing is about them (a test that is, sets its own). With 2 s a stalled `fsync` of the directory
@@ -770,6 +806,14 @@ pub fn test_key(kid: &str, state: &str) -> TestKey {
             ..SigningKey::default()
         },
     }
+}
+
+/// A key of a node under its own name, as the ring of an installation has it.
+pub fn named_key(node: &str) -> TestKey {
+    let mut k = test_key("", "active");
+    k.key.key_id = sluis_store::tokenkeys::thumbprint("ES384", &k.key.spki_der).unwrap();
+    k.key.node = node.into();
+    k
 }
 
 pub fn doc() -> Doc {

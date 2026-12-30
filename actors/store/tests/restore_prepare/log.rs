@@ -22,7 +22,7 @@ use store::restore::rollforward::Logs;
 use tempfile::TempDir;
 use zeroize::Zeroizing;
 
-use super::{Lost, add, assert_no_key, key_file, store, wrap_of};
+use super::{Lost, add, assert_no_key, key_file, plan_file, store, wrap_of};
 use crate::{BOUNDARY, sha384, thumbprint};
 
 const ORIGIN: &str = "example.test/dev/sluis/audit/main";
@@ -236,8 +236,10 @@ fn lost() -> (Lost, Vec<u8>, Vec<String>) {
     for (tenant, key) in EVIDENCE {
         add(
             &mut lost.content,
-            [&lost.w.recovery, &lost.w.node]
-                .map(|holder| wrap_of(tenant, "evidence", tenant, "evidence", key, holder)),
+            [&lost.w.recovery, &lost.w.node].map(|holder| {
+                let maker = &lost.w.node;
+                wrap_of(tenant, "evidence", tenant, "evidence", key, holder, maker)
+            }),
         );
     }
     let gone = kv_id("dev", "db/password");
@@ -433,6 +435,7 @@ async fn the_command_reads_a_copy_of_the_log() {
     let dir = TempDir::new().unwrap();
     let path = |p: &Path| p.to_str().unwrap().to_owned();
     let identity = path(&key_file(dir.path(), &lost.w.recovery));
+    let plan = path(&plan_file(dir.path(), &[&lost.w.node]));
     let key = dir.path().join("log.key");
     std::fs::write(&key, signer.text() + "\n").unwrap();
     let out = dir.path().join("prepared.json");
@@ -447,6 +450,8 @@ async fn the_command_reads_a_copy_of_the_log() {
         &from,
         "--identity",
         &identity,
+        "--key-plan",
+        &plan,
         "--expect-sha384",
         &sha,
         "--out",

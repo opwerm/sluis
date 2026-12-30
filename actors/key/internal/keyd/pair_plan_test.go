@@ -299,7 +299,7 @@ func (e *testEnv) wraps() map[string]string {
 	defer e.store.mu.Unlock()
 	out := map[string]string{}
 	for key, it := range e.store.items {
-		if it.GetAddress().GetKind() == "data-key-wrap" {
+		if isWrap(it) {
 			out[key] = string(it.GetValue())
 		}
 	}
@@ -316,11 +316,12 @@ func TestAWrapOfAnotherFormIsNotOpened(t *testing.T) {
 	s := n.srv
 	ref := keyRef{purpose: "data", generation: 1, tenant: "acme"}
 	key := bytes.Repeat([]byte{7}, 32)
-	made, err := s.wrapFor(ref, recipient{label: s.pairLabel, pub: s.pair.Public()}, key)
-	if err != nil {
-		t.Fatal(err)
+	items, err := s.wrapFor(context.Background(), ref, []recipient{{label: s.pairLabel, pub: s.pair.Public(), node: true}}, key)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("%d wraps, %v", len(items), err)
 	}
-	got, err := s.unwrap(context.Background(), ref, made.Wrap)
+	made := items[0]
+	got, err := s.unwrap(context.Background(), ref, s.pairLabel, s.pair.Public(), made.Wrap)
 	if err != nil || !bytes.Equal(got, key) {
 		t.Fatalf("the form of a pair: %v", err)
 	}
@@ -339,7 +340,7 @@ func TestAWrapOfAnotherFormIsNotOpened(t *testing.T) {
 		"another label":            {with(func(w *keyv2alpha1.DataKeyWrap) { w.Recipient = s.recipient }), "does not match its address"},
 		"a wrap of the older form": {olderWrap(t, n, ref), "does not match its address"},
 	} {
-		if _, err := s.unwrap(context.Background(), ref, c.w); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := s.unwrap(context.Background(), ref, s.pairLabel, s.pair.Public(), c.w); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
 	}

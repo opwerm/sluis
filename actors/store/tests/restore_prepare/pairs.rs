@@ -1,8 +1,8 @@
 //! A restore with pairs of an ML-KEM-1024 and a P-384 key (ADR 0101), from the loss of a node to its new one: `prepare`, `plan`
 //! and `apply`, and every data key is then opened with the new node's pair. Then what an older release left: the data key
-//! wraps for a P-384 key alone are left out and counted, and its archives, documents and keys are refused by name.
+//! wraps of an older form are left out and counted, and its archives, documents and keys are refused by name. Items that no node
+//! made are in [`super::unknown_items`].
 
-use std::collections::BTreeSet;
 use std::time::{Duration, UNIX_EPOCH};
 
 use atoom_store_memory::MemoryEngine;
@@ -33,7 +33,7 @@ pub(super) struct Case {
 
 impl Case {
     /// What the archive has is empty: a test adds the wraps.
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let mut lost = Lost::new();
         lost.content = Content::default();
         lost.w.parts.durable = MemoryEngine::new().with_allow_restore(true);
@@ -41,7 +41,7 @@ impl Case {
     }
 
     /// Every data key has a wrap for the recovery key and one for the lost node.
-    fn of_pairs() -> Self {
+    pub(super) fn of_pairs() -> Self {
         Self::new().with_wraps()
     }
 
@@ -54,24 +54,27 @@ impl Case {
 
     fn with_wraps(mut self) -> Self {
         for of in 0..KEYS.len() {
+            let node = &self.lost.w.node;
             let wraps = [
-                wrap_item(of, &self.lost.w.recovery),
-                wrap_item(of, &self.lost.w.node),
+                key_item(of),
+                wrap_item(of, &self.lost.w.recovery, node),
+                wrap_item(of, node, node),
             ];
             add(&mut self.lost.content, wraps);
         }
         self
     }
 
-    /// Every data key has two wraps of an older release too: for the P-384 keys that the lost node and the recovery key had
-    /// before they were pairs. Gives the label of that of the node.
+    /// Every data key has two wraps of older releases too: for the P-384 key that the lost node had before it was a pair, and
+    /// for the recovery pair in the first form. Gives the label of that of the node.
     fn with_older_wraps(mut self) -> (Self, String) {
-        let (node, recovery) = (older_label(), older_label());
+        let node = older_label();
         for of in 0..KEYS.len() {
-            add(
-                &mut self.lost.content,
-                [older_wrap(of, &node), older_wrap(of, &recovery)],
-            );
+            let wraps = [
+                older_wrap(of, &node),
+                first_pair_wrap(of, &self.lost.w.recovery),
+            ];
+            add(&mut self.lost.content, wraps);
         }
         (self, node)
     }
@@ -102,20 +105,20 @@ impl Case {
     }
 
     /// The document of the recovery key for the new node.
-    fn prepared(&self, archive: &[u8]) -> Input {
+    pub(super) fn prepared(&self, archive: &[u8]) -> Input {
         self.make(&held(self.recovery()), archive, Some(self.lost.rewrap()))
             .unwrap()
             .input
     }
 
     /// The two plans after the loss: the new node and the recovery key.
-    fn replaced(&self) {
+    pub(super) fn replaced(&self) {
         let w = &self.lost.w;
         w.key_plan(&[&self.lost.node], &[&w.recovery]);
         w.backup_plan(&w.recovery);
     }
 
-    async fn plan(
+    pub(super) async fn plan(
         &self,
         archive: &[u8],
         identity: &dyn Identity,
@@ -142,7 +145,7 @@ impl Case {
     }
 
     /// What an `apply` of the plan reports, the wraps that the store then has, by address, and the audit facts.
-    async fn applied(
+    pub(super) async fn applied(
         &self,
         archive: &[u8],
         identity: &dyn Identity,
@@ -205,12 +208,13 @@ impl Case {
         let applied = self.applied(archive, &board, Some(&input), &[]).await;
         for (tenant, name, scope, purpose, key) in KEYS {
             let address = format!(
-                "{BOUNDARY}/{tenant}/data-key-wrap/{name}/1/{}",
-                self.lost.node.label()
+                "{BOUNDARY}/{tenant}/data-key-wrap/{name}/1/{}/{}",
+                self.lost.node.label(),
+                self.recovery().label()
             );
             let (_, value) = applied.wraps.iter().find(|(k, _)| *k == address).unwrap();
             assert_eq!(
-                opened(&self.lost.node, value, scope),
+                opened(&self.lost.node, self.recovery(), value, scope),
                 (purpose.to_owned(), key.to_vec())
             );
         }
@@ -218,7 +222,7 @@ impl Case {
             .iter()
             .filter(|i| {
                 let wrap = DataKeyWrap::decode_from_slice(&i.value).unwrap();
-                wrap.form == PAIR_METHOD
+                [DATA_KEY_FORM, DATA_KEY_ITEM_FORM].contains(&wrap.form.as_str())
             })
             .collect();
         for item in &of_archive {
@@ -235,10 +239,10 @@ impl Case {
 }
 
 /// What an `apply` left and said.
-struct Applied {
+pub(super) struct Applied {
     text: String,
     json: serde_json::Value,
-    wraps: Vec<(String, Vec<u8>)>,
+    pub(super) wraps: Vec<(String, Vec<u8>)>,
     facts: Vec<serde_json::Value>,
 }
 
@@ -250,7 +254,7 @@ fn document(input: &Input) -> Prepared {
 }
 
 /// An item as a document adds it.
-fn added(item: &Item) -> Added {
+pub(super) fn added(item: &Item) -> Added {
     let indexes: Vec<(&str, &[u8])> = item
         .indexes
         .iter()
@@ -274,10 +278,10 @@ async fn an_archive_of_pairs_is_restored_for_a_new_node() {
     assert!(!open(&c.lost.node));
     // Nothing is said of older wraps when there is none.
     assert_eq!(applied.json["older_wraps_left_out"], 0);
-    assert!(!applied.text.contains("P-384"), "{}", applied.text);
+    assert!(!applied.text.contains("older"), "{}", applied.text);
 }
 
-/// A store that was moved from P-384 keys to pairs may still have the older wraps. A restore does not write them, and says
+/// A store that an older release wrote may still have its wraps. A restore does not write them, and says
 /// how many there are in each of its three steps.
 ///
 /// verifies: REQ-BACKUP-091, REQ-BACKUP-106
@@ -298,7 +302,7 @@ async fn the_older_wraps_of_an_archive_are_left_out_and_counted() {
     let w = &p.withdrawals;
     assert_eq!((w.older_wraps_left_out, w.wraps_left_out), (8, 0));
     let row = p.kinds.iter().find(|r| r.kind == "data-key-wrap").unwrap();
-    assert_eq!((row.items, row.left_out, row.to_write()), (16, 8, 12));
+    assert_eq!((row.items, row.left_out, row.to_write()), (20, 8, 16));
     assert_ne!(row.expected_sha384, row.sha384);
     let said = p.to_text();
     assert!(said.contains("older data key wraps left out: 8;"), "{said}");
@@ -307,14 +311,15 @@ async fn the_older_wraps_of_an_archive_are_left_out_and_counted() {
     assert!(p.unlisted.keys().eq([&c.lost_node().label()]));
 
     let (_, applied) = c.goes_round(&archive).await;
-    assert_eq!(applied.wraps.len(), 12);
+    assert_eq!(applied.wraps.len(), 16);
     assert_eq!(applied.json["older_wraps_left_out"], 8);
-    let line = "older data key wraps left out, for a P-384 key alone: 8";
+    let line = "older data key wraps left out: 8";
     assert!(applied.text.contains(line), "{}", applied.text);
 
     // The command says it too, as text and as JSON.
     let dir = tempfile::tempdir().unwrap();
     let (identity, from) = (key_file(dir.path(), c.recovery()), c.lost.w.folder.path());
+    let plan = plan_file(dir.path(), &[c.lost_node()]);
     let sha = sha384(&archive);
     let prepare = |out: &str, more: &[&str]| {
         let out = dir.path().join(out);
@@ -327,6 +332,8 @@ async fn the_older_wraps_of_an_archive_are_left_out_and_counted() {
             from.to_str().unwrap(),
             "--identity",
             identity.to_str().unwrap(),
+            "--key-plan",
+            plan.to_str().unwrap(),
             "--expect-sha384",
             &sha,
             "--without-log",
@@ -338,8 +345,7 @@ async fn the_older_wraps_of_an_archive_are_left_out_and_counted() {
         said
     };
     let said = prepare("text", &[]);
-    let line =
-        "older data key wraps in the archive, for a P-384 key alone: 8; a restore leaves them out";
+    let line = "older data key wraps in the archive: 8; a restore leaves them out";
     assert!(said.contains(line), "{said}");
     let said = prepare("json", &["--output", "json"]);
     assert!(said.contains("\"older_wraps_left_out\":8"), "{said}");
@@ -362,8 +368,8 @@ async fn a_data_key_with_older_wraps_alone_is_refused_with_what_to_do() {
         ],
     );
     let archive = c.archive_for(&c.recovery().recipient);
-    let hint = "by purpose: data 1; the archive has 2 older wraps for a P-384 key alone, which this release does not open: \
-                restore it with the store program of the release that made them";
+    let hint = "spoiled: zed/data/1; the archive has 2 older wraps, which this release \
+                does not open: restore it with the store program of the release that made them";
     let why = refusal(c.plan(&archive, &held(c.recovery()), None, &[]).await);
     assert!(
         why.starts_with("data keys with no wrap that a node") && why.ends_with(hint),
@@ -374,7 +380,8 @@ async fn a_data_key_with_older_wraps_alone_is_refused_with_what_to_do() {
             .map(|m| m.input),
     );
     assert!(
-        why.starts_with("data keys with no wrap that --identity") && why.ends_with(hint),
+        why.starts_with("data keys with no wrap that --identity can open: zed/data/1; the archive has 2 older wraps")
+            && why.contains("the store program of the release that made them"),
         "{why}"
     );
 }
@@ -396,21 +403,6 @@ fn prepare_refuses_an_archive_of_an_older_release_by_name() {
     }
 }
 
-/// A node that has its wrap already gets none, and an older wrap is not one.
-#[tokio::test]
-async fn a_node_with_a_pair_is_told_by_its_label() {
-    let mut c = Case::of_pairs();
-    let have = wrap_item(0, &c.lost.node);
-    let older = older_wrap(1, &c.lost.node.label());
-    add(&mut c.lost.content, [have, older]);
-    let archive = c.archive_for(&c.recovery().recipient);
-    let input = c.prepared(&archive);
-    let added: Vec<&str> = input.add.iter().map(|a| a.address.as_str()).collect();
-    assert_eq!(added.len(), 3);
-    assert!(added[0].contains("/mac/") && added[1].contains("/program/photos.root/"));
-    assert!(added[2].contains("/secret/dev/"));
-}
-
 /// A document has the one form, and every key in it is a pair. That of an older release is refused by the name of its form.
 ///
 /// verifies: REQ-BACKUP-095
@@ -426,7 +418,7 @@ async fn a_document_of_an_older_release_or_of_a_key_alone_is_refused_by_name() {
         std::fs::write(&path, &bytes).unwrap();
         Input::read(&path, &sha384(&bytes))
     };
-    assert_eq!(good.format, "restore-input/2");
+    assert_eq!(good.format, "restore-input/3");
     assert_eq!(read(&good).unwrap(), good);
     // Nothing is wrapped: the form is the same.
     let bare = c.make(&held(c.recovery()), &archive, None).unwrap().input;
@@ -440,8 +432,13 @@ async fn a_document_of_an_older_release_or_of_a_key_alone_is_refused_by_name() {
              restore prepare` of this release",
         ),
         (
-            "restore-input/3",
-            "--prepared: not a document of the form restore-input/2",
+            "restore-input/2",
+            "--prepared: a document of the form restore-input/2, which an older release made: make it again with `store \
+             restore prepare` of this release",
+        ),
+        (
+            "restore-input/4",
+            "--prepared: not a document of the form restore-input/3",
         ),
     ] {
         let input = Input {
@@ -486,10 +483,10 @@ async fn a_document_of_the_largest_archive_is_below_the_limit() {
     let archive_max = 8 << 20;
     assert_eq!(MAX, 64 << 20);
     let holder = Key::new();
-    let with = |n: usize| {
+    let with = |n: usize, of_one: &dyn Fn() -> Item| {
         let mut content = Content::default();
         let items = (0..n).map(|i| {
-            let mut item = wrap_item(0, &holder);
+            let mut item = of_one();
             item.address = item.address.replace("/acme/", &format!("/t{i:05}/"));
             item
         });
@@ -497,13 +494,18 @@ async fn a_document_of_the_largest_archive_is_below_the_limit() {
         content.write(&holder, false).len()
     };
     // Each data key of the archive has at least one wrap for a pair, or `prepare` refuses it, and gets one new wrap.
-    let in_archive = (with(400) - with(200)) / 200;
-    let line = serde_json::to_vec(&added(&wrap_item(0, &holder)))
+    let wrap = || wrap_item(0, &holder, &holder);
+    let in_archive = (with(400, &wrap) - with(200, &wrap)) / 200;
+    let of_key = (with(400, &|| key_item(0)) - with(200, &|| key_item(0))) / 200;
+    // Three boards and one recovery key: each board wraps for itself and for the recovery key. Five data keys for each tenant.
+    let tenants = archive_max / (5 * (6 * in_archive + of_key));
+    let line = serde_json::to_vec(&added(&wrap_item(0, &holder, &holder)))
         .unwrap()
         .len();
     // The numbers that docs/reference/backup-archive.md gives.
-    assert!((2400..2800).contains(&in_archive), "{in_archive}");
-    assert!((2600..2800).contains(&line), "{line}");
+    assert!((2700..2900).contains(&in_archive), "{in_archive}");
+    assert!((2700..2900).contains(&line), "{line}");
+    assert!((90..100).contains(&tenants), "{tenants}");
     let worst = archive_max / in_archive * (line + 1);
     assert!(worst < usize::try_from(MAX).unwrap() / 4, "{worst}");
 
@@ -536,17 +538,24 @@ async fn a_document_of_the_largest_archive_is_below_the_limit() {
 async fn prepare_opens_a_wrap_by_its_form() {
     let c = Case::new();
     let r = c.recovery();
-    let (pair, older) = (wrap_item(0, r), older_wrap(0, &older_label()));
+    let by = c.lost_node();
+    let (pair, older) = (wrap_item(0, r, by), older_wrap(0, &older_label()));
     let renamed = |item: &Item, form: &str| changed(item, |w| w.form = form.to_owned());
     // The fields of one wrap under the label of another recipient.
     let moved = |item: &Item, to: &str, form: &str| {
         let w = DataKeyWrap::decode_from_slice(&item.value).unwrap();
-        item_of("acme", "data", to, form, w.ephemeral_public, w.wrapped_key)
+        let ends = [to, &by.label()];
+        item_of(
+            "acme",
+            "data",
+            ends,
+            form,
+            w.ephemeral_public,
+            w.wrapped_key,
+        )
     };
-    let (closed, not_opened) = (
-        "data keys with no wrap that --identity can open, by purpose: data 1",
-        "a data key wrap of the purpose data does not open with --identity",
-    );
+    let closed = "data keys with no wrap that --identity can open: acme/data/1";
+    let not_opened = "can open: acme/data/1; the archive has wraps for --identity that no node of --key-plan made, that do not open or";
     for (what, wraps, why) in [
         (
             "a pair wrap that names no form",
@@ -556,16 +565,16 @@ async fn prepare_opens_a_wrap_by_its_form() {
         (
             "a pair wrap of a later form",
             vec![renamed(&pair, "atoom-key-pair-v9")],
-            "a form that this restore does not open with --identity: \"atoom-key-pair-v9\"",
+            not_opened,
         ),
         (
             "an older wrap that names the pair",
-            vec![renamed(&older, PAIR_METHOD)],
+            vec![renamed(&older, DATA_KEY_FORM)],
             closed,
         ),
         (
             "a pair wrap under another label",
-            vec![moved(&pair, &older_label(), PAIR_METHOD)],
+            vec![moved(&pair, &older_label(), DATA_KEY_FORM)],
             closed,
         ),
         (
@@ -575,18 +584,38 @@ async fn prepare_opens_a_wrap_by_its_form() {
         ),
         (
             "a pair wrap with the lengths of the older form",
-            vec![moved(&older, &r.label(), PAIR_METHOD)],
+            vec![moved(&older, &r.label(), DATA_KEY_FORM)],
             not_opened,
         ),
-        // The wrap under the label of the pair decides, as in key@: nothing beside it is tried.
+        (
+            "a wrap for the pair in the first form",
+            vec![first_pair_wrap(0, r)],
+            closed,
+        ),
+        (
+            "that one at the address of a wrap by a node",
+            vec![{
+                let old = DataKeyWrap::decode_from_slice(&first_pair_wrap(0, r).value).unwrap();
+                let (to, by) = (r.label(), by.label());
+                item_of(
+                    "acme",
+                    "data",
+                    [&to, &by],
+                    DATA_KEY_FORM,
+                    old.ephemeral_public,
+                    old.wrapped_key,
+                )
+            }],
+            not_opened,
+        ),
         (
             "a later form beside an older wrap",
             vec![renamed(&pair, "atoom-key-pair-v9"), older.clone()],
-            "\"atoom-key-pair-v9\"",
+            not_opened,
         ),
     ] {
         let mut content = Content::default();
-        add(&mut content, wraps);
+        add(&mut content, wraps.into_iter().chain([key_item(0)]));
         let archive = content.write_for(&[&r.recipient], false);
         let made = c.make(&held(r), &archive, Some(c.lost.rewrap()));
         let said = words(made.map(|m| m.input));
@@ -595,8 +624,7 @@ async fn prepare_opens_a_wrap_by_its_form() {
     }
 }
 
-/// The board holds an added wrap to the form of a pair. One for a P-384 key alone would undo what the pairs protect, and is
-/// refused by name.
+/// The board holds an added wrap to the form of a pair by a pair. One of an older form is refused by name.
 ///
 /// verifies: REQ-BACKUP-094
 #[tokio::test]
@@ -607,9 +635,13 @@ async fn the_board_refuses_an_added_wrap_that_is_not_of_the_form_of_a_pair() {
     let good = c.prepared(&archive);
     let board = held(&c.lost.transport);
     c.plan(&archive, &board, Some(&good), &[]).await.unwrap();
-    let to = c.lost.node.label();
-    let item = wrap_item(0, &c.lost.node);
-    let older = "the prepared document adds a data key wrap for a P-384 key alone, which this release does not write";
+    let (to, by) = (c.lost.node.label(), c.recovery().label());
+    let item = wrap_item(0, &c.lost.node, c.recovery());
+    let older = "the prepared document adds a data key wrap of an older form, which this release does not write";
+    let at = |form: &str, enc: usize, wrapped: usize| {
+        let (enc, wrapped) = (vec![4; enc], vec![0; wrapped]);
+        item_of("acme", "data", [&to, &by], form, enc, wrapped)
+    };
     for (what, wrong, why) in [
         (
             "a short enc",
@@ -623,10 +655,25 @@ async fn the_board_refuses_an_added_wrap_that_is_not_of_the_form_of_a_pair() {
         ),
         (
             "the lengths of the older form",
-            item_of("acme", "data", &to, PAIR_METHOD, vec![4; 97], vec![0; 40]),
+            at(DATA_KEY_FORM, 97, 40),
             "not of the form",
         ),
-        ("the older form", older_wrap(0, &to), older),
+        ("the form for a P-384 key alone", at("", 97, 40), older),
+        (
+            "the first form for a pair",
+            at(PAIR_METHOD, 1665, 48),
+            older,
+        ),
+        (
+            "another maker than its address names",
+            changed(&item, |w| w.maker = to.clone()),
+            "not of the form",
+        ),
+        (
+            "no maker",
+            changed(&item, |w| w.maker.clear()),
+            "not of the form",
+        ),
         (
             "no form, and the lengths of a pair",
             changed(&item, |w| w.form.clear()),
@@ -684,20 +731,26 @@ async fn every_data_key_needs_a_wrap_that_the_node_can_open() {
     let c = Case::new();
     let node = &c.lost.node;
     // An older wrap stands under a label of its own, and here also under that of the pair.
-    let (pair, older) = (wrap_item(0, node), older_wrap(0, &older_label()));
+    let (pair, older) = (wrap_item(0, node, node), older_wrap(0, &older_label()));
     let same = older_wrap(0, &node.label());
     let board = held(&c.lost.transport);
     let planned = async |wraps: &[&Item]| {
         let mut content = Content::default();
-        add(&mut content, wraps.iter().copied().cloned());
+        let wraps = wraps.iter().copied().cloned();
+        add(&mut content, wraps.chain([key_item(0)]));
         let archive = content.write_for(&[&c.lost.transport.recipient], false);
         c.plan(&archive, &board, None, &[]).await
     };
     let named = |item: &Item, form: &str| changed(item, |w| w.form = form.to_owned());
     let short = changed(&older, |w| w.wrapped_key.truncate(39));
     let (later, bare) = (named(&pair, "atoom-key-pair-v9"), named(&pair, ""));
-    let of_recovery = wrap_item(0, c.recovery());
-    let of_pair = named(&same, PAIR_METHOD);
+    let of_recovery = wrap_item(0, c.recovery(), node);
+    let of_pair = named(&same, DATA_KEY_FORM);
+    // By the lost node, which the plan lists no more, and by the recovery key without a document.
+    let (by_lost, by_recovery) = (
+        wrap_item(0, node, c.lost_node()),
+        wrap_item(0, node, c.recovery()),
+    );
 
     c.replaced();
     for good in [
@@ -712,7 +765,10 @@ async fn every_data_key_needs_a_wrap_that_the_node_can_open() {
     for (bad, older_wraps) in [
         (&[&of_recovery][..], 0),
         (&[&later], 0),
-        (&[&of_pair], 0),
+        (&[&by_lost], 0),
+        (&[&by_recovery], 0),
+        (&[&by_lost, &by_recovery, &of_recovery], 0),
+        (&[&of_pair], 1),
         (&[&older], 1),
         (&[&same], 1),
         (&[&bare], 1),
@@ -723,8 +779,8 @@ async fn every_data_key_needs_a_wrap_that_the_node_can_open() {
     ] {
         let why = refusal(planned(bad).await);
         let end = match older_wraps {
-            0 => "data 1".to_owned(),
-            n => format!("data 1; the archive has {n} older wraps for a P-384 key alone,"),
+            0 => ": acme/data/1".to_owned(),
+            n => format!(": acme/data/1; the archive has {n} older wraps, which this release"),
         };
         assert!(why.contains("data keys with no wrap"), "{why}");
         if older_wraps == 0 {
@@ -741,7 +797,10 @@ async fn a_recovery_key_is_no_node_when_the_plans_name_two() {
     let c = Case::new();
     let w = &c.lost.w;
     let mut content = Content::default();
-    add(&mut content, [wrap_item(0, c.recovery())]);
+    add(
+        &mut content,
+        [key_item(0), wrap_item(0, c.recovery(), &c.lost.node)],
+    );
     let archive = content.write_for(&[&c.lost.transport.recipient], false);
     let board = held(&c.lost.transport);
     let refused = async || {
@@ -766,8 +825,8 @@ async fn a_recovery_key_is_no_node_when_the_plans_name_two() {
 async fn a_stolen_node_is_named_by_the_label_of_its_pair_alone() {
     let (mut c, older) = Case::of_pairs().with_older_wraps();
     for of in 0..KEYS.len() {
-        let kept = wrap_item(of, &c.lost.node);
-        add(&mut c.lost.content, [kept]);
+        let kept = [&c.lost.node, c.recovery()].map(|to| wrap_item(of, to, &c.lost.node));
+        add(&mut c.lost.content, kept);
     }
     let archive = c.archive_for(&c.recovery().recipient);
     c.replaced();
@@ -776,7 +835,7 @@ async fn a_stolen_node_is_named_by_the_label_of_its_pair_alone() {
     for names in [vec![older.clone()], vec![stolen.clone(), older.clone()]] {
         let said = refusal(c.plan(&archive, &me, None, &names).await);
         assert!(
-            said.contains("that no data key wrap for a pair in the archive is for"),
+            said.contains("that no data key wrap for a pair in the archive is for or by"),
             "{said}"
         );
     }
@@ -784,19 +843,19 @@ async fn a_stolen_node_is_named_by_the_label_of_its_pair_alone() {
     let one = [stolen.clone()];
     let applied = c.applied(&archive, &me, None, &one).await;
     for name in [&stolen, &older] {
-        assert!(!applied.wraps.iter().any(|(key, _)| key.ends_with(name)));
+        assert!(!applied.wraps.iter().any(|(key, _)| key.contains(name)));
     }
-    // 4 of the recovery key and 4 of the node that is kept.
-    assert_eq!(applied.wraps.len(), 8);
+    // For each data key its item, and the wraps of the node that is kept for itself and for the recovery key.
+    assert_eq!(applied.wraps.len(), 12);
     for fact in &applied.facts {
         assert_eq!(fact["without_recipients"], serde_json::json!(one));
-        assert_eq!(fact["wraps_left_out"], 4);
+        assert_eq!(fact["wraps_left_out"], 8);
     }
 }
 
-const UNLISTED: &str = "data key wraps for recipients that the target's KeyPlan does not list:\n";
+const UNLISTED: &str = "data key wraps for or by pairs that the target's KeyPlan does not list:\n";
 
-/// The digest of the plan as the form `restore-plan/3` has it, made here from its parts alone.
+/// The digest of the plan as the form `restore-plan/4` has it, made here from its parts alone.
 fn digest_of(p: &Plan, recipients: &[String]) -> String {
     let kinds: Vec<_> = p
         .kinds
@@ -806,7 +865,7 @@ fn digest_of(p: &Plan, recipients: &[String]) -> String {
         })
         .collect();
     let covered = serde_json::json!({
-        "format": "restore-plan/3",
+        "format": "restore-plan/4",
         "archive_sha384": p.sha384,
         "target": {
             "boundary": BOUNDARY,
@@ -819,6 +878,8 @@ fn digest_of(p: &Plan, recipients: &[String]) -> String {
         "without_log": p.withdrawals.without_log,
         "without_recipients": p.withdrawals.without_recipients,
         "older_wraps_left_out": 8,
+        "unreadable_wraps_left_out": 0,
+        "keys_left_out": 0,
     });
     sha384(&serde_json_canonicalizer::to_vec(&covered).unwrap())
 }
@@ -831,8 +892,8 @@ fn digest_of(p: &Plan, recipients: &[String]) -> String {
 async fn the_plan_shows_the_wraps_of_recipients_that_are_not_listed() {
     let (mut c, _) = Case::of_pairs().with_older_wraps();
     for of in 0..KEYS.len() {
-        let kept = wrap_item(of, &c.lost.node);
-        add(&mut c.lost.content, [kept]);
+        let kept = [&c.lost.node, c.recovery()].map(|to| wrap_item(of, to, &c.lost.node));
+        add(&mut c.lost.content, kept);
     }
     let archive = c.archive_for(&c.recovery().recipient);
     c.replaced();
@@ -843,19 +904,20 @@ async fn the_plan_shows_the_wraps_of_recipients_that_are_not_listed() {
 
     // A node that broke: nothing is refused, and its label is shown.
     let broken = c.plan(&archive, &me, None, &[]).await.unwrap();
-    let shown = [(lost.clone(), 4)].into();
+    // Those for itself and those for the recovery key.
+    let shown = [(lost.clone(), 8)].into();
     assert_eq!(broken.unlisted, shown);
     assert_eq!(
         broken.to_json()["unlisted_recipients"],
         serde_json::json!(shown)
     );
     let said = broken.to_text();
-    assert!(said.contains(&format!("{UNLISTED}  {lost}: 4\n")), "{said}");
+    assert!(said.contains(&format!("{UNLISTED}  {lost}: 8\n")), "{said}");
     assert!(
         said.contains("for a stolen node, give its label to --without-recipient"),
         "{said}"
     );
-    assert!(!said.contains("more recipients"), "{said}");
+    assert!(!said.contains("more pairs"), "{said}");
     assert_eq!(broken.digest, digest_of(&broken, &recipients));
 
     // Named: nothing is left to show.
@@ -888,7 +950,7 @@ async fn the_text_of_a_plan_names_sixteen_recipients_that_are_not_listed() {
         for _ in 0..more {
             let key = Key::new();
             gone.push(key.label());
-            add(&mut c.lost.content, [wrap_item(0, &key)]);
+            add(&mut c.lost.content, [wrap_item(0, &key, &key)]);
         }
         gone.sort();
         let archive = c.archive_for(&c.recovery().recipient);
@@ -901,7 +963,7 @@ async fn the_text_of_a_plan_names_sixteen_recipients_that_are_not_listed() {
         let end = if rest == 0 {
             "  a node that broke".to_owned()
         } else {
-            format!("  and {rest} more recipients\n")
+            format!("  and {rest} more pairs\n")
         };
         let said = p.to_text();
         assert!(said.contains(&format!("{UNLISTED}{shown}{end}")), "{said}");
@@ -999,6 +1061,7 @@ async fn the_commands_make_a_pair_and_take_public_pairs() {
     let archive = c.archive_for(&c.recovery().recipient);
     let (from, sha) = (c.lost.w.folder.path().to_str().unwrap(), sha384(&archive));
     std::fs::write(path("recovery"), c.recovery().file()).unwrap();
+    plan_file(dir.path(), &[c.lost_node()]);
     let node = c.lost.node.public();
     // The SubjectPublicKeyInfo of the node's P-384 half, as `key check` of an older release and openssl wrote it.
     let spki = [
@@ -1033,6 +1096,8 @@ async fn the_commands_make_a_pair_and_take_public_pairs() {
             from,
             "--identity",
             &path("recovery"),
+            "--key-plan",
+            &path("key-plan.jws"),
             "--expect-sha384",
             &sha,
             "--without-log",
@@ -1138,11 +1203,12 @@ async fn a_value_of_a_program_opens_on_the_restored_node() {
         .to_text();
     assert!(said.contains("data keys for program: 1,"), "{said}");
     let address = format!(
-        "{BOUNDARY}/-/data-key-wrap/program/photos.root/1/{}",
-        c.lost.node.label()
+        "{BOUNDARY}/-/data-key-wrap/program/photos.root/1/{}/{}",
+        c.lost.node.label(),
+        c.recovery().label()
     );
     let (_, wrap) = applied.wraps.iter().find(|(k, _)| *k == address).unwrap();
-    let (purpose, key) = opened(&c.lost.node, wrap, "photos.root");
+    let (purpose, key) = opened(&c.lost.node, c.recovery(), wrap, "photos.root");
     assert_eq!(purpose, "program");
     let key = DataKey::from_bytes(Zeroizing::new(key.try_into().unwrap()));
     let at = |id| Address {

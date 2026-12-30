@@ -78,6 +78,16 @@
         "remove_unlisted_wraps": {
           "type": "boolean",
           "description": "Absent or false, key@ only adds wraps. True, the rewrap pass of key@ also deletes the wraps for a pair that `recipients` does not list, once every listed pair has one and the node has opened its own (0101). There is no way back except an archive. It needs a `recipients` that is not empty."
+        },
+        "least_generations": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/LeastGeneration"
+          },
+          "description": "The least generation that key@ seals under, for the key of a KV store or of a program that was rotated. key@ refuses to seal while the newest generation it can open is below it. Older values still open. A key that is not listed is held to no least generation but what this process of key@ has seen."
         }
       },
       "required": [
@@ -107,6 +117,33 @@
       "required": [
         "purpose",
         "algorithm"
+      ],
+      "unevaluatedProperties": false
+    },
+    "LeastGeneration": {
+      "type": "object",
+      "description": "LeastGeneration is one entry of KeyPlan.least_generations. It names either a store or a key of a program.",
+      "properties": {
+        "store": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "program_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "required": [
+        "generation"
       ],
       "unevaluatedProperties": false
     },

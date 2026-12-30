@@ -127,6 +127,8 @@ actions:
       recipient: {type: ident, required: true}
       # The label of the node's pair (ADR 0101). Optional: a record of an earlier release has none.
       pair: {type: ident}
+      # The recovery pair whose wraps are opened too, while a restore is not finished.
+      restore_maker: {type: ident}
       purposes: {type: uint, required: true}
       # No configuration is signed, so a document has no seq: key@ no longer sends these two, and a record of an earlier release
       # that carries them is still valid (a member is only added, never removed, within a major version).
@@ -225,7 +227,8 @@ actions:
       tenant: acme
       sluis: {purpose: data, generation: 1, recipient: wrap-key-1}
 
-  # One wrap that a rewrap pass deleted because the KeyPlan does not list its recipient (remove_unlisted_wraps, ADR 0101).
+  # One wrap that a rewrap pass deleted: the KeyPlan does not list its recipient or its maker (remove_unlisted_wraps, ADR 0101), or
+  # the node deleted a wrap for itself, by another node when it has its own, or its own when that does not open.
   # Nothing is withdrawn: the data key stays, and every listed recipient has its wrap. A restore from an older archive
   # brings the wrap back, and the next pass removes it again while the KeyPlan says so.
   - name: key.wrap.remove
@@ -241,6 +244,8 @@ actions:
       generation: {type: uint, required: true}
       # The recipient whose wrap was deleted.
       recipient: {type: ident, required: true}
+      # The node that made the wrap, as the id of the wrap names it.
+      maker: {type: ident}
       # The KV store the key is for, when the purpose is secret.
       kv_store: {type: ident}
       # The key's own name, <program>.<key>, when the purpose is program.
@@ -407,7 +412,9 @@ actions:
     activity: {id: 99, name: Rotate Store Key}
     outcomes: [success]
     fields:
-      kv_store: {type: ident, required: true}
+      # Whose key it is: one of the two.
+      kv_store: {type: ident}
+      program_key: {type: ident}
       # The generation that is the newest one now, and whether it was there already.
       generation: {type: uint, required: true}
       already: {type: bool, required: true}

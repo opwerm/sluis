@@ -2,8 +2,8 @@
 //!
 //! The plan digest is the SHA-384 of the canonical JSON (RFC 8785) of the archive's digest, the target (boundary, release,
 //! config digest, `KeyPlan` recipients), the row of each kind (kind, items, tenants, digest of its file), the SHA-384 of the
-//! prepared document, whether the audit log was left unread, the recipients whose wraps are left out and the number of
-//! older wraps that are left out. No clock and no random value is in it, so two runs give one digest, and a restore that
+//! prepared document, whether the audit log was left unread, the recipients whose wraps are left out, and the numbers of older
+//! wraps, of unreadable items and of named data keys that are left out. No clock and no random value is in it, so two runs give one digest, and a restore that
 //! stopped can be resumed however late. What has expired is printed, and is fixed by the archive's digest.
 //!
 //! A prepared document ([`super::input`]) changes what is restored: it adds wraps and revocations and withholds KV items and
@@ -26,22 +26,25 @@ use buffa::Message as _;
 use buffa_types::google::protobuf::Timestamp;
 use serde_json::{Value, json};
 use sluis_backup::sluis::{Class, LABELS, RESTORE_ORDER, SCHEMA_VERSION, backed_up_kinds, class};
-use sluis_backup::{ArchiveKey, Error, File, Identity, Item, Labels, Manifest, Reader, Stanza};
+use sluis_backup::{
+    ArchiveKey, Error, File, Identity, Index, Item, Labels, Manifest, Reader, Stanza,
+};
 use sluis_kit::BACKUP_ARCHIVE_MAX;
 use sluis_kit::cli::{Refused, Usage};
 use sluis_proto::sluis::store::v2alpha1::{MaintenanceMode, MaintenanceState};
 
 use super::input::Input;
+use super::prepare::list;
 use super::prepared::{
     Changes, KV_SECRET_KIND, KV_VERSION_KIND, PASSKEY_KIND, Prepared, REVOCATION_KIND, WRAP_KIND,
-    WrapForm, older_wraps_hint, wrap_form, wrap_label,
+    WrapForm, WrapId, key_as_written, older_wraps_hint, wrap_form,
 };
 use super::source::ArchiveSource;
 use super::target::{self, Target};
 use crate::{maintenance, messages};
 
 /// The name of the form that the plan digest covers.
-const FORMAT: &str = "restore-plan/3";
+const FORMAT: &str = "restore-plan/4";
 /// The highest version that a `Restore` of the store port takes: a driver keeps a version in a signed number and must
 /// still be able to add to it.
 const MAX_VERSION: u64 = 1 << 62;
@@ -109,6 +112,8 @@ pub struct Withdrawals {
     pub without_log: bool,
     /// The label of the new node's pair, when the document wraps for one.
     pub node_thumbprint: Option<String>,
+    /// The label of the pair that made those wraps.
+    pub restorer: Option<String>,
     pub wraps_added: u64,
     pub revocations_added: u64,
     /// Revocations of the document that the archive already has.
@@ -120,8 +125,14 @@ pub struct Withdrawals {
     pub without_recipients: Vec<String>,
     /// The wraps that are left out for them.
     pub wraps_left_out: u64,
-    /// The wraps that an older release made for a P-384 key alone, which are always left out.
+    /// The wraps of an older form, which are always left out.
     pub older_wraps_left_out: u64,
+    /// The items at no address of a data key or of a wrap, and those whose value or index is not of one, which are always left out.
+    pub unreadable_wraps_left_out: u64,
+    /// The data keys that the operator named to be left out.
+    pub keys_left_out: u64,
+    /// The data keys and wraps with an end date, a version or index rows that key@ never gives one. They are written as key@ writes them.
+    pub wraps_put_right: u64,
 }
 
 /// A plan that nothing refuses.
@@ -138,8 +149,12 @@ pub struct Plan {
     pub kinds: Vec<Row>,
     /// How many data keys the archive has wraps of, by purpose.
     pub data_keys: BTreeMap<String, u64>,
+    /// The data keys that have wraps and not the item of the key itself, which are left out: key@ uses no such key.
+    pub keys_without_item: u64,
+    /// The items of data keys that the archive has no wrap of, which are left out. Nobody can open such a key.
+    pub keys_without_wrap: u64,
     pub withdrawals: Withdrawals,
-    /// How many data key wraps would be written for each recipient that the target's `KeyPlan` does not list and that is no
+    /// How many data key wraps would be written for or by each pair that the target's `KeyPlan` does not list and that is no
     /// backup recovery key, by label. A notice for the operator, which the digest does not cover.
     pub unlisted: BTreeMap<String, u64>,
     /// The target is in a restore of this plan that has not finished.
@@ -165,8 +180,27 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
-/// What a restore would leave of one data key: the form of each wrap that is written, by the label of its recipient.
-type DataKey = BTreeMap<String, WrapForm>;
+/// What a restore would leave of one data key.
+#[derive(Default)]
+struct DataKey {
+    /// The item of the key itself.
+    made: bool,
+    /// There is something else at the address of that item.
+    spoiled: bool,
+    /// It has a wrap of an older release, which made no such item: that the item is missing does not say that the key was erased.
+    older: bool,
+    /// The archive has a wrap of it, written or left out.
+    wrapped: bool,
+    /// The form of each wrap that is written, by the labels of its recipient and its maker.
+    wraps: BTreeMap<(String, String), WrapForm>,
+}
+
+impl DataKey {
+    /// Whether it is written: key@ uses no key without its item, and nobody can open one without a wrap.
+    fn written(&self) -> bool {
+        self.made && self.wrapped
+    }
+}
 
 /// What one reading of the archive keeps: counts, and the names that the checks ask for. The items of one kind are held at a
 /// time, for the digest of what would be left of it.
@@ -190,19 +224,28 @@ struct Seen {
     /// Addresses of the open kind that were withheld.
     withheld: u64,
     revocations_held: u64,
-    /// The recipient labels whose wraps are left out.
+    /// The labels of the pairs whose wraps are left out: those for them and those that they made.
     without: BTreeSet<String>,
-    /// Those of them that a wrap of the archive has.
+    /// Those of them that a wrap of the archive names.
     dropped: BTreeSet<String>,
     /// Wraps that were left out for them.
     wraps_left_out: u64,
     /// Wraps of an older release that were left out.
     older_wraps_left_out: u64,
+    /// Items that are neither a data key nor a wrap, though the kind says so.
+    unreadable: u64,
+    /// The data keys of the document's `without_keys` that the archive has.
+    keys_left_out: BTreeSet<(String, String)>,
+    /// Items of the kind of the wraps that are left out for any reason.
+    left_out: u64,
+    /// Items of that kind that [`as_key_writes`] changed.
+    put_right: u64,
 }
 
 impl Seen {
-    fn take(&mut self, manifest: &Manifest, item: Item, now: Duration) -> anyhow::Result<()> {
-        let mut parts = item.address.splitn(4, '/');
+    fn take(&mut self, manifest: &Manifest, mut item: Item, now: Duration) -> anyhow::Result<()> {
+        let address = item.address.clone();
+        let mut parts = address.splitn(4, '/');
         let (Some(_), Some(tenant), Some(kind), Some(id)) =
             (parts.next(), parts.next(), parts.next(), parts.next())
         else {
@@ -221,25 +264,58 @@ impl Seen {
         }
         match kind {
             WRAP_KIND => {
-                let Some((name, label)) = id.rsplit_once('/') else {
-                    return Err(refused("a data key wrap of the archive names no recipient"));
+                // An item that is neither a data key nor a wrap does not stop the restore of the rest.
+                let Some(wrap) = WrapId::parse(id) else {
+                    self.unreadable += 1;
+                    self.left_out += 1;
+                    return Ok(());
                 };
-                let key = self
-                    .keys
-                    .entry((tenant.to_owned(), name.to_owned()))
-                    .or_default();
+                let at = (tenant.to_owned(), wrap.key.to_owned());
+                if self.changes.without_keys.contains(&at) {
+                    self.keys_left_out.insert(at);
+                    self.left_out += 1;
+                    return Ok(());
+                }
+                let key = self.keys.entry(at).or_default();
                 // The data key stays known, so that it is refused when nothing else is left of it.
-                let form = wrap_form(id, &item.value);
-                if form == WrapForm::Older {
-                    self.older_wraps_left_out += 1;
+                let mut form = wrap_form(&wrap, &item.value);
+                if matches!(form, WrapForm::Key | WrapForm::Pair) {
+                    let changed = as_key_writes(&wrap, &mut item);
+                    if !fits(tenant, kind, id, &item) {
+                        form = WrapForm::Unusable;
+                    } else if changed {
+                        self.put_right += 1;
+                    }
+                }
+                key.made |= form == WrapForm::Key;
+                key.spoiled |= wrap.ends.is_none() && form != WrapForm::Key;
+                key.wrapped |= wrap.ends.is_some();
+                match form {
+                    WrapForm::Older => {
+                        key.older = true;
+                        self.older_wraps_left_out += 1;
+                    }
+                    WrapForm::Unusable => self.unreadable += 1,
+                    WrapForm::Key | WrapForm::Pair => {}
+                }
+                if matches!(form, WrapForm::Older | WrapForm::Unusable) {
+                    self.left_out += 1;
                     return Ok(());
                 }
-                if self.without.contains(label) {
-                    self.dropped.insert(label.to_owned());
-                    self.wraps_left_out += 1;
-                    return Ok(());
+                let id = wrap;
+                if let Some((to, by)) = id.ends.and_then(|e| Some((e.recipient, e.maker?))) {
+                    let named: Vec<&str> = [to, by]
+                        .into_iter()
+                        .filter(|l| self.without.contains(*l))
+                        .collect();
+                    if !named.is_empty() {
+                        self.dropped.extend(named.into_iter().map(str::to_owned));
+                        self.wraps_left_out += 1;
+                        self.left_out += 1;
+                        return Ok(());
+                    }
+                    key.wraps.insert((to.to_owned(), by.to_owned()), form);
                 }
-                key.insert(label.to_owned(), form);
             }
             // `<store>.<path>` and `<store>.<path>.<version>`.
             KV_SECRET_KIND | KV_VERSION_KIND => {
@@ -271,13 +347,18 @@ impl Seen {
         let tenants = std::mem::take(&mut self.tenants);
         let expired = std::mem::take(&mut self.expired);
         let withheld = std::mem::take(&mut self.withheld);
-        let left_out = if kind == WRAP_KIND {
-            self.wraps_left_out + self.older_wraps_left_out
-        } else {
-            0
-        };
         let mut items = items;
+        if kind == WRAP_KIND {
+            let before = items.len();
+            items.retain(|i| self.is_of_a_written_key(i));
+            self.left_out += (before - items.len()) as u64;
+        }
         let added = self.add(&kind, &mut items)?;
+        let (left_out, put_right) = if kind == WRAP_KIND {
+            (self.left_out, self.put_right)
+        } else {
+            (0, 0)
+        };
         let in_archive = manifest.files.iter().find(|f| f.kind == kind);
         let file = match in_archive {
             Some(file) => file.clone(),
@@ -302,7 +383,7 @@ impl Seen {
                 left_out,
             },
         );
-        if expired > 0 || withheld > 0 || left_out > 0 || added > 0 {
+        if expired > 0 || withheld > 0 || left_out > 0 || added > 0 || put_right > 0 {
             let left = items.iter().filter(|i| {
                 // Every expiry was read once in `take`, so none fails here.
                 !matches!(
@@ -320,9 +401,21 @@ impl Seen {
         Ok(())
     }
 
+    /// Whether an item of the kind of the wraps is of a data key that is written.
+    fn is_of_a_written_key(&self, item: &Item) -> bool {
+        let mut parts = item.address.splitn(4, '/').skip(1);
+        let (tenant, id) = (parts.next(), parts.nth(1).and_then(WrapId::parse));
+        let (Some(tenant), Some(id)) = (tenant, id) else {
+            return false;
+        };
+        self.keys
+            .get(&(tenant.to_owned(), id.key.to_owned()))
+            .is_some_and(DataKey::written)
+    }
+
     /// Adds the prepared document's items of the kind to those of the archive, and says how many. A wrap is added only
-    /// for a data key that the archive has, at an address it does not have; a revocation that the archive has is left
-    /// as the archive has it.
+    /// for a data key that is written. It takes the place of one at its address, such as that of a restore before this one: what it
+    /// holds is known, and what that one holds is not. A revocation that the archive has is left as the archive has it.
     fn add(&mut self, kind: &str, items: &mut Vec<Item>) -> anyhow::Result<u64> {
         let mut added = 0;
         for item in self.changes.add.remove(kind).unwrap_or_default() {
@@ -331,17 +424,22 @@ impl Seen {
             let id = parts.nth(1).unwrap_or_default().to_owned();
             let held = items.iter().any(|i| i.address == item.address);
             if kind == WRAP_KIND {
-                let name = id.rsplit_once('/').map_or("", |(name, _)| name);
-                let key = self.keys.get_mut(&(tenant.clone(), name.to_owned()));
-                let (Some(key), false) = (key, held) else {
+                let of = WrapId::parse(&id);
+                let ends = of.and_then(|w| Some((w.ends?.recipient, w.ends?.maker?)));
+                let key = of.and_then(|w| self.keys.get_mut(&(tenant.clone(), w.key.to_owned())));
+                let (Some(key), Some(of), Some((to, by))) =
+                    (key.filter(|key| key.written()), of, ends)
+                else {
                     return Err(refused(
-                        "the prepared document adds a wrap of a data key that the archive does not have, or one that it has already",
+                        "the prepared document adds a wrap of a data key that the archive does not have",
                     ));
                 };
-                key.insert(
-                    wrap_label(&id).unwrap_or_default().to_owned(),
-                    wrap_form(&id, &item.value),
-                );
+                if held {
+                    items.retain(|i| i.address != item.address);
+                    self.left_out += 1;
+                }
+                key.wraps
+                    .insert((to.to_owned(), by.to_owned()), wrap_form(&of, &item.value));
             } else if held {
                 self.revocations_held += 1;
                 continue;
@@ -374,6 +472,40 @@ impl Identity for Restanza<'_> {
         self.inner
             .open(labels, self.stanza.unwrap_or(stanza), boundary)
     }
+}
+
+/// Gives a data key or a wrap the version, the index rows and the end date (none) that key@ gives one, and says whether it changed. The
+/// item of a data key itself also gets the fields that say again what its address says. All of them follow from the address, so a
+/// restore needs none of them from the archive.
+fn as_key_writes(id: &WrapId<'_>, item: &mut Item) -> bool {
+    let index = |name: &str, value: &str| Index {
+        name: name.to_owned(),
+        value: value.as_bytes().to_vec(),
+    };
+    let mut indexes = vec![index("by_purpose", id.purpose)];
+    if let Some(ends) = id.ends {
+        indexes.push(index("by_recipient", ends.recipient));
+    }
+    let mut held = item.indexes.clone();
+    held.sort_by(|a, b| (&a.name, &a.value).cmp(&(&b.name, &b.value)));
+    let version = (1..=MAX_VERSION).contains(&item.version);
+    let value = id
+        .ends
+        .is_none()
+        .then(|| key_as_written(id, &item.value))
+        .flatten();
+    if value.is_none() && version && item.expires_at.is_none() && held == indexes {
+        return false;
+    }
+    if !version {
+        item.version = 1;
+    }
+    if let Some(value) = value {
+        item.value = value;
+    }
+    item.expires_at = None;
+    item.indexes = indexes;
+    true
 }
 
 /// Whether the store would take the item: the durable class, a version that a driver takes, the declared indexes, and the
@@ -538,11 +670,17 @@ pub(super) async fn read(
             "the prepared document withholds an item that the archive does not have",
         ));
     }
+    if seen.keys_left_out.len() != seen.changes.without_keys.len() {
+        return Err(refused(
+            "the prepared document leaves out a data key that the archive does not have",
+        ));
+    }
     if let Some(input) = input {
         check_node(target, input)?;
     }
     check_without(target, request.without, &seen.dropped)?;
-    check_keys(target, &seen)?;
+    let restorer = input.map(|i| i.identity_thumbprint.as_str());
+    check_keys(target, &seen, restorer)?;
     let lost: u64 = seen
         .stores
         .iter()
@@ -580,7 +718,7 @@ pub(super) async fn read(
     kinds.sort_by(|a, b| (place(&a.kind), &a.kind).cmp(&(place(&b.kind), &b.kind)));
 
     let mut data_keys = BTreeMap::new();
-    for (_, name) in seen.keys.keys() {
+    for ((_, name), _) in seen.keys.iter().filter(|(_, key)| key.written()) {
         let purpose = name.split('/').next().unwrap_or_default();
         *data_keys.entry(purpose.to_owned()).or_insert(0) += 1;
     }
@@ -589,6 +727,9 @@ pub(super) async fn read(
         without_recipients: request.without.iter().cloned().collect(),
         wraps_left_out: seen.wraps_left_out,
         older_wraps_left_out: seen.older_wraps_left_out,
+        unreadable_wraps_left_out: seen.unreadable,
+        keys_left_out: seen.keys_left_out.len() as u64,
+        wraps_put_right: seen.put_right,
         ..withdrawals(request.prepared, &kinds, seen.revocations_held)
     };
     let digest = plan_digest(&sha384, target, request.release, &kinds, &withdrawals)?;
@@ -610,6 +751,8 @@ pub(super) async fn read(
         config_digest: target.config.digest.clone(),
         kinds,
         data_keys,
+        keys_without_item: count(&seen, |key| key.wrapped && !key.made),
+        keys_without_wrap: count(&seen, |key| !key.wrapped),
         withdrawals,
         unlisted: unlisted(target, &seen),
         resume,
@@ -618,8 +761,13 @@ pub(super) async fn read(
     Ok((plan, seen.all.unwrap_or_default()))
 }
 
+fn count(seen: &Seen, of: impl Fn(&DataKey) -> bool) -> u64 {
+    seen.keys.values().filter(|key| of(key)).count() as u64
+}
+
 /// The wraps of a document are for one node, and that node is one of the target's `KeyPlan`: whoever replaced the key
-/// that `prepare` wrapped for would otherwise be given every data key.
+/// that `prepare` wrapped for would otherwise be given every data key. They are by the pair that opened the archive, and key@ takes
+/// them of a recovery key of the `KeyPlan` alone.
 fn check_node(target: &Target, input: &Input) -> anyhow::Result<()> {
     let node = input.node_thumbprint.as_deref();
     if node.is_some_and(|label| !target.config.nodes.contains(label)) {
@@ -627,14 +775,19 @@ fn check_node(target: &Target, input: &Input) -> anyhow::Result<()> {
             "the prepared document wraps for a key that the target's KeyPlan does not list",
         ));
     }
-    let other = input
-        .add
-        .iter()
-        .filter(|a| a.address.split('/').nth(2) == Some(WRAP_KIND))
-        .any(|a| wrap_label(&a.address) != node);
-    if other {
+    let mut wraps = input.add.iter().filter_map(|a| {
+        let mut parts = a.address.splitn(4, '/').skip(2);
+        (parts.next() == Some(WRAP_KIND)).then(|| parts.next().and_then(WrapId::parse)?.ends)
+    });
+    let maker = input.identity_thumbprint.as_str();
+    if wraps.any(|ends| ends.map(|e| (Some(e.recipient), e.maker)) != Some((node, Some(maker)))) {
         return Err(refused(
-            "the prepared document adds a wrap for another key than its node's",
+            "the prepared document adds a wrap for another key than its node's, or by another than its identity",
+        ));
+    }
+    if node.is_some() && !target.config.restorers.contains(maker) {
+        return Err(refused(
+            "the prepared document wraps with a pair that recovery_keys of the target's KeyPlan does not list, so key@ would open none of its wraps",
         ));
     }
     Ok(())
@@ -652,6 +805,9 @@ fn withdrawals(prepared: Option<&Prepared>, kinds: &[Row], revocations_held: u64
         prepared_sha384: prepared.map(|p| p.sha384.clone()),
         without_log: prepared.is_none_or(|p| p.input.without_log),
         node_thumbprint: prepared.and_then(|p| p.input.node_thumbprint.clone()),
+        restorer: prepared
+            .filter(|p| p.input.node_thumbprint.is_some())
+            .map(|p| p.input.identity_thumbprint.clone()),
         wraps_added: added(WRAP_KIND),
         revocations_added: added(REVOCATION_KIND),
         revocations_held,
@@ -663,13 +819,17 @@ fn withdrawals(prepared: Option<&Prepared>, kinds: &[Row], revocations_held: u64
     }
 }
 
-/// The wraps that would be written for recipients that the target does not know, by label: a node that broke or was stolen,
+/// The wraps that would be written for or by pairs that the target does not know, by label: a node that broke or was stolen,
 /// or a key that was replaced. A restore cannot tell which, so it shows them and refuses nothing.
 fn unlisted(target: &Target, seen: &Seen) -> BTreeMap<String, u64> {
     let mut wraps = BTreeMap::new();
-    for label in seen.keys.values().flat_map(BTreeMap::keys) {
-        if !target.config.recipients.contains(label) && !target.config.recovery.contains(label) {
-            *wraps.entry(label.clone()).or_insert(0) += 1;
+    let written = seen.keys.values().filter(|key| key.written());
+    for (to, by) in written.flat_map(|key| key.wraps.keys()) {
+        for label in BTreeSet::from([to, by]) {
+            if !target.config.recipients.contains(label) && !target.config.recovery.contains(label)
+            {
+                *wraps.entry(label.clone()).or_insert(0) += 1;
+            }
         }
     }
     wraps
@@ -695,15 +855,17 @@ fn check_without(
     }
     if without != dropped {
         return Err(refused(
-            "--without-recipient names a recipient that no data key wrap for a pair in the archive is for",
+            "--without-recipient names a recipient that no data key wrap for a pair in the archive is for or by",
         ));
     }
     Ok(())
 }
 
 /// Every data key needs a whole pair wrap that a node of the target can open: for a recipient of the `KeyPlan` other than the
-/// backup recovery key, which no actor can open with (ADR 0006).
-fn check_keys(target: &Target, seen: &Seen) -> anyhow::Result<()> {
+/// backup recovery key, which no actor can open with (ADR 0006), and by a node of the `KeyPlan` or by `restorer`, the pair that
+/// prepared the document. An item without a wrap and wraps without an item stand in the way of nothing: neither is written. A key with
+/// wraps whose own item is spoiled does, and one of an older release, which made no such items: values may be sealed under it.
+fn check_keys(target: &Target, seen: &Seen, restorer: Option<&str>) -> anyhow::Result<()> {
     if seen.keys.is_empty() {
         return Ok(());
     }
@@ -713,24 +875,24 @@ fn check_keys(target: &Target, seen: &Seen) -> anyhow::Result<()> {
         ));
     }
     let nodes = &target.config.nodes;
-    let mut closed = BTreeMap::<&str, u64>::new();
-    for ((_, name), key) in &seen.keys {
-        if !nodes.iter().any(|n| key.get(n) == Some(&WrapForm::Pair)) {
-            *closed
-                .entry(name.split('/').next().unwrap_or_default())
-                .or_default() += 1;
+    let mut closed = Vec::new();
+    let opens = |((to, by), form): (&(String, String), &WrapForm)| {
+        *form == WrapForm::Pair
+            && nodes.contains(to)
+            && (nodes.contains(by) || restorer == Some(by.as_str()))
+    };
+    for ((tenant, name), key) in &seen.keys {
+        let opened = key.made && key.wraps.iter().any(opens);
+        if key.wrapped && (key.made || key.spoiled || key.older) && !opened {
+            closed.push(format!("{tenant}/{name}"));
         }
     }
     if closed.is_empty() {
         return Ok(());
     }
-    let list = closed
-        .iter()
-        .map(|(purpose, n)| format!("{purpose} {n}"))
-        .collect::<Vec<_>>()
-        .join(", ");
     Err(refused(format!(
-        "data keys with no wrap that a node of the target's KeyPlan can open, by purpose: {list}{}",
+        "data keys with no wrap that a node of the target's KeyPlan can open, or whose own item is spoiled: {}{}",
+        list(&closed),
         older_wraps_hint(seen.older_wraps_left_out)
     )))
 }
@@ -762,6 +924,8 @@ fn plan_digest(
         "without_log": withdrawals.without_log,
         "without_recipients": withdrawals.without_recipients,
         "older_wraps_left_out": withdrawals.older_wraps_left_out,
+        "unreadable_wraps_left_out": withdrawals.unreadable_wraps_left_out,
+        "keys_left_out": withdrawals.keys_left_out,
     });
     let bytes = serde_json_canonicalizer::to_vec(&covered)?;
     Ok(hex(digest(&SHA384, &bytes).as_ref()))
@@ -833,22 +997,53 @@ impl Plan {
                 w.withheld - passkeys
             ));
         }
-        if let Some(node) = &w.node_thumbprint {
+        if let (Some(node), Some(restorer)) = (&w.node_thumbprint, &w.restorer) {
             notes.push(format!(
-                "data key wraps added for the node {node}: {}",
+                "data key wraps added for the node {node}: {}; it opens them only while the file restore-maker of key@'s state \
+                 directory names the pair that made them, {restorer}",
                 w.wraps_added
+            ));
+        }
+        if self.keys_without_item > 0 {
+            notes.push(format!(
+                "data keys without the item of the key itself: {}; they were being erased, or the item is gone: they are left out, and what is sealed under them stays closed",
+                self.keys_without_item
+            ));
+        }
+        if self.keys_without_wrap > 0 {
+            notes.push(format!(
+                "data keys with no wrap at all in the archive: {}; nobody can open them, and they are left out",
+                self.keys_without_wrap
+            ));
+        }
+        if w.keys_left_out > 0 {
+            notes.push(format!(
+                "data keys left out because the operator named them: {}; what is sealed under them stays closed",
+                w.keys_left_out
+            ));
+        }
+        if w.wraps_put_right > 0 {
+            notes.push(format!(
+                "data keys and wraps with an end date, a version or index rows that key@ never gives one: {}; they are written as key@ writes them",
+                w.wraps_put_right
+            ));
+        }
+        if w.unreadable_wraps_left_out > 0 {
+            notes.push(format!(
+                "items among the data keys that are neither a data key nor a wrap: {}; they are left out",
+                w.unreadable_wraps_left_out
             ));
         }
         if !w.without_recipients.is_empty() {
             notes.push(format!(
-                "data key wraps left out, of {} recipients named with --without-recipient: {}; this does not protect what their holder has read already",
+                "data key wraps left out, for or by {} pairs named with --without-recipient: {}; this does not protect what their holder has read already",
                 w.without_recipients.len(),
                 w.wraps_left_out
             ));
         }
         if w.older_wraps_left_out > 0 {
             notes.push(format!(
-                "older data key wraps left out: {}; an older release made them for a P-384 key alone, and nothing in this release opens one",
+                "older data key wraps left out: {}; nothing in this release opens one",
                 w.older_wraps_left_out
             ));
         }
@@ -906,6 +1101,9 @@ impl Plan {
                 "without_recipients": self.withdrawals.without_recipients,
                 "wraps_left_out": self.withdrawals.wraps_left_out,
                 "older_wraps_left_out": self.withdrawals.older_wraps_left_out,
+                "unreadable_wraps_left_out": self.withdrawals.unreadable_wraps_left_out,
+                "keys_left_out": self.withdrawals.keys_left_out,
+                "wraps_put_right": self.withdrawals.wraps_put_right,
             },
             "warnings": self.warnings(),
             "notes": self.notes(),
@@ -983,14 +1181,14 @@ impl Plan {
         if !self.unlisted.is_empty() {
             writeln!(
                 s,
-                "data key wraps for recipients that the target's KeyPlan does not list:"
+                "data key wraps for or by pairs that the target's KeyPlan does not list:"
             )?;
             for (label, n) in self.unlisted.iter().take(UNLISTED_SHOWN) {
                 writeln!(s, "  {label}: {n}")?;
             }
             let more = self.unlisted.len().saturating_sub(UNLISTED_SHOWN);
             if more > 0 {
-                writeln!(s, "  and {more} more recipients")?;
+                writeln!(s, "  and {more} more pairs")?;
             }
             writeln!(
                 s,

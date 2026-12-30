@@ -27,7 +27,7 @@ use zeroize::Zeroizing;
 
 use super::pairs::Case;
 use super::recovery::{locked, pair, passphrase};
-use super::{BOUNDARY, Lost, sha384};
+use super::{BOUNDARY, Lost, plan_file, sha384};
 
 const PROMPT: &str = "Passphrase of the key file: ";
 
@@ -192,6 +192,8 @@ impl Commanded {
             &text(lost.w.folder.path()),
             "--identity",
             &text(&identity),
+            "--key-plan",
+            &text(&plan_file(dir.path(), &[&lost.w.node])),
             "--expect-sha384",
             &sha384(archive),
             "--without-log",

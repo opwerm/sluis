@@ -2,7 +2,7 @@
 # The local installation (docs/runtimes/local.md): prepare its state, build its images, start it, report on it, stop it.
 #
 #   deploy/local/local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check
-#   deploy/local/local.sh owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-end
+#   deploy/local/local.sh owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-maker LABEL | restore-end
 #   deploy/local/local.sh key-check [--wraps] | lose-node | new-node | list-recipient LABEL PAIR [LOST_LABEL] | vkey
 #   deploy/local/local.sh list-recovery-key PAIR [GONE_PAIR] | remove-unlisted-wraps
 #   deploy/local/local.sh logout-window CA_PEM | logout-window-end
@@ -22,17 +22,18 @@
 # prints them (ADR 0101, docs/reference/signed-config.md). `vkey` gives the indexer the verifier key of the log that the new
 # node's writer made. `remove-unlisted-wraps` is the step after a pair left the KeyPlan (docs/operations/pairs.md): where
 # `key-check --wraps` finds no data key that lacks a wrap, it publishes the KeyPlan with `remove_unlisted_wraps`, by which key@
-# DELETES every wrap for a pair that the plan does not list, and waits until none is left. Only an archive that was made
+# DELETES every wrap for or by a pair that the plan does not list, and waits until none is left. Only an archive that was made
 # before brings them back. The run keeps the switch.
 #
 # A run from before the pairs, whose keys are P-384 keys alone, is refused by every command but down, status, logs and owns.
 #
-# The four of the second line are a restore (ADR 0089, docs/operations/restore.md). `restore-window` stops every service
+# Those of the second line are a restore (ADR 0089, docs/operations/restore.md). `restore-window` stops every service
 # but the engine, the store drivers, the config and secret sources and the audit transport, DELETES what the durable and
 # the temp store hold and exporter@'s job state, and starts the durable driver with --allow-restore. The keys, the backup
 # archives and the audit log stay. `restore` runs `store restore` with FROM (a folder that holds <boundary>/<archive>) and
-# KEY (the private key of a recipient, a test key). `restore-end` takes --allow-restore away and starts everything. All
-# three refuse a project whose containers this checkout did not make; `owns` only says whether it is this checkout's.
+# KEY (the private key of a recipient, a test key). `restore-maker` names the pair whose wraps key@ opens until it has made its own:
+# the one that prepared the document of the restore. `restore-end` takes --allow-restore away and starts everything. All refuse a
+# project whose containers this checkout did not make; `owns` only says whether it is this checkout's.
 #
 # Run it from the repository root, inside devbox, through the Justfile: `devbox run -- just local-up`.
 #
@@ -718,6 +719,12 @@ cmd_restore() { # phase from key sha384 [flag...]
 		--identity /restore/key --expect-sha384 "$sha" "$@"
 }
 
+cmd_restore_maker() { # label
+	is_label "${1:-}" || { echo "usage: local.sh restore-maker LABEL" >&2; exit 2; }
+	own_project
+	volume_sh state-key 61014 "umask 077 && printf '%s\n' $1 >/d/restore-maker"
+}
+
 cmd_restore_end() {
 	own_project
 	restore_env
@@ -827,9 +834,9 @@ cmd_remove_unlisted_wraps() {
 		echo "local: 'local.sh key-check --wraps' does not say that every data key has a wrap for every listed recipient; nothing was changed" >&2
 		exit 1
 	fi
-	left=$(report_line "$report" "wraps for unlisted recipients")
-	[ -n "$left" ] || { echo "local: key@'s check does not count the wraps for unlisted recipients: these images cannot remove them. Nothing was changed" >&2; exit 1; }
-	echo "local: $left wraps are for recipients that the KeyPlan does not list"
+	left=$(report_line "$report" "wraps for or by unlisted pairs")
+	[ -n "$left" ] || { echo "local: key@'s check does not count the wraps for or by unlisted pairs: these images cannot remove them. Nothing was changed" >&2; exit 1; }
+	echo "local: $left wraps are for or by pairs that the KeyPlan does not list"
 	: >"$state/remove-unlisted-wraps"
 	if ! seed_config >/dev/null; then
 		rm -f "$state/remove-unlisted-wraps"
@@ -841,11 +848,11 @@ cmd_remove_unlisted_wraps() {
 	for n in $(seq 1 100); do
 		report=$(key_check --wraps 2>/dev/null || true)
 		if [ "$(report_line "$report" "unlisted wraps are removed")" = true ]; then
-			left=$(report_line "$report" "wraps for unlisted recipients")
-			keys=$(report_line "$report" "data keys with a wrap for an unlisted recipient")
+			left=$(report_line "$report" "wraps for or by unlisted pairs")
+			keys=$(report_line "$report" "data keys with a wrap for or by an unlisted pair")
 			cannot=$(report_line "$report" "data keys with an unlisted wrap that this node cannot compare")
 			if [ "$left" = 0 ]; then
-				echo "local: no wrap is left for an unlisted recipient"
+				echo "local: no wrap is left for or by an unlisted pair"
 				return 0
 			fi
 			if [ -n "$keys" ] && [ "$keys" = "$cannot" ]; then
@@ -855,7 +862,7 @@ cmd_remove_unlisted_wraps() {
 		fi
 		sleep 3
 	done
-	echo "local: after 5 minutes ${left:-some} wraps for unlisted recipients are left; see 'just local-logs key' and key.refuse with op rewrap in the audit log" >&2
+	echo "local: after 5 minutes ${left:-some} wraps for or by unlisted pairs are left; see 'just local-logs key' and key.refuse with op rewrap in the audit log" >&2
 	exit 1
 }
 
@@ -872,6 +879,7 @@ reseed) cmd_reseed ;;
 owns) own_project ;;
 restore-window) cmd_restore_window ;;
 restore) shift; cmd_restore "$@" ;;
+restore-maker) shift; cmd_restore_maker "$@" ;;
 restore-end) cmd_restore_end ;;
 key-check)
 	shift
@@ -888,5 +896,5 @@ list-recovery-key) shift; cmd_list_recovery_key "$@" ;;
 vkey) own_project; need_env_quiet; publish_vkey ;;
 logout-window) shift; cmd_logout_window "$@" ;;
 logout-window-end) cmd_logout_window_end ;;
-*) echo "usage: local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check | owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-end | key-check [--wraps] | lose-node | new-node | list-recipient LABEL PAIR [LOST_LABEL] | list-recovery-key PAIR [GONE_PAIR] | remove-unlisted-wraps | vkey | logout-window CA_PEM | logout-window-end" >&2; exit 2 ;;
+*) echo "usage: local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check | owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-maker LABEL | restore-end | key-check [--wraps] | lose-node | new-node | list-recipient LABEL PAIR [LOST_LABEL] | list-recovery-key PAIR [GONE_PAIR] | remove-unlisted-wraps | vkey | logout-window CA_PEM | logout-window-end" >&2; exit 2 ;;
 esac

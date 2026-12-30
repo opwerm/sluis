@@ -37,7 +37,13 @@ struct Key {
 struct Wrap {
     name: String,
     made_by: String,
+    /// Of the archive alone, whose form needs no maker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    form: Option<String>,
     key: String,
+    /// Of the others: the name of the pair that made the wrap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    maker: Option<String>,
     boundary: String,
     tenant: String,
     purpose: String,
@@ -57,6 +63,8 @@ struct Refusal {
     wrap: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    maker: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     boundary: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -91,7 +99,7 @@ fn unhex(s: &str) -> Vec<u8> {
 impl Vectors {
     fn load() -> Self {
         let v: Self = serde_json::from_slice(&std::fs::read(path()).unwrap()).unwrap();
-        assert_eq!(v.form, PAIR_METHOD);
+        assert_eq!(v.form, DATA_KEY_FORM);
         v
     }
 
@@ -101,6 +109,10 @@ impl Vectors {
 
     fn wrap(&self, name: &str) -> &Wrap {
         self.wraps.iter().find(|w| w.name == name).unwrap()
+    }
+
+    fn maker(&self, w: &Wrap) -> &Key {
+        self.key(w.maker.as_deref().unwrap())
     }
 }
 
@@ -151,6 +163,7 @@ impl Refusal {
         let or = |mine: &Option<String>, its: &str| mine.clone().unwrap_or_else(|| its.to_owned());
         Wrap {
             key: or(&self.key, &wrap.key),
+            maker: self.maker.clone().or_else(|| wrap.maker.clone()),
             boundary: or(&self.boundary, &wrap.boundary),
             tenant: or(&self.tenant, &wrap.tenant),
             purpose: or(&self.purpose, &wrap.purpose),
@@ -178,15 +191,30 @@ fn every_wrap_of_the_vectors_opens_and_is_bound_to_the_octets_of_the_file() {
         let (own, asked) = k.private();
         let c = w.context();
         assert_eq!(hex(&binding(LABELS.wrap, &c).unwrap()), w.binding);
-        let key = open_data_key_with_pair(&own, &unhex(&w.enc), &unhex(&w.wrapped), &c).unwrap();
+        let (enc, wrapped) = (unhex(&w.enc), unhex(&w.wrapped));
+        if w.maker.is_none() {
+            assert_eq!(w.form.as_deref(), Some(PAIR_METHOD), "{}", w.name);
+            let key = own.open(&unhex(&w.binding), &enc, &wrapped).unwrap();
+            assert_eq!(hex(&key), w.data_key, "{}", w.name);
+            continue;
+        }
+        let maker = v.maker(w).recipient();
+        let key = open_data_key_with_pair(&own, &maker, &enc, &wrapped, &c).unwrap();
         assert_eq!(hex(key.as_bytes()), w.data_key, "{}", w.name);
-        assert_eq!(asked.get(), 1, "{}", w.name);
+        assert_eq!(asked.get(), 2, "{}", w.name);
 
         // A new wrap of the same key is another one, and is bound to the same octets.
-        let made = wrap_data_key_for_pair(&k.recipient(), &key, &c).unwrap();
+        let (theirs, sealed) = v.maker(w).private();
+        let made = wrap_data_key_for_pair(&theirs, &k.recipient(), &key, &c).unwrap();
         assert_eq!((made.enc.len(), made.wrapped.len()), (1665, 48));
         assert_ne!(hex(&made.enc), w.enc);
-        let again = own.open(&unhex(&w.binding), &made.enc, &made.wrapped);
+        assert_eq!(sealed.get(), 1, "{}", w.name);
+        let again = own.open_from(
+            theirs.public(),
+            &unhex(&w.binding),
+            &made.enc,
+            &made.wrapped,
+        );
         assert_eq!(hex(&again.unwrap()), w.data_key, "{}", w.name);
     }
     let by = |who| v.wraps.iter().filter(|w| w.made_by == who).count();
@@ -200,13 +228,15 @@ fn every_refused_case_of_the_vectors_is_refused_for_its_reason_and_at_its_place(
     for r in &v.refused {
         let w = r.of(v.wrap(&r.wrap));
         let (own, asked) = v.key(&w.key).private();
-        let got = open_data_key_with_pair(&own, &unhex(&w.enc), &unhex(&w.wrapped), &w.context());
+        let maker = v.maker(&w).recipient();
+        let (enc, wrapped) = (unhex(&w.enc), unhex(&w.wrapped));
+        let got = open_data_key_with_pair(&own, &maker, &enc, &wrapped, &w.context());
         assert_eq!(got.unwrap_err().code(), r.want, "{}", r.name);
         assert_eq!(asked.get(), r.agreements, "{}", r.name);
     }
 }
 
-/// The wrap of an archive key is the wrap of a data key with the context of an archive.
+/// The wrap of an archive key has the context of an archive, and a form that needs no maker.
 #[test]
 fn the_archive_key_of_the_vectors_opens_as_the_stanza_of_an_archive() {
     let v = Vectors::load();
@@ -295,14 +325,20 @@ fn a_failed_agreement_is_no_wrap_that_does_not_open() {
     let w = v.wrap("tenant");
     let k = v.key(&w.key);
     let (enc, wrapped) = (unhex(&w.enc), unhex(&w.wrapped));
+    let maker = v.maker(w).recipient();
     let silent = behind(k, |_| Err("the card was not touched".into()));
-    let e = open_data_key_with_pair(&silent, &enc, &wrapped, &w.context()).unwrap_err();
+    let e = open_data_key_with_pair(&silent, &maker, &enc, &wrapped, &w.context()).unwrap_err();
     assert_eq!(e.code(), "agree");
     assert!(e.to_string().ends_with("the card was not touched"), "{e}");
     let short = behind(k, |_| Ok(Zeroizing::new(vec![0x5a; 47])));
-    let e = open_data_key_with_pair(&short, &enc, &wrapped, &w.context()).unwrap_err();
+    let e = open_data_key_with_pair(&short, &maker, &enc, &wrapped, &w.context()).unwrap_err();
     assert_eq!(e.code(), "agree");
     assert!(!format!("{e} {e:?}").contains("90"), "{e:?}");
+
+    // The maker's half can fail too, and nothing is made then.
+    let key = DataKey::from_bytes(Zeroizing::new([7; KEY]));
+    let e = wrap_data_key_for_pair(&silent, &k.recipient(), &key, &w.context()).unwrap_err();
+    assert_eq!(e.code(), "agree");
 }
 
 #[test]
@@ -312,8 +348,12 @@ fn what_no_reader_opens_is_not_wrapped() {
     let k = v.key(&w.key);
     let to = k.recipient();
     let key = DataKey::from_bytes(Zeroizing::new([7; KEY]));
+    let (maker, sealed) = v.maker(w).private();
+    let by = v.maker(w).recipient();
     let code = |to: &PairRecipient, c: &WrapContext<'_>| {
-        wrap_data_key_for_pair(to, &key, c).unwrap_err().code()
+        let made = wrap_data_key_for_pair(&maker, to, &key, c);
+        assert_eq!(sealed.get(), 0);
+        made.unwrap_err().code()
     };
     let c = w.context();
     let other = v.keys.iter().find(|o| o.name != k.name).unwrap();
@@ -332,14 +372,16 @@ fn what_no_reader_opens_is_not_wrapped() {
     ] {
         assert_eq!(code(&to, &c), "crypto");
         let (own, asked) = k.private();
-        let got = open_data_key_with_pair(&own, &unhex(&w.enc), &unhex(&w.wrapped), &c);
+        let (enc, wrapped) = (unhex(&w.enc), unhex(&w.wrapped));
+        let got = open_data_key_with_pair(&own, &by, &enc, &wrapped, &c);
         assert_eq!((got.unwrap_err().code(), asked.get()), ("crypto", 0));
     }
     // A key of the boundary is one with no tenant, in either spelling.
-    let none = wrap_data_key_for_pair(&to, &key, &WrapContext { tenant: "", ..c }).unwrap();
+    let none = WrapContext { tenant: "", ..c };
+    let none = wrap_data_key_for_pair(&maker, &to, &key, &none).unwrap();
     let dash = WrapContext { tenant: "-", ..c };
     let own = k.private().0;
-    let opened = open_data_key_with_pair(&own, &none.enc, &none.wrapped, &dash).unwrap();
+    let opened = open_data_key_with_pair(&own, &by, &none.enc, &none.wrapped, &dash).unwrap();
     assert_eq!(opened.as_bytes(), key.as_bytes());
 }
 
@@ -389,8 +431,9 @@ fn nothing_prints_a_key() {
     let v = Vectors::load();
     let w = v.wrap("tenant");
     let (own, _) = v.key(&w.key).private();
-    let key =
-        open_data_key_with_pair(&own, &unhex(&w.enc), &unhex(&w.wrapped), &w.context()).unwrap();
+    let maker = v.maker(w).recipient();
+    let (enc, wrapped) = (unhex(&w.enc), unhex(&w.wrapped));
+    let key = open_data_key_with_pair(&own, &maker, &enc, &wrapped, &w.context()).unwrap();
     assert_eq!(format!("{key:?}"), "DataKey(..)");
     assert_eq!(format!("{own:?}"), format!("Private({})", w.recipient));
 }
@@ -404,9 +447,10 @@ fn write_the_pair_wraps_of_the_vectors() {
     v.wraps.retain(|w| w.made_by != "rust");
     let own = "own";
     let to = v.key(own).recipient();
-    for (name, tenant, purpose, generation, first) in [
-        ("boundary", "-", "chain", 7, 0x80),
-        ("kv-store", "team", "secret", 202_612, 0xe0),
+    // The first is a wrap that a pair made for itself.
+    for (name, by, tenant, purpose, generation, first) in [
+        ("boundary", own, "-", "chain", 7, 0x80),
+        ("kv-store", "maker", "team", "secret", 202_612, 0xe0),
     ] {
         let context = WrapContext {
             boundary: "prod",
@@ -417,11 +461,14 @@ fn write_the_pair_wraps_of_the_vectors() {
         };
         let key = std::array::from_fn(|i| first + u8::try_from(i).unwrap());
         let key = DataKey::from_bytes(Zeroizing::new(key));
-        let made = wrap_data_key_for_pair(&to, &key, &context).unwrap();
+        let maker = v.key(by).private().0;
+        let made = wrap_data_key_for_pair(&maker, &to, &key, &context).unwrap();
         v.wraps.push(Wrap {
             name: name.into(),
             made_by: "rust".into(),
+            form: None,
             key: own.into(),
+            maker: Some(by.into()),
             boundary: context.boundary.into(),
             tenant: tenant.into(),
             purpose: purpose.into(),

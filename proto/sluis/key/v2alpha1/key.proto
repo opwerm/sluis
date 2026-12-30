@@ -29,14 +29,16 @@ service KeyService {
 // a person with a shell on the node, and the authority of a call is the declaration's signature, not the channel.
 service KeyAdminService {
   rpc Revoke(RevokeRequest) returns (RevokeResponse);
-  // RotateStoreKey makes the next generation of the data key of one KV store (ADR 0047). What is sealed from then on uses it, and
+  // RotateStoreKey makes the next generation of the data key of one KV store (ADR 0047) or of one key of a program (ADR 0093). What is sealed from then on uses it, and
   // the older generations stay and open what they sealed. No declaration is needed: it takes nothing away.
   rpc RotateStoreKey(RotateStoreKeyRequest) returns (RotateStoreKeyResponse);
 }
 
-// RotateStoreKeyRequest names the store. A store that has no key yet is refused: its first write makes the first generation.
+// RotateStoreKeyRequest names the store, or the key of a program: one of the two. One that has no key yet is refused: its first write
+// makes the first generation.
 message RotateStoreKeyRequest {
   string store = 1;                  // the name of the KV store
+  string program_key = 3;            // the name of the program's key, <program>.<key>
   // The generation to make, which is the newest one plus 1; when it is the newest one already, nothing is made, so a repeat
   // with a number is safe. 0 makes the one after the newest, whatever that is.
   uint32 generation = 2;
@@ -45,7 +47,7 @@ message RotateStoreKeyRequest {
 // RotateStoreKeyResponse is what the call did. The other nodes seal under the new generation at their next rewrap pass, and at the
 // latest when the lifetime of a cached key has passed.
 message RotateStoreKeyResponse {
-  uint32 generation = 1;             // the newest generation of the store's key
+  uint32 generation = 1;             // the newest generation of the key
   bool already = 2;                  // the generation asked for was there already; nothing was made
   bool audited = 3;                  // the audit fact was made durable
 }
@@ -224,21 +226,33 @@ message PublicKeyResponse {
   bool x5c_withdrawn = 5;
 }
 
-// DataKeyWrap is the kind of a wrapped data key (0006 "DataKeyWrap"): id <purpose>/<generation>/<recipient>,
-// secret/<store>/<generation>/<recipient> for the key of a KV store and
-// program/<program>.<key>/<generation>/<recipient> for a key of a program; durable, plain (already ciphertext).
+// DataKeyWrap is the kind of a wrapped data key (0006 "DataKeyWrap"): id <key>/<recipient>/<maker>, where <key> is
+// <purpose>/<generation>, secret/<store>/<generation> for the key of a KV store and program/<program>.<key>/<generation>
+// for a key of a program; durable, plain (already ciphertext).
+//
+// The id <key> alone is the item of the data key itself. It is written once, in the same write as the first wraps of a new
+// key, and holds the purpose, the generation, the form `sluis-data-key-v1` and the check, and nothing else. So two nodes that
+// make the same key at once meet at one address, and one of them has made it. An erasure deletes this item first.
 message DataKeyWrap {
   string purpose = 1;            // the purpose the data key belongs to
   uint32 generation = 2;         // the data key's generation
-  string recipient = 3;          // the key@ that may unwrap it
-  // What the sender adds for a pair: the ML-KEM-1024 ciphertext, then a P-384 point, 1,665 octets.
+  string recipient = 3;          // the label of the pair that may unwrap it
+  // What the maker adds for a pair: the ML-KEM-1024 ciphertext, then a P-384 point, 1,665 octets.
   bytes ephemeral_public = 4;
   // The sealed data key, 48 octets.
   bytes wrapped_key = 5;
-  // The form of fields 4 and 5 (ADR 0101): `atoom-key-pair-v1`, for a pair of an ML-KEM-1024 key and a P-384 key. A reader
-  // refuses any other value by name. An empty value is refused too: an earlier release wrote it for a P-384 key alone. key@
-  // leaves a wrap that it refuses in the store as it is, and a restore leaves out one with an empty value.
+  // The form of fields 4 and 5 (ADR 0101): `atoom-key-pair-proven-v1`, for a pair of an ML-KEM-1024 key and a P-384 key, with
+  // the proof of its maker. A reader takes this one form and refuses any other. key@ leaves a wrap of another form in the
+  // store as it is, and a restore refuses one.
   string form = 6;
+  // The label of the pair that made the wrap. A reader takes the maker's public pair from node_keys of the KeyPlan, by this
+  // label, and the wrap opens only if that pair made it.
+  string maker = 7;
+  // Shows whoever holds the data key that a holder of it wrote this item, as it is and at this address: HMAC-SHA-384 under
+  // the data key, 48 octets. Of the item of the key itself it says which key this generation is. A node uses no other one,
+  // whatever a wrap holds, and it makes a wrap of its own anew when the check of it is another. A wrap that a node opens
+  // needs no check beside the proof of its maker.
+  bytes check = 8;
 }
 
 // KeyCertificate is the kind KeyCertificate (0006 "Keys sign in place"): the public key of a key purpose and the

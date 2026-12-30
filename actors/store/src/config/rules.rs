@@ -835,6 +835,29 @@ fn key_plan(p: &pb::KeyPlan) -> F {
             "needs a list of recipients that is not empty",
         );
     }
+    // key@ holds the same rule (plan.go `leastGenerations`).
+    for (i, l) in p.least_generations.iter().enumerate() {
+        let at = format!("least_generations[{i}]");
+        let (store, key) = (l.store.as_str(), l.program_key.as_str());
+        if store.is_empty() == key.is_empty()
+            || !store.is_empty() && !programid::is_name(store)
+            || !key.is_empty() && programid::split(key).is_none()
+        {
+            return no(
+                at,
+                "names one KV store with store, or one key of a program as <program>.<key> with program_key",
+            );
+        }
+        if l.generation == 0 {
+            return no(format!("{at}.generation"), "starts at 1");
+        }
+        if p.least_generations[..i]
+            .iter()
+            .any(|o| o.store == l.store && o.program_key == l.program_key)
+        {
+            return no(at, "is listed twice");
+        }
+    }
     // The slot map (D20b), read for its shape as key@ reads it (plan.go `decodeSlotMap`): a node is an address part listed
     // once, a slot is listed once per node, a purpose is listed once per node, and an attestation comes with its signer.
     // What a key or an attestation says is key@'s check where it uses the entry.
