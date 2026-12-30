@@ -22,7 +22,7 @@ use crate::bridge::Bridge;
 use crate::config;
 use crate::config::rules::{Declared, SetRules};
 use crate::grant::KeyOpener;
-use crate::host::{self, AuditEvents, Clock, SluisRules, SluisValues};
+use crate::host::{self, AuditEvents, Clock, ServedValues, SluisRules};
 use crate::maintenance;
 
 /// The deadline of a call that carries none (contracts.md "Every call").
@@ -275,7 +275,7 @@ fn options(
         .closed_for_maintenance(closed),
         host::identify,
     )
-    .values(SluisValues)
+    .values(ServedValues)
     .config_set(
         SetRules::new(b.boundary.clone())
             .recording(declared)

@@ -6,6 +6,7 @@
 
 mod common;
 
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use atoom_blocks_state::atoom::state::v1alpha1 as st;
@@ -550,4 +551,139 @@ async fn the_bridge_wraps_the_raw_values_of_the_block_into_sluis_messages() {
             .unwrap()
             .value
     );
+}
+
+/// A sealed value of `len` bytes.
+fn sealed_of(len: usize) -> Vec<u8> {
+    let mut v = sealed();
+    v.resize(len, 7);
+    v
+}
+
+/// The ids of every item of a kind in a tenant, page by page, and the number of pages.
+async fn walk(f: &F, kind: &str, tenant: &str) -> (Vec<String>, usize) {
+    let (mut ids, mut pages, mut token) = (Vec::new(), 0, String::new());
+    loop {
+        let r = f
+            .list(sv::ListRequest {
+                kind: kind.into(),
+                tenant: tenant.into(),
+                page_size: 200,
+                page_token: token,
+                ..sv::ListRequest::default()
+            })
+            .await
+            .unwrap();
+        pages += 1;
+        ids.extend(r.items.iter().map(|i| i.address.id.clone()));
+        if r.next_page_token.is_empty() {
+            return (ids, pages);
+        }
+        token = r.next_page_token;
+    }
+}
+
+/// A value above the limit of an item is refused at its write, through either contract, and one at the limit is taken. A listing
+/// ends a page before its answer is too large to be read, so items at the limit are all listed.
+///
+/// verifies: REQ-DATA-134
+#[tokio::test]
+async fn an_item_has_a_limit_and_a_page_ends_by_size() {
+    let f = F::new().await;
+    f.as_("session");
+    let grant = f.grant("session", &["acme"], &WRITES, 60);
+    let over = sealed_of(store::host::ITEM_MAX + 1);
+    let e = f
+        .write(
+            vec![op(Verb::CREATE, "person", "acme", "big", &over)],
+            &grant,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (e.code, reason(&e).as_str()),
+        (ErrorCode::InvalidArgument, "schema")
+    );
+    assert!(
+        state_create(&f, "person", "acme", "big", &over, &grant)
+            .await
+            .is_err()
+    );
+
+    let most = sealed_of(store::host::ITEM_MAX);
+    let want: Vec<String> = (0..5).map(|n| format!("p{n}")).collect();
+    for id in &want {
+        f.write(vec![op(Verb::CREATE, "person", "acme", id, &most)], &grant)
+            .await
+            .unwrap();
+    }
+    let (ids, pages) = walk(&f, "person", "acme").await;
+    assert_eq!(ids, want);
+    assert!(pages >= 3, "{pages} pages");
+    // The driver had no answer for the first try of a page, and the caller got every page: no refusal of a listing is recorded.
+    assert_eq!(refused_listings(&f), 0);
+}
+
+/// The records of a refused listing.
+fn refused_listings(f: &F) -> usize {
+    f.audit()
+        .iter()
+        .filter(|e| {
+            e.action == "store.refused" && e.fields.iter().any(|(k, v)| *k == "verb" && v == "list")
+        })
+        .count()
+}
+
+/// A listing of a store that is down fails after two asks, the second for one item alone, and leaves one record.
+///
+/// verifies: REQ-DATA-134
+#[tokio::test]
+async fn a_listing_of_a_store_that_is_down_is_recorded_once() {
+    let f = F::new().await;
+    f.as_("session");
+    let lists = &f.durable_lists;
+    let before = lists.calls.load(Ordering::SeqCst);
+    lists.down.store(true, Ordering::SeqCst);
+    refused(
+        f.list_of("person", "acme").await,
+        ErrorCode::Unavailable,
+        "engine",
+    );
+    assert_eq!(lists.calls.load(Ordering::SeqCst) - before, 2);
+    assert_eq!(refused_listings(&f), 1);
+}
+
+/// An item above the limit that was stored before there was one is still read, alone on its page, and the items beside it are
+/// still listed.
+///
+/// verifies: REQ-DATA-134
+#[tokio::test]
+async fn an_item_above_the_limit_that_is_stored_is_still_read() {
+    let f = F::new().await;
+    f.as_("session");
+    let grant = f.grant("session", &["acme"], &WRITES, 60);
+    for id in ["a", "c"] {
+        f.write(
+            vec![op(Verb::CREATE, "person", "acme", id, &sealed())],
+            &grant,
+        )
+        .await
+        .unwrap();
+    }
+    let big = sealed_of((4 << 20) - (64 << 10));
+    let like_a = f.durable_keys().await;
+    let key = like_a
+        .iter()
+        .find(|k| k.ends_with("/a"))
+        .expect("the key of an item")
+        .strip_suffix('a')
+        .unwrap()
+        .to_owned();
+    f.put_durable_raw(&format!("{key}b"), &big).await;
+
+    let got = f.get("person", "acme", "b").await.unwrap().item;
+    assert_eq!(got.value.len(), big.len());
+    let (ids, pages) = walk(&f, "person", "acme").await;
+    assert_eq!(ids, ["a", "b", "c"]);
+    assert_eq!(pages, 3);
 }

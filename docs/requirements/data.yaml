@@ -1745,6 +1745,20 @@ requirements:
     verification:
       - {kind: manual, ref: "the branch protection of the source of a regulated party's boundary requires two approvals for the RegulatedPartyPolicy, one from the party's reviewer"}
     manual_reason: "The approval rule is a setting of the host of the source, which sluis does not run, so a reviewer reads the branch protection."
+  - id: REQ-DATA-134
+    area: DATA
+    statement: "store@ MUST refuse a value of more than 1.5 MiB at its write and end a page of a listing before its items pass 3 MiB, one item at least."
+    rationale: "An answer is read up to 4 MiB, so one large item or a page of many would stop every reader that lists the kind, such as sealing and rotation (ADR 0005)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    actors: [store]
+    standards: []
+    tests: [actors/store/tests/bridge.rs]
+    verification:
+      - {kind: integration-test, ref: "a value above the limit is refused, items at it are all listed, a stored item above it is read alone, and a down store is asked twice and leaves one record"}
   - id: REQ-DATA-087
     area: DATA
     statement: "The bootstrap file MUST hold the boundary, one destination per storage class and the driver sockets; store@ uses no publisher key, and a publishers block of an earlier release is read, ignored, and named at start in a warning that configuration is not signature-checked."
