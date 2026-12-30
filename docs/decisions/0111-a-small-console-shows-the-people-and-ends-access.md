@@ -1,6 +1,6 @@
 # 0111 — A small console shows the people and ends access, and acts at the owner with the operator's own token
 
-**Status:** Proposed
+**Status:** Accepted
 **Layer:** core
 **Date:** 2026-12-30
 
@@ -62,7 +62,7 @@ The choices were:
 
 | Choice | For | Against |
 |---|---|---|
-| **1. A token of the operator for the owner's audience** (recommended) | The owner believes nothing that the console says. Every call for operators works today exactly like this, so there is one check and one set of tests. An owner that cannot open the cookie, such as `exchange`, can check a token too. Audit's pages take one already (0027) | One new call at `signin`. A token lives for minutes, but the owner looks at the sign-in on every call, so a token of a sign-in that ended is refused |
+| **1. A token of the operator for the owner's audience** (chosen) | The owner believes nothing that the console says. Every call for operators works today exactly like this, so there is one check and one set of tests. An owner that cannot open the cookie, such as `exchange`, can check a token too. Audit's pages take one already (0027) | One new call at `signin`. A token lives for minutes, but the owner looks at the sign-in on every call, so a token of a sign-in that ended is refused |
 | **2. The console passes the cookie on, and the owner opens it** | No new token. Enough for the small console, whose only owner is `signin` | The other owners cannot open it and would need another way later. Every call for operators gets a second way in. The credential that stands for the whole sign-in travels further than it must |
 | **3. `policy` seals a grant that names the operator** | Grants exist | A grant is opened by `key@`, for the store and the keys, and not by an owner. And `policy` would hear from the console who the operator is, so the console's word stays the base |
 | **4. The owner trusts `console` and takes the operator's name from the call** | The least to build | A flaw in the console is then every operator at every owner. 0027 excludes it |
@@ -96,4 +96,3 @@ The choices were:
 - The call that gives the console a token, and the cookie of the console's host ([#960](https://github.com/truvity/sluis/issues/960)).
 - The first of the two steps at `signin`, and the 15 minutes for the console's client ([#960](https://github.com/truvity/sluis/issues/960)).
 - The actor `console` and its pages ([#831](https://github.com/truvity/sluis/issues/831)).
-- When this record is accepted: a note in 0027 that the open point is closed, and one in 0019 about the new record of a person.

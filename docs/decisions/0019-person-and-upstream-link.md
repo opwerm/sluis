@@ -7,6 +7,8 @@ Proposal: [issue #1116](https://github.com/truvity/sluis/issues/1116).
 
 > **Amended 2026-12-27 by [0099](/decisions/0099-an-operator-holds-and-releases-a-person-with-the-command-line/).** Under "States": an operator sets and lifts a hold with the command line too, and not only on the console.
 
+> **Amended 2026-12-30 by [0111](/decisions/0111-a-small-console-shows-the-people-and-ends-access/).** `signin` keeps the name and the e-mail address of a person as the upstream gave them at the last sign-in there, sealed, in a record of its own, `PersonName`. They are shown to an operator and identify nobody. Where this record says that `policy` receives an e-mail address and a display name: `policy` does not see what `PersonName` holds.
+
 ## Context
 
 sluis has no users of its own: people come from upstream identity providers and directories ([0017](/decisions/0017-identity-and-sign-in/), [REQ-CIAM-017](/requirements/ciam/#REQ-CIAM-017)). A person's `sub` is an opaque random id that sluis assigns when it first sees them, and it is never an e-mail address. This record fills in the part in between: which kind holds a person, which key ties an upstream account to that kind, what states a person has, and what a directory adds when there is one.
