@@ -1,7 +1,7 @@
 package main
 
 // The command table of the first working version (docs/reference/cli.md, "The first working version's commands") has
-// seventeen rows. This file says, for each row, which test runs it in CI against the local installation, and
+// eighteen rows. This file says, for each row, which test runs it in CI against the local installation, and
 // commands_test.go holds the table against that list, so a row without a test, and a test of a row that is gone, fail
 // `just go-test`.
 //
@@ -73,7 +73,7 @@ const (
 )
 
 // firstVersion maps each row of the table to its tests. The key is the row's command: the words of its command line
-// that are not arguments, and for `key revoke` the flag that tells the three rows apart.
+// that are not arguments, and for `key revoke` the flag that tells its rows apart.
 var firstVersion = map[string]coverage{
 	"version":        {Step: "version"},
 	"config check":   {Step: "config check"},
@@ -104,6 +104,7 @@ var firstVersion = map[string]coverage{
 	"node status":              {Step: "node", Attested: []attestation{{Req: "REQ-DEPLOY-045", Needle: "sluis node status"}}},
 	"key revoke --kid":         {Step: "key revoke"},
 	"key revoke --declaration": {Step: "key revoke"},
+	"key revoke --node":        {Step: "key revoke"},
 	"key revoke --check":       {Step: "key revoke"},
 	"key rotate": {Elsewhere: []proof{
 		{File: kvSmoke, Needle: `"key", "rotate"`, Recipe: "local-kv-smoke", Ref: "./tests/e2e/person"},

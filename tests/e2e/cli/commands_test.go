@@ -29,7 +29,7 @@ func readT(t *testing.T, root, rel string) string {
 }
 
 // rowCommands are the commands of the table in cli.md, "The first working version's commands": the words of each row's
-// command line that are not arguments, and for `key revoke` the flag that tells its three rows apart.
+// command line that are not arguments, and for `key revoke` the flag that tells its rows apart.
 func rowCommands(t *testing.T, page string) []string {
 	t.Helper()
 	_, table, ok := strings.Cut(page, "## The first working version's commands\n")
@@ -113,8 +113,8 @@ func jobText(t *testing.T, workflow, name string) string {
 func TestEveryRowOfTheFirstVersionCommandTableHasATestInCI(t *testing.T) {
 	root := repoRootT(t)
 	rows := rowCommands(t, readT(t, root, "docs/reference/cli.md"))
-	if len(rows) != 17 {
-		t.Fatalf("the table has %d rows, want 17: %q", len(rows), rows)
+	if len(rows) != 18 {
+		t.Fatalf("the table has %d rows, want 18: %q", len(rows), rows)
 	}
 	var keys []string
 	for k := range firstVersion {

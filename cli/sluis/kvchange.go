@@ -259,7 +259,7 @@ func (a *app) kvRewrapCommand() command {
 		name: "kv rewrap",
 		flags: func(fs *flag.FlagSet) {
 			kvIssuerFlag(fs, &issuer)
-			fs.Uint64Var(&generation, "generation", 0, "the generation that sluis key rotate printed: exit 1 when a page was sealed under an older one")
+			fs.Uint64Var(&generation, "generation", 0, "the generation that sluis key rotate printed: exit 1 when a page was sealed under another one")
 		},
 		run: func(ctx context.Context, positional []string, res *result) error {
 			if len(positional) != 1 {
@@ -273,6 +273,7 @@ func (a *app) kvRewrapCommand() command {
 // kvRewrap goes through every page of the store. What a page did stays done, so a run that fails is started again.
 func (a *app) kvRewrap(ctx context.Context, issuer, store string, want uint64, res *result) error {
 	o := &kvRewrapOut{}
+	asked := want
 	var token []byte
 	for page := range kvRewrapPagesMax {
 		var reply kvv2alpha1.RewrapResponse
@@ -295,18 +296,31 @@ func (a *app) kvRewrap(ctx context.Context, issuer, store string, want uint64, r
 			want = max(want, uint64(g))
 		}
 		if token = reply.GetNextPageToken(); len(token) == 0 {
-			return a.kvRewrapResult(store, o, want, res)
+			return a.kvRewrapResult(store, o, asked, want, res)
 		}
 	}
 	return errors.New("kv: the rewrap does not end")
 }
 
-func (a *app) kvRewrapResult(store string, o *kvRewrapOut, want uint64, res *result) error {
+// kvRewrapResult ends a rewrap. asked is the generation of --generation, 0 without it, and want the highest of it and of those that a page
+// was sealed under: every page is to have it.
+func (a *app) kvRewrapResult(store string, o *kvRewrapOut, asked, want uint64, res *result) error {
 	if o.Generation == 0 {
 		res.Text = "store " + store + " holds no secret"
 		return nil
 	}
 	res.Text = fmt.Sprintf("store %s: %d versions seen, %d rewrapped, generation %d", store, o.VersionsSeen, o.VersionsRewrapped, o.Generation)
+	if asked != 0 && want > asked {
+		_, _ = fmt.Fprintln(a.stderr, res.Text)
+		says := fmt.Sprintf("a page was sealed under generation %d, and %d was asked for: the generation that you made is not the newest one. "+
+			"When you did not make %d, somebody else can have its key. ", want, asked, want)
+		if want > asked+maxStep {
+			// A board that starts passes it over, so its number has no place in the KeyPlan.
+			return errors.New(says + fmt.Sprintf("Do NOT copy that number into least_generations. Run sluis key rotate --store %s --generation %d on every board: "+
+				"it must say \"was there already\". Restart key@ on a board that refuses with \"generation\". Then run this command again", store, asked))
+		}
+		return errors.New(says + goAbove(want) + ", and run this command with the new number")
+	}
 	if uint64(o.Generation) < want {
 		// The text is printed only on success; a person reads what happened on standard error here.
 		_, _ = fmt.Fprintln(a.stderr, res.Text)
