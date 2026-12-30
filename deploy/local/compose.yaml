@@ -632,7 +632,7 @@ services:
       - run-console:/run/sluis/console:ro
       - key-entry:/run/sluis/key/dev/entry:ro
       - audit:/run/sluis/audit/dev:ro
-      - ${SLUIS_CONSOLE_BUNDLE:-./console}:/usr/share/sluis/console:ro
+      - ${SLUIS_CONSOLE_BUNDLE:-../../dist/local/console}:/usr/share/sluis/console:ro
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

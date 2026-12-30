@@ -1,0 +1,316 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import type { BrowserContext, Locator, Page } from 'playwright-core';
+import { launch } from '../stage.ts';
+import { addPasskey, CONSOLE, ISSUER, Program, provider, trusting } from './installation.ts';
+
+// The pages against the real program: `just local-console-smoke`, with the local installation running. alice, whom its rules make an
+// operator, signs in at the console in a browser and does to bob everything that the pages offer. After each step a program of bob says
+// whether it is true. With SLUIS_CONSOLE_SHOTS it takes pictures.
+//
+// It leaves bob with no block, no sign-in and no passkey.
+
+const SHOTS = process.env.SLUIS_CONSOLE_SHOTS;
+const REASON = 'Laptop stolen on the train';
+
+const { env, args, home } = trusting();
+const browser = await launch({ env, args });
+
+/** What must never happen in a page of the console. */
+const faults: string[] = [];
+const policies = new Set<string>();
+/** Every call of the API with its answer, in order. */
+const calls: string[] = [];
+let answered = 0;
+
+async function open(options: Parameters<typeof browser.newContext>[0] = {}): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    colorScheme: 'light',
+    reducedMotion: 'reduce',
+    locale: 'en-GB',
+    ...options,
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(30_000);
+  return { context, page };
+}
+
+const ofConsole = (url: string) => url.startsWith(`${CONSOLE}/`);
+
+async function watched(options: Parameters<typeof browser.newContext>[0] = {}) {
+  const { context, page } = await open(options);
+  await page.exposeFunction('smokeFault', (text: string) => faults.push(text));
+  await page.addInitScript((origin) => {
+    if (location.origin !== origin) return;
+    const report = (globalThis as unknown as { smokeFault: (t: string) => void }).smokeFault;
+    document.addEventListener('securitypolicyviolation', (e) => report(`the policy stopped ${e.violatedDirective} ${e.blockedURI} ${e.sample}`));
+  }, CONSOLE);
+  page.on('pageerror', (e) => faults.push(`an error in the page: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && ofConsole(m.location().url) && !m.text().startsWith('Failed to load resource')) faults.push(`the page wrote: ${m.text()}`);
+  });
+  // A page goes to the sign-in as a whole. Whatever else it asks for is of its own host.
+  page.on('request', (r) => {
+    if (!r.isNavigationRequest() && ofConsole(r.frame().url()) && !ofConsole(r.url())) faults.push(`a request to another host: ${r.url()}`);
+  });
+  page.on('response', (r) => {
+    if (!ofConsole(r.url())) return;
+    const headers = r.headers();
+    const refused = new URL(r.url()).searchParams.get('error');
+    if (refused) calls.push(`/callback with the error ${refused}`);
+    if (r.request().isNavigationRequest()) policies.add(headers['content-security-policy'] ?? 'none');
+    if (r.url().includes('/api/')) {
+      answered += 1;
+      calls.push(`${r.url().split('/').at(-1)} ${r.status()}`);
+      if (headers['cache-control'] !== 'no-store') faults.push(`the answer of ${r.url()} may be kept`);
+    }
+  });
+  return { context, page };
+}
+
+const operator = await watched();
+const { page } = operator;
+const text = (of: Page | Locator = page) => ('locator' in of && 'goto' in of ? of.locator('body') : (of as Locator)).innerText();
+const button = (name: string | RegExp, at: Page | Locator = page) => at.getByRole('button', { name, exact: typeof name === 'string' });
+const dialog = page.getByRole('dialog');
+const heading = (name: string | RegExp, at: Page = page) => at.getByRole('heading', { level: 1, name }).waitFor();
+const part = (id: string) => page.locator(`[data-part="${id}"]`);
+
+async function settled(at: Page = page) {
+  await at.locator('main h1').first().waitFor();
+  await at.waitForFunction(
+    () => !/Reading…|Reading again…|One moment…|Reading the|Reading what|Ending…|Blocking,|Removing…|Lifting/.test(document.body.textContent),
+  );
+}
+
+/** Signs in at the console. The button goes to the provider through two pages of sluis, so the provider's own page is waited for. */
+async function enter(at: Page, user: 'alice' | 'bob') {
+  await button('Sign in', at).click();
+  await at.waitForURL((u) => u.pathname.startsWith('/realms/'));
+  await provider(at, user);
+}
+
+async function step(name: string, run: () => Promise<void>) {
+  const [from, before] = [Date.now(), calls.length];
+  try {
+    await run();
+    assert.deepEqual(faults, []);
+  } catch (e) {
+    console.log(
+      `FAIL ${name}\n     calls: ${calls.slice(before).join(', ')}\n     the page:\n${(await text().catch(() => 'none')).replace(/^/gm, '       | ')}`,
+    );
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, 'failed.png') }).catch(() => undefined);
+    throw e;
+  }
+  console.log(`ok   ${name} (${((Date.now() - from) / 1000).toFixed(1)} s; ${calls.slice(before).join(', ') || 'no call'})`);
+}
+
+/** A picture of where the operator is, at both widths: light and wide, and dark and narrow in a second window with the same cookie. */
+async function picture(name: string, again: (at: Page) => Promise<void> = async () => undefined) {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  const whole = (await dialog.count()) === 0;
+  await page.screenshot({ path: join(SHOTS, `${name}-1440-light.png`), fullPage: whole });
+  const phone = await watched({
+    viewport: { width: 390, height: 844 },
+    colorScheme: 'dark',
+    deviceScaleFactor: 2,
+    storageState: await operator.context.storageState(),
+  });
+  await phone.page.goto(page.url());
+  await settled(phone.page);
+  await again(phone.page);
+  await phone.page.screenshot({ path: join(SHOTS, `${name}-390-dark.png`), fullPage: whole });
+  await phone.context.close();
+}
+
+/** Presses the button of an action and the one of its question, and gives what the page then says. */
+async function act(first: Locator, second: string | RegExp, look: () => Promise<void> = async () => undefined): Promise<string> {
+  await first.click();
+  await settled();
+  await look();
+  await dialog.getByRole('button', { name: second }).click();
+  await dialog.waitFor({ state: 'detached' });
+  await settled();
+  const note = page.locator('[data-note="outcome"]');
+  assert.equal(await note.evaluate((n) => n === document.activeElement), true, 'the outcome has the focus');
+  return note.innerText();
+}
+
+try {
+  // ---- the operator -----------------------------------------------------------------------------------------------------------
+  await step('nobody is signed in, and the pages show nobody', async () => {
+    await page.goto(CONSOLE);
+    await heading('Sign in');
+    assert.doesNotMatch(await text(), /Bob|Alice|workforce/);
+  });
+  await step('the operator signs in and comes to the list', async () => {
+    await enter(page, 'alice');
+    await heading('People');
+    await settled();
+    assert.equal(page.url(), `${CONSOLE}/`, 'the code of the sign-in is not left in the address');
+  });
+  const row = page.getByRole('listitem').filter({ hasText: 'bob@example.test' });
+  if (await row.count())
+    await step('what an earlier run left of bob is cleared', async () => {
+      await row.getByRole('link').click();
+      await settled();
+      if (await button('Lift the block').count()) await act(button('Lift the block'), 'Lift the block');
+      if (await button('End everything').isEnabled()) await act(button('End everything'), 'End everything');
+      while (await button(/^Remove this passkey/).count()) await act(button(/^Remove this passkey/).first(), 'Remove this passkey');
+    });
+
+  // ---- bob, who works at two computers, has a passkey and lets a program act for him ------------------------------------------
+  const [laptop, desktop] = [await open(), await open()];
+  const [onLaptop, onDesktop, agent] = [new Program('sluis-cli'), new Program('sluis-cli'), new Program('example-agent')];
+  await step('bob signs in on a laptop, adds a passkey there and allows an agent', async () => {
+    await onLaptop.signIn(laptop.page, {}, (p) => provider(p, 'bob'));
+    await addPasskey(laptop.context, laptop.page, 'bob');
+    await agent.signIn(laptop.page, { resource: 'https://db.example.test/', scope: 'openid example.read example.write' }, async (p) => {
+      await provider(p, 'bob');
+      await p.locator('body[data-sluis-page="agent-consent"]').waitFor();
+      for (const box of await p.getByRole('checkbox').all()) await box.check();
+      await p.getByRole('button', { name: 'Allow' }).click();
+    });
+  });
+  await step('bob signs in on a second computer', () => onDesktop.signIn(desktop.page, {}, (p) => provider(p, 'bob')));
+
+  await step('the list has bob', async () => {
+    await page.goto(CONSOLE);
+    await settled();
+    assert.match(await text(), /bob@example\.test/);
+    assert.doesNotMatch(await text(), /sign-ins not known|agents not known/);
+  });
+  await picture('list');
+
+  const bob = `${CONSOLE}${await row.getByRole('link').getAttribute('href')}`;
+  const alice = `${CONSOLE}${await page.getByRole('listitem').filter({ hasText: 'alice@example.test' }).getByRole('link').getAttribute('href')}`;
+  await step('the page of one person', async () => {
+    await row.getByRole('link').click();
+    await settled();
+    assert.equal(await button(/^End this sign-in/, part('sign-ins')).count(), 2);
+    assert.equal(await button(/^End this agent/, part('agents')).count(), 1);
+    assert.equal(await button(/^Remove this passkey/, part('passkeys')).count(), 1);
+  });
+  await picture('person');
+  if (process.env.SLUIS_CONSOLE_TEXT) console.log((await text()).replace(/^/gm, '     | '));
+
+  await step('ending one sign-in ends that one', async () => {
+    const said = await act(button(/^End this sign-in/).first(), 'End this sign-in');
+    assert.match(said, /The sign-in has ended, with everything under it/);
+    assert.equal(await button(/^End this sign-in/, part('sign-ins')).count(), 1);
+    // The newest is the first one.
+    assert.deepEqual([await onDesktop.renews(), await onLaptop.renews(), await agent.renews()], [false, true, true]);
+  });
+  await step('ending everything ends the rest, and signing in goes on working', async () => {
+    const said = await act(button('End everything'), 'End everything');
+    assert.match(said, /Ended: 1 sign-in, 1 agent/);
+    assert.match(said, /Nothing is left that sluis knows of/);
+    assert.match(await text(part('sign-ins')), /No sign-ins/);
+    assert.match(await text(part('agents')), /No agents/);
+    assert.deepEqual([await onLaptop.renews(), await agent.renews()], [false, false]);
+  });
+
+  const name = (await page.locator('main h1').innerText()).trim();
+  const ask = async (at: Page) => {
+    await button(`Block ${name}`, at).click();
+    await settled(at);
+    await at.getByRole('dialog').getByRole('textbox').fill(REASON);
+  };
+  const again = new Program('sluis-cli');
+  await step('a block with a reason ends what is open, and nobody signs in as bob', async () => {
+    await again.signIn(desktop.page, {}, (p) => provider(p, 'bob'));
+    await page.reload();
+    await settled();
+    await ask(page);
+    await picture('block', ask);
+    await dialog.getByRole('button', { name: `Block ${name}` }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await settled();
+    const said = await page.locator('[data-note="outcome"]').innerText();
+    assert.match(said, /Ended: 1 sign-in/);
+    await heading(`${name} is blocked`);
+    assert.match(said, new RegExp(REASON));
+    assert.equal(await again.renews(), false);
+    await assert.rejects(new Program('sluis-cli').signIn(desktop.page, {}, (p) => provider(p, 'bob').then(() => stopped(p))));
+  });
+  await picture('blocked');
+  await step('the list shows the block', async () => {
+    await page.getByRole('link', { name: 'All people' }).click();
+    await settled();
+    await page.getByRole('checkbox', { name: 'Only blocked people' }).check();
+    assert.match(await text(), new RegExp(`Blocked[\\s\\S]*${REASON}`));
+    assert.doesNotMatch(await text(page.locator('main')), /alice@example/);
+    await row.getByRole('link').click();
+    await settled();
+  });
+  await step('removing the passkey', async () => {
+    const said = await act(button(/^Remove this passkey/), 'Remove this passkey');
+    assert.match(said, /The passkey is removed\. No other passkey is left/);
+    assert.match(await text(part('passkeys')), /No passkeys/);
+  });
+  await step('lifting the block', async () => {
+    const said = await act(button('Lift the block'), 'Lift the block');
+    assert.match(said, /The block is lifted/);
+    await new Program('sluis-cli').signIn(desktop.page, {}, (p) => provider(p, 'bob'));
+    await page.reload();
+    await settled();
+    await act(button('End everything'), 'End everything');
+  });
+  await step('nobody blocks themselves', async () => {
+    await page.goto(alice);
+    await settled();
+    const block = button(/^Block /);
+    if (await block.count()) {
+      await block.click();
+      await settled();
+      await dialog.getByRole('textbox').fill('A try');
+      await dialog.getByRole('button', { name: /^Block / }).click();
+      await dialog.getByText('Nobody does this to themselves').waitFor();
+      await picture('yourself', async (at) => {
+        await button(/^Block /, at).click();
+        await settled(at);
+        await at.getByRole('dialog').getByRole('textbox').fill('A try');
+        await at
+          .getByRole('dialog')
+          .getByRole('button', { name: /^Block / })
+          .click();
+        await at.getByRole('dialog').getByText('Nobody does this to themselves').waitFor();
+      });
+      await dialog.getByRole('button', { name: 'Close' }).click();
+    } else assert.match(await text(), /This is you/);
+  });
+  await step('signing out', async () => {
+    await button('Sign out').click();
+    await heading('You are signed out');
+    assert.equal(page.url(), `${CONSOLE}/`);
+    assert.equal(await page.getByRole('link', { name: 'End the sign-in of this browser' }).getAttribute('href'), `${ISSUER}/signout`);
+    await page.goto(bob);
+    await heading('Sign in');
+    assert.doesNotMatch(await text(), /Bob|bob@/);
+  });
+  await step('somebody who is no operator gets nothing', async () => {
+    const other = await watched();
+    await other.page.goto(CONSOLE);
+    await enter(other.page, 'bob');
+    await settled(other.page);
+    assert.doesNotMatch(await other.page.locator('body').innerText(), /alice@|People/);
+    await other.context.close();
+  });
+
+  assert.equal(policies.size, 1, `the pages came with ${policies.size} policies`);
+  assert.match([...policies][0] ?? '', /^default-src 'none'; script-src 'self';/);
+  assert.doesNotMatch([...policies][0] ?? '', /unsafe/);
+  console.log(`ok   ${answered} answers of the API, no fault in any page; the policy: ${[...policies][0]}`);
+} finally {
+  await browser.close();
+  rmSync(home, { recursive: true, force: true });
+}
+
+/** The page of sluis that says that somebody may not sign in: the way to the program ends there. */
+async function stopped(at: Page): Promise<never> {
+  await at.waitForLoadState();
+  throw new Error(`stopped at ${at.url().split('?')[0]}`);
+}
