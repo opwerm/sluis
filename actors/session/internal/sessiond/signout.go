@@ -71,7 +71,9 @@ func (s *Service) endedMeanwhile(ctx context.Context, tc *tokenCtx, session, sid
 	if err != nil || alive {
 		return false, err
 	}
-	_, err = s.endedChain(ctx, tc, sid, grant, 0, reasonSignedOut, false, nil)
+	one, cancel := begun(ctx)
+	defer cancel()
+	_, err = s.endedChain(one, tc, sid, grant, 0, reasonSignedOut, false, nil)
 	return true, err
 }
 

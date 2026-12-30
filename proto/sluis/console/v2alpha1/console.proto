@@ -261,12 +261,15 @@ message SignOutResponse {
 // ---- people ---------------------------------------------------------------------------------------------------------------
 
 // Person is somebody who has signed in. Name and address are what the identity provider said at `seen_at`. A person can often
-// choose the name there, so a page always shows the account as well.
+// choose the name there, so a page always shows the account as well. A person of an upstream that is no longer declared stays in the
+// list, but GetPerson is refused for them with REASON_NOT_ALLOWED.
 message Person {
   string account = 1;                     // "<upstream>/<subject claim value>": what every request takes as `person`
   string name = 2;                        // empty when the provider gave none, or nothing is kept
   string email = 3;                       // empty when the provider gave none, or nothing is kept
-  google.protobuf.Timestamp seen_at = 4;  // the last sign-in at the identity provider; a passkey does not move it. Absent: nothing is kept about this person yet
+  // The last sign-in at the identity provider; a passkey does not move it. Absent: nothing is kept about this person yet, or it
+  // cannot be read.
+  google.protobuf.Timestamp seen_at = 4;
   bool you = 5;                           // this is the operator. The page offers no block and no removal of a passkey: sluis refuses both (REASON_SELF)
   Blocked blocked = 6;                    // unspecified: unknown
   Hold hold = 7;                          // the block; absent with BLOCKED_YES: by whom and why is unknown

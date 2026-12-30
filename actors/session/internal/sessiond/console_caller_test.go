@@ -248,6 +248,78 @@ func TestAHoldIsRecordedWhenItsCallerGoesAway(t *testing.T) {
 	}
 }
 
+// One session ends for a sign-out of the console, for a program that revokes its token, for a refresh token that comes twice, and for
+// a sign-in that ended while its code was redeemed. The caller goes away while the store deletes it: the session is gone, and its
+// end has its record.
+//
+// verifies: REQ-SUBJ-102
+func TestTheEndOfOneSessionIsRecordedWhenItsCallerGoesAway(t *testing.T) {
+	for name, tc := range map[string]struct {
+		// call prepares what is needed, and gives the call that ends one session and the record of its own that it makes ("" for none).
+		call func(c *consoles) (do func(ctx context.Context), action string)
+	}{
+		"the console signs out": {func(c *consoles) (func(context.Context), string) {
+			return func(ctx context.Context) {
+				_, _ = c.svc.ConsoleSignOut(ctx, connect.NewRequest(&sessionv2alpha1.ConsoleSignOutRequest{Cookie: c.cookie}))
+			}, sessiond.ActionSignout
+		}},
+		"a program revokes its token": {func(c *consoles) (func(context.Context), string) {
+			_, rt := c.another(otherWho)
+			return func(ctx context.Context) { _, _ = c.svc.Revoke(ctx, connect.NewRequest(revokeRequest(rt))) }, sessiond.ActionRevoke
+		}},
+		"a refresh token comes twice": {func(c *consoles) (func(context.Context), string) {
+			_, rt := c.another(otherWho)
+			if _, ok := c.refreshes(rt); !ok {
+				c.t.Fatal("no rotation")
+			}
+			c.clk.advance(time.Hour)
+			return func(ctx context.Context) { _, _ = c.svc.Token(ctx, connect.NewRequest(refreshRequest(rt))) }, ""
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newConsoles(t)
+			do, action := tc.call(c)
+			chains, before := len(c.store.ids("session-chain", testTenant)), len(c.records())
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			c.atDelete("session-chain", 1, cancel)
+			do(ctx)
+			c.wantOneEnd(ctx, chains, before)
+			if action != "" && len(c.recordsAfter(before, action)) != 1 {
+				t.Errorf("%d records of %s, want one", len(c.recordsAfter(before, action)), action)
+			}
+		})
+	}
+	t.Run("a sign-in ends while its code is redeemed", func(t *testing.T) {
+		c := newConsoles(t)
+		theirs, _ := c.another(otherWho)
+		code, p := c.again(theirs.pageBrowser)
+		chains, before := len(c.store.ids("session-chain", testTenant)), len(c.records())
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		c.whileRedeeming(func() {
+			c.store.remove("browser-session", testTenant, theirs.id())
+			c.atDelete("session-chain", 1, cancel)
+		})
+		_, _ = c.svc.Token(ctx, connect.NewRequest(codeRequest(code, p)))
+		c.wantOneEnd(ctx, chains+1, before)
+	})
+}
+
+// wantOneEnd is one session less than there were, with one record of its end, and a caller who has gone.
+func (e *env) wantOneEnd(caller context.Context, were, after int) {
+	e.t.Helper()
+	if caller.Err() == nil {
+		e.t.Error("nothing was deleted")
+	}
+	if n := were - len(e.store.ids("session-chain", testTenant)); n != 1 {
+		e.t.Errorf("%d sessions ended, want one", n)
+	}
+	if n := len(e.recordsAfter(after, sessiond.ActionChainEnd)); n != 1 {
+		e.t.Errorf("%d records of the end, want one", n)
+	}
+}
+
 // goneAfter is a store whose caller goes away as soon as a write is done.
 type goneAfter struct {
 	storev2alpha1connect.StoreServiceClient

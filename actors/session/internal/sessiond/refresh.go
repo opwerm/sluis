@@ -285,7 +285,9 @@ func hashEqual(a, b []byte) bool { return subtle.ConstantTimeCompare(a, b) == 1 
 // that did not reach the chain, which is then told what the other sessions of the sign-in were told. An expiry does not: it ends
 // at the client by the same limit.
 func (s *Service) deleteChain(ctx context.Context, tc *tokenCtx, sid string, grant []byte, reason string) error {
-	_, err := s.endedChain(ctx, tc, sid, grant, 0, reason, reason == reasonReuse || reason == reasonSignedOut, nil)
+	one, cancel := begun(ctx)
+	defer cancel()
+	_, err := s.endedChain(one, tc, sid, grant, 0, reason, reason == reasonReuse || reason == reasonSignedOut, nil)
 	return err
 }
 

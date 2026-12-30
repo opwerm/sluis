@@ -503,7 +503,9 @@ func (s *Service) ConsoleSignOut(ctx context.Context, req *connect.Request[sessi
 		return noStoreResponse(out), nil
 	}
 	tc := &tokenCtx{tenant: con.tenant, client: con.client, now: now, action: actionSignout}
-	ended, err := s.endedChain(ctx, tc, sid, v.grant, it.Version, reasonSignedOut, false, nil) // the console asked: it knows
+	one, cancel := begun(ctx)
+	defer cancel()
+	ended, err := s.endedChain(one, tc, sid, v.grant, it.Version, reasonSignedOut, false, nil) // the console asked: it knows
 	if err != nil {
 		return nil, err
 	}

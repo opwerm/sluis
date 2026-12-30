@@ -821,13 +821,16 @@ func (x *SignOutResponse) GetUrl() string {
 }
 
 // Person is somebody who has signed in. Name and address are what the identity provider said at `seen_at`. A person can often
-// choose the name there, so a page always shows the account as well.
+// choose the name there, so a page always shows the account as well. A person of an upstream that is no longer declared stays in the
+// list, but GetPerson is refused for them with REASON_NOT_ALLOWED.
 type Person struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Account       string                 `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"`                                      // "<upstream>/<subject claim value>": what every request takes as `person`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`                                            // empty when the provider gave none, or nothing is kept
-	Email         string                 `protobuf:"bytes,3,opt,name=email,proto3" json:"email,omitempty"`                                          // empty when the provider gave none, or nothing is kept
-	SeenAt        *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=seen_at,json=seenAt,proto3" json:"seen_at,omitempty"`                          // the last sign-in at the identity provider; a passkey does not move it. Absent: nothing is kept about this person yet
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Account string                 `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"` // "<upstream>/<subject claim value>": what every request takes as `person`
+	Name    string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`       // empty when the provider gave none, or nothing is kept
+	Email   string                 `protobuf:"bytes,3,opt,name=email,proto3" json:"email,omitempty"`     // empty when the provider gave none, or nothing is kept
+	// The last sign-in at the identity provider; a passkey does not move it. Absent: nothing is kept about this person yet, or it
+	// cannot be read.
+	SeenAt        *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=seen_at,json=seenAt,proto3" json:"seen_at,omitempty"`
 	You           bool                   `protobuf:"varint,5,opt,name=you,proto3" json:"you,omitempty"`                                             // this is the operator. The page offers no block and no removal of a passkey: sluis refuses both (REASON_SELF)
 	Blocked       Blocked                `protobuf:"varint,6,opt,name=blocked,proto3,enum=sluis.console.v2alpha1.Blocked" json:"blocked,omitempty"` // unspecified: unknown
 	Hold          *Hold                  `protobuf:"bytes,7,opt,name=hold,proto3" json:"hold,omitempty"`                                            // the block; absent with BLOCKED_YES: by whom and why is unknown

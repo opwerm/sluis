@@ -785,7 +785,7 @@ requirements:
   - id: REQ-SEC-054
     area: SEC
     statement: "The entry actor MUST count a call of the console's API that carries a sign-in which session has accepted against that sign-in alone, and every other call of it against its source address."
-    rationale: "An operator can share an address with a stranger, who would otherwise lock the operator out by emptying the bucket of the address while the operator has to end somebody's access (ADR 0036, ADR 0111)."
+    rationale: "An operator can share an address with a stranger, who would otherwise stop a sign-in that is there by emptying the bucket of the address; a new or renewed sign-in and the first call after a restart of entry still count by the address, and the ways round are the command line from another address and a hold by root on a node (ADR 0036, ADR 0111)."
     level: MUST
     source: design-decision
     status: done
