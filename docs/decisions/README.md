@@ -130,6 +130,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0026](0026-reconcilers.md) | A reconciler manages membership only, one per target under a lease | core | Accepted |
 | [0079](0079-the-github-reconciler-also-manages-a-closed-list-of-organisation-settings.md) | The GitHub reconciler also manages a closed list of organisation settings | core | Proposed |
 | [0027](0027-the-console.md) | The console checks delegation and routes writes, and its pages follow the storage class and profile of what they show | core | Accepted |
+| [0111](0111-a-small-console-shows-the-people-and-ends-access.md) | A small console shows the people and ends access, and acts at the owner with the operator's own token | core | Proposed |
 | [0054](0054-mimic-is-a-test-identity-provider-of-fixed-identities-on-development-only.md) | mimic is a test identity provider of fixed identities, on development only, that people and CI jobs reach through the stable sluis | core | Accepted; partly superseded by 0056 |
 | [0056](0056-mimic-shows-a-chooser-of-fixed-identities-when-none-is-named.md) | mimic shows a chooser of the tenant's fixed identities when a person names none | core | Accepted |
 | [0057](0057-mimic-holds-virtual-passkeys-and-mailboxes-for-test-identities.md) | mimic holds virtual passkey keychains and mailboxes for its test identities, and serves only the test installations | core | Accepted |
