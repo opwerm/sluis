@@ -5,7 +5,7 @@ import { useConsole } from './console.ts';
 import { AgentFacts, HoldLine, PasskeyFacts } from './facts.tsx';
 import { Blocked, type Hold, PeopleService, type PrepareEndResponse, Reason } from './gen/sluis/console/v2alpha1/console_pb.js';
 import { endedOutcome, heldOutcome, type Outcome, releasedOutcome, removedOutcome, type Target, unsureOutcome } from './outcome.ts';
-import { Dialog, RefusalNote, Waiting, When } from './parts.tsx';
+import { Dialog, OLD_MS, RefusalNote, Waiting, When } from './parts.tsx';
 import { type Reading, refusalOf, useReading, useStep } from './reading.ts';
 import { sayingOf } from './reasons.ts';
 import { capital, count, cut, plain, program } from './text.ts';
@@ -444,20 +444,30 @@ function sameHold(a: Hold, b: Hold): boolean {
 
 /**
  * The block is read again when the question opens: the page can be old, and Release lifts whatever block is there then. It cannot name
- * the one that it means, so a block that is set while the question is open is lifted too.
+ * the one that it means, so a block that is set while the question is open is lifted too. The question grows old for that reason, by
+ * the clock of this computer alone: a clock that is wrong must not keep a block.
  */
 function ReleaseQuestion({ ask, about, onClose, onDone, onLook }: Question<Extract<Ask, { kind: 'release' }>>) {
-  const { call } = useConsole();
+  const { call, now } = useConsole();
   const { prepared, step, again } = usePrepared(
-    useCallback((signal: AbortSignal) => call(PeopleService.method.getPerson, { person: about.account }, signal), [call, about.account]),
+    useCallback(
+      async (signal: AbortSignal) => {
+        const { person } = await call(PeopleService.method.getPerson, { person: about.account }, signal);
+        return { person, readAt: Date.now() };
+      },
+      [call, about.account],
+    ),
   );
-  const person = prepared.data?.person;
+  const { person, readAt = 0 } = prepared.data ?? {};
   const none = person?.blocked === Blocked.NO;
+  const old = !prepared.busy && !prepared.refusal && !none && !step.working && now.getTime() - readAt > OLD_MS;
   const other = !none && ask.shown !== undefined && person?.hold !== undefined && !sameHold(ask.shown, person.hold);
-  const ready = !prepared.busy && !prepared.refusal && person !== undefined && !none;
+  const ready = !prepared.busy && !prepared.refusal && person !== undefined && !none && !old;
   // What stands on the page is not true any more.
   const close = none || other ? onLook : onClose;
-  const release = () =>
+  const release = () => {
+    // The computer slept, and the page does not know yet that the question is old.
+    if (Date.now() - readAt > OLD_MS) return again();
     step.run(async () => {
       try {
         onDone(releasedOutcome(await call(PeopleService.method.release, { person: about.account })), { held: false });
@@ -465,6 +475,7 @@ function ReleaseQuestion({ ask, about, onClose, onDone, onLook }: Question<Extra
         onDone(unsureOutcome(refusalOf(e), 'the lifting of the block'));
       }
     });
+  };
   return (
     <Dialog title="Lift the block?" under={<Whom about={about} />} working={step.working} onClose={close}>
       <Prepared prepared={prepared} again={again} waiting="Reading the block…">
@@ -488,6 +499,16 @@ function ReleaseQuestion({ ask, about, onClose, onDone, onLook }: Question<Extra
                 <dd>What has ended stays ended</dd>
               </dl>
               <p>Was a passkey on a stolen device? Remove it first.</p>
+              {old && (
+                <div className="note stale" data-state="stale" role="status">
+                  <p>
+                    <strong>This question was open for more than 5 minutes.</strong> There can be another block by now: read it again before you lift it.
+                  </p>
+                  <button type="button" onClick={again}>
+                    Read again
+                  </button>
+                </div>
+              )}
             </>
           )
         }
@@ -496,7 +517,7 @@ function ReleaseQuestion({ ask, about, onClose, onDone, onLook }: Question<Extra
       <Buttons
         working={step.working}
         onClose={close}
-        cancel={ready ? 'Cancel' : 'Close'}
+        cancel={ready || old ? 'Cancel' : 'Close'}
         action={ready ? { label: 'Lift the block', danger: false, run: release } : undefined}
       />
     </Dialog>

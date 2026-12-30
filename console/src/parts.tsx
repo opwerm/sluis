@@ -162,7 +162,7 @@ function useWait(refusal: Refusal): boolean {
 }
 
 /** After this time a reading is called old. The numbered list of the sign-ins works for about as long. */
-const OLD_MS = 5 * 60_000;
+export const OLD_MS = 5 * 60_000;
 
 /**
  * One part of a page: a heading, and one of the six states under it. A part that could not be read says so, and never looks like an
