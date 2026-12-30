@@ -254,7 +254,7 @@ kinds:
     treatment: plain
     profile: Fixed
     writer: IaC
-    readers: [entry, signin, signer, console]
+    readers: [entry, signin, signer]
     exportable: no
     backed_up: no
     notes: "Login domain and rp_id per client (id: client or `default`); needs DNS and a certificate, so it is Fixed and shared by clients. Clients reference it; a tenant client is a resource client and has no login domain (ADR 0051). Sign-in and passkey flows use the one shared sign-in domain."
@@ -435,7 +435,7 @@ kinds:
     treatment: plain
     profile: Fixed
     writer: pipeline
-    readers: [policy, exchange, signin, signer, console]
+    readers: [policy, exchange, signin, signer]
     exportable: no
     backed_up: no
     notes: "Grant names, the role ladder, sensitive scopes. Not a sealed grant."
@@ -459,7 +459,7 @@ kinds:
     treatment: plain
     profile: Fixed
     writer: IaC
-    readers: [exchange, console]
+    readers: [exchange]
     exportable: no
     backed_up: no
     notes: "Templates and bounds for tenant clients, which are resource clients (rates and the resources a client may name; ADR 0051). store@ reads the bounds to refuse an out-of-bound write."
@@ -485,7 +485,7 @@ kinds:
     profile: Tenant-adjustable
     layer: {group: Branding, layer: config}
     writer: IaC
-    readers: [signin, console]
+    readers: [signin]
     exportable: no
     backed_up: no
     notes: "Id `default` (the boundary) or an installation client."
@@ -497,7 +497,7 @@ kinds:
     treatment: plain
     profile: Fixed
     writer: IaC
-    readers: [signin, console]
+    readers: [signin]
     exportable: no
     backed_up: no
     notes: "The first-admin allow-list of a boundary."
@@ -833,7 +833,7 @@ kinds:
     personal: true
     profile: Operable
     writer: signin
-    readers: [signin, exchange, console]
+    readers: [signin, exchange]
     exportable: no
     backed_up: yes
     merge: tighten
@@ -861,7 +861,7 @@ kinds:
     personal: true
     profile: Operable
     writer: signin
-    readers: [signin, console]
+    readers: [signin]
     exportable: no
     backed_up: yes
     merge: tighten
@@ -959,7 +959,7 @@ kinds:
     personal: true
     profile: "-"
     writer: ca
-    readers: [ca, console]
+    readers: [ca]
     exportable: no
     backed_up: yes
     merge: union
@@ -987,7 +987,7 @@ kinds:
     personal: true
     profile: "-"
     writer: ssh-ca
-    readers: [ssh-ca, console]
+    readers: [ssh-ca]
     exportable: no
     backed_up: yes
     merge: union
@@ -1042,7 +1042,7 @@ kinds:
     profile: Tenant-adjustable
     links: [ClientSecret, ClientSecretExport, TenantBranding, ClientTemplate]
     writer: exchange
-    readers: [signin, exchange, signer, console]
+    readers: [signin, exchange, signer]
     exportable: no
     backed_up: yes
     merge: latest
@@ -1083,7 +1083,7 @@ kinds:
     profile: Tenant-adjustable
     layer: {group: Branding, layer: tenant}
     writer: exchange
-    readers: [signin, console]
+    readers: [signin]
     exportable: no
     backed_up: yes
     merge: latest
@@ -1124,7 +1124,7 @@ kinds:
     profile: Tenant-adjustable
     layer: {group: PolicySet, layer: tenant}
     writer: exchange
-    readers: [policy, console]
+    readers: [policy]
     watched_by: [policy]
     exportable: no
     backed_up: yes
@@ -1139,7 +1139,7 @@ kinds:
     profile: Operable
     layer: {group: PolicySet, layer: operator}
     writer: exchange
-    readers: [policy, console]
+    readers: [policy]
     watched_by: [policy]
     exportable: no
     backed_up: yes
@@ -1293,7 +1293,7 @@ kinds:
     profile: Tenant-adjustable
     links: [DirectoryConnection, SlackConnection, GitHubInstallation]
     writer: adapter-<vendor>
-    readers: [adapter-<vendor> (as provisioner), policy, console]
+    readers: [adapter-<vendor> (as provisioner), policy]
     exportable: no
     backed_up: yes
     merge: tighten
@@ -1307,7 +1307,7 @@ kinds:
     personal: true
     profile: Operable
     writer: adapter-<vendor>
-    readers: [adapter-<vendor> (as provisioner), console]
+    readers: [adapter-<vendor> (as provisioner)]
     exportable: no
     backed_up: yes
     merge: latest
@@ -1322,7 +1322,7 @@ kinds:
     personal: true
     profile: Operable
     writer: adapter-<vendor>
-    readers: [adapter-<vendor> (as provisioner), console]
+    readers: [adapter-<vendor> (as provisioner)]
     exportable: no
     backed_up: yes
     merge: latest
@@ -1378,7 +1378,7 @@ kinds:
     personal: true
     profile: "-"
     writer: signin
-    readers: [signin, exchange, console]
+    readers: [signin, exchange]
     exportable: no
     backed_up: no
     ttl: {default: "human chain 24h absolute; agent chain 14d idle and 30d absolute", max: "90d (agent chain, built-in maximum)"}
@@ -1573,7 +1573,7 @@ kinds:
     profile: Operable
     layer: {group: PolicySet, layer: operator}
     writer: exchange
-    readers: [policy, console]
+    readers: [policy]
     watched_by: [policy]
     exportable: no
     backed_up: no
@@ -1626,7 +1626,7 @@ kinds:
     personal: true
     profile: "-"
     writer: exchange
-    readers: [exchange, console]
+    readers: [exchange]
     exportable: no
     backed_up: no
     ttl: {default: 7d, max: 30d}
@@ -1764,7 +1764,7 @@ kinds:
     treatment: plain
     profile: "-"
     writer: exporter@
-    readers: [exporter@, signer, console]
+    readers: [exporter@, signer]
     exportable: no
     backed_up: no
     notes: "The documents exporter@ is configured to publish, one item (id default) written at its start and whenever its destinations change (ADR 0009, \"The order and the time\"): for each document the destination, the document, the kind it is built from and whether it has a public address that exporter@ reads back. signer reads it to know which ExportReports it must see before it makes a token key active (REQ-KEYS-116): it counts the reports of the entries with a public address, treats an entry with no report as not published, and ignores a report that no entry names, which is a destination that was removed. Durable, so that a publisher that has gone quiet keeps holding activation instead of being forgotten with its reports (a temp kind would expire into \"nothing to wait for\"); exporter@ writes it again, and deletes the reports of what it no longer publishes, at every start. Not backed up: the next start writes it. One item for the boundary, so every board must run exporter@ with the same destinations. Plain: it holds names only."
@@ -1804,7 +1804,7 @@ kinds:
     treatment: plain
     profile: "-"
     writer: exporter@
-    readers: [exporter@, signer, console]
+    readers: [exporter@, signer]
     exportable: no
     backed_up: no
     ttl: {default: 48h, max: 7d}

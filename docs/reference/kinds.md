@@ -126,7 +126,7 @@ Login domain and rp_id per client (id: client or `default`); needs DNS and a cer
 
 - **Class:** config; scope boundary; plain; profile Fixed; product layer core; serves the work family.
 - **Writer:** `IaC`.
-- **Readers:** [`entry`](/reference/actors/#entry), [`signin`](/reference/actors/#signin), [`signer`](/reference/actors/#signer), [`console`](/reference/actors/#console).
+- **Readers:** [`entry`](/reference/actors/#entry), [`signin`](/reference/actors/#signin), [`signer`](/reference/actors/#signer).
 - **Exportable:** no; **backed up:** no.
 
 ### `UsageEmitter`
@@ -263,7 +263,7 @@ Grant names, the role ladder, sensitive scopes. Not a sealed grant.
 
 - **Class:** config; scope boundary; plain; profile Fixed; product layer core; serves the work family.
 - **Writer:** `pipeline`.
-- **Readers:** [`policy`](/reference/actors/#policy), [`exchange`](/reference/actors/#exchange), [`signin`](/reference/actors/#signin), [`signer`](/reference/actors/#signer), [`console`](/reference/actors/#console).
+- **Readers:** [`policy`](/reference/actors/#policy), [`exchange`](/reference/actors/#exchange), [`signin`](/reference/actors/#signin), [`signer`](/reference/actors/#signer).
 - **Exportable:** no; **backed up:** no.
 
 ### `ClientDocumentGate`
@@ -281,7 +281,7 @@ Templates and bounds for tenant clients, which are resource clients (rates and t
 
 - **Class:** config; scope boundary; plain; profile Fixed; product layer core; serves the work family.
 - **Writer:** `IaC`.
-- **Readers:** [`exchange`](/reference/actors/#exchange), [`console`](/reference/actors/#console).
+- **Readers:** [`exchange`](/reference/actors/#exchange).
 - **Exportable:** no; **backed up:** no.
 
 ### `InstallationClient`
@@ -300,7 +300,7 @@ Id `default` (the boundary) or an installation client.
 
 - **Class:** config; scope boundary; plain; profile Tenant-adjustable; product layer core; serves the work family.
 - **Writer:** `IaC`.
-- **Readers:** [`signin`](/reference/actors/#signin), [`console`](/reference/actors/#console).
+- **Readers:** [`signin`](/reference/actors/#signin).
 - **Exportable:** no; **backed up:** no.
 - **Layer:** config of the group [Branding](#group-branding).
 
@@ -310,7 +310,7 @@ The first-admin allow-list of a boundary.
 
 - **Class:** config; scope boundary; plain; profile Fixed; product layer core; serves the work family.
 - **Writer:** `IaC`.
-- **Readers:** [`signin`](/reference/actors/#signin), [`console`](/reference/actors/#console).
+- **Readers:** [`signin`](/reference/actors/#signin).
 - **Exportable:** no; **backed up:** no.
 
 ### `BreakGlassPasskey`
@@ -611,7 +611,7 @@ An operator holds a person (who, when, why); the console routes the write to sig
 
 - **Class:** durable; scope boundary+tenant; sealed; profile Operable; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`signin`](/reference/actors/#signin).
-- **Readers:** [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
+- **Readers:** [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
 - **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 
 ### `PersonName`
@@ -629,7 +629,7 @@ A hold on the erasure of the records it covers, for a tenant, or for the whole b
 
 - **Class:** durable; scope boundary+tenant; sealed; profile Operable; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`signin`](/reference/actors/#signin).
-- **Readers:** [`signin`](/reference/actors/#signin), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
+- **Readers:** [`signin`](/reference/actors/#signin); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
 - **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 
 ### `PersonStatus`
@@ -695,7 +695,7 @@ Serial (the id), profile, requester, validity, public-key hash. The requester an
 
 - **Class:** durable; scope boundary+tenant; sealed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`ca`](/reference/actors/#ca).
-- **Readers:** [`ca`](/reference/actors/#ca), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
+- **Readers:** [`ca`](/reference/actors/#ca); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
 - **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `union`.
 - **Indexes:** `by_expiry`, `by_subject_hash`, besides listing by tenant.
 
@@ -713,7 +713,7 @@ Serial (the id), principals and validity. The principals are account and person 
 
 - **Class:** durable; scope boundary+tenant; sealed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`ssh-ca`](/reference/actors/#ssh-ca).
-- **Readers:** [`ssh-ca`](/reference/actors/#ssh-ca), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
+- **Readers:** [`ssh-ca`](/reference/actors/#ssh-ca); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
 - **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `union`.
 - **Links:** [`SshRevocation`](#sshrevocation).
 
@@ -750,7 +750,7 @@ A tenant's client and its settings, inside its template's bounds; written by a t
 
 - **Class:** durable; scope boundary+tenant; sealed; profile Tenant-adjustable; product layer core; serves the work family.
 - **Writer:** [`exchange`](/reference/actors/#exchange).
-- **Readers:** [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange), [`signer`](/reference/actors/#signer), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
+- **Readers:** [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange), [`signer`](/reference/actors/#signer); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
 - **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `latest`.
 - **Links:** [`ClientSecret`](#clientsecret), [`ClientSecretExport`](#clientsecretexport), [`TenantBranding`](#tenantbranding), [`ClientTemplate`](#clienttemplate).
 - **Indexes:** `by_client_id`, besides listing by tenant.
@@ -779,7 +779,7 @@ Id `default` (the tenant) or a tenant client.
 
 - **Class:** durable; scope boundary+tenant; sealed; profile Tenant-adjustable; product layer core; serves the work family.
 - **Writer:** [`exchange`](/reference/actors/#exchange).
-- **Readers:** [`signin`](/reference/actors/#signin), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
+- **Readers:** [`signin`](/reference/actors/#signin); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
 - **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `latest`.
 - **Layer:** tenant of the group [Branding](#group-branding).
 
@@ -805,7 +805,7 @@ A tenant's template links; the template must exist in config (checked on write).
 
 - **Class:** durable; scope boundary+tenant; sealed; profile Tenant-adjustable; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`exchange`](/reference/actors/#exchange).
-- **Readers:** [`policy`](/reference/actors/#policy), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
+- **Readers:** [`policy`](/reference/actors/#policy); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
 - **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Layer:** tenant of the group [PolicySet](#group-policyset).
 
@@ -815,7 +815,7 @@ A link to a built-in predefined policy that tightens; durable. Tenant `-` for th
 
 - **Class:** durable; scope boundary+tenant; plain; profile Operable; product layer core; serves the work family.
 - **Writer:** [`exchange`](/reference/actors/#exchange).
-- **Readers:** [`policy`](/reference/actors/#policy), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
+- **Readers:** [`policy`](/reference/actors/#policy); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
 - **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Layer:** operator of the group [PolicySet](#group-policyset).
 
@@ -921,7 +921,7 @@ The targets of a reconciler for one connection of a tenant (a team, a channel), 
 
 - **Class:** durable; scope boundary+tenant; sealed; profile Tenant-adjustable; product layer core; serves the work family. Holds personal data.
 - **Writer:** adapter-&lt;vendor>.
-- **Readers:** adapter-&lt;vendor> (as provisioner), [`policy`](/reference/actors/#policy), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
+- **Readers:** adapter-&lt;vendor> (as provisioner), [`policy`](/reference/actors/#policy); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
 - **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Links:** [`DirectoryConnection`](#directoryconnection), [`SlackConnection`](#slackconnection), [`GitHubInstallation`](#githubinstallation).
 
@@ -931,7 +931,7 @@ A change the breaker held, and the operator's confirmation of it (an act, record
 
 - **Class:** durable; scope boundary+tenant; sealed; profile Operable; product layer core; serves the work family. Holds personal data.
 - **Writer:** adapter-&lt;vendor>.
-- **Readers:** adapter-&lt;vendor> (as provisioner), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
+- **Readers:** adapter-&lt;vendor> (as provisioner); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
 - **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `latest`.
 - **Indexes:** `by_target`, besides listing by tenant.
 
@@ -941,7 +941,7 @@ Channels made on the console; channels bound in policy are ReconcileTarget (dura
 
 - **Class:** durable; scope boundary+tenant; sealed; profile Operable; product layer core; serves the work family. Holds personal data.
 - **Writer:** adapter-&lt;vendor>.
-- **Readers:** adapter-&lt;vendor> (as provisioner), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
+- **Readers:** adapter-&lt;vendor> (as provisioner); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
 - **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `latest`.
 
 ### `ExportManifest`
@@ -950,7 +950,7 @@ The documents exporter@ is configured to publish, one item (id default) written 
 
 - **Class:** durable; scope boundary; plain; profile none; product layer core; serves the data family.
 - **Writer:** [`exporter@`](/reference/actors/#exporter).
-- **Readers:** [`exporter@`](/reference/actors/#exporter), [`signer`](/reference/actors/#signer), [`console`](/reference/actors/#console).
+- **Readers:** [`exporter@`](/reference/actors/#exporter), [`signer`](/reference/actors/#signer).
 - **Exportable:** no; **backed up:** no.
 
 ## Temp kinds
@@ -1030,7 +1030,7 @@ Interactive or agent chain: the hash of the current refresh token and its genera
 
 - **Class:** temp; scope boundary+tenant; hashed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`signin`](/reference/actors/#signin).
-- **Readers:** [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange), [`console`](/reference/actors/#console).
+- **Readers:** [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange).
 - **Exportable:** no; **backed up:** no.
 - **Lifetime:** default human chain 24h absolute; agent chain 14d idle and 30d absolute; maximum 90d (agent chain, built-in maximum).
 - **Indexes:** `by_subject`, `by_client`, besides listing by tenant.
@@ -1175,7 +1175,7 @@ A link to a predefined policy that loosens, such as break-glass recovery; it nam
 
 - **Class:** temp; scope boundary+tenant; plain; profile Operable; product layer core; serves the work family.
 - **Writer:** [`exchange`](/reference/actors/#exchange).
-- **Readers:** [`policy`](/reference/actors/#policy), [`console`](/reference/actors/#console).
+- **Readers:** [`policy`](/reference/actors/#policy).
 - **Exportable:** no; **backed up:** no.
 - **Lifetime:** default 1h; maximum 24h.
 - **Layer:** operator of the group [PolicySet](#group-policyset).
@@ -1214,7 +1214,7 @@ An enrolment waiting for manual approval: the host's name, the requester and the
 
 - **Class:** temp; scope boundary; sealed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`exchange`](/reference/actors/#exchange).
-- **Readers:** [`exchange`](/reference/actors/#exchange), [`console`](/reference/actors/#console).
+- **Readers:** [`exchange`](/reference/actors/#exchange).
 - **Exportable:** no; **backed up:** no.
 - **Lifetime:** default 7d; maximum 30d.
 
@@ -1338,7 +1338,7 @@ What exporter@ published and saw, one item per destination and document, id &lt;
 
 - **Class:** temp; scope boundary; plain; profile none; product layer core; serves the data family.
 - **Writer:** [`exporter@`](/reference/actors/#exporter).
-- **Readers:** [`exporter@`](/reference/actors/#exporter), [`signer`](/reference/actors/#signer), [`console`](/reference/actors/#console).
+- **Readers:** [`exporter@`](/reference/actors/#exporter), [`signer`](/reference/actors/#signer).
 - **Exportable:** no; **backed up:** no.
 - **Lifetime:** default 48h; maximum 7d.
 

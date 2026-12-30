@@ -69,6 +69,26 @@ func TestStoreGolden(t *testing.T) {
 	}
 }
 
+// The console stands behind the browser of an operator. It reads where its own client is declared, and what every actor reads. What it
+// shows of the people comes from the owner, which asks policy; a right to read here would go around that. A page that needs one more
+// kind adds it to this list with its reason.
+func TestConsoleReadsLittle(t *testing.T) {
+	want := []string{"boundary", "installation-client", // its own client
+		"lease", "log-settings", "maintenance-mode", "meter", "replay-guard", "spent-grant", "tenant", "tunables", "usage-emitter", // as every actor
+		"log-level-override", "switch"} // the two kinds that it is the writer of
+	var got []string
+	for _, k := range Kinds() {
+		if StoreAllows("console", k.Segment, "get") || StoreAllows("console", k.Segment, "list") || StoreAllows("console", k.Segment, "watch") {
+			got = append(got, k.Segment)
+		}
+	}
+	slices.Sort(want)
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("console reads %v, want %v", got, want)
+	}
+}
+
 // verifies: REQ-AUDIT-151
 func TestKeyGolden(t *testing.T) {
 	cases := []struct {
@@ -126,7 +146,7 @@ func TestKeyGolden(t *testing.T) {
 }
 
 // The purpose "data" is two keys: the tenant's, which eleven actors use, and the boundary's, which seals the
-// kinds that have no tenant (EnrolmentToken, PendingEnrolment) and which only exchange and console use
+// kinds that have no tenant (EnrolmentToken, PendingEnrolment) and which only exchange and console may use
 // (docs/architecture/keys.yaml, record 0006). A rule for the tenant key is no right to the boundary key.
 func TestKeyDataScope(t *testing.T) {
 	tenantUsers := []string{"session", "console", "exchange", "policy", "signer", "ca", "ssh-ca",
@@ -388,7 +408,7 @@ func TestTableSizes(t *testing.T) {
 			}
 		}
 	}
-	if entries != 560 || verbs != 1951 || selfMarks != 733 || keyEntries != 67 || keyOps != 98 {
+	if entries != 539 || verbs != 1904 || selfMarks != 733 || keyEntries != 67 || keyOps != 98 {
 		t.Errorf("store entries %d, verbs %d, self marks %d, key entries %d, key ops %d", entries, verbs, selfMarks, keyEntries, keyOps)
 	}
 }

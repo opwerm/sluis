@@ -2417,37 +2417,16 @@ pub(crate) static STORE_RULES: &[(&str, &str, u32)] = &[
     ("ca", "tunables", 0x0043_0043), // get(self) list(self) watch(self)
     ("ca", "usage-emitter", 0x0000_0043), // get list watch
     ("console", "boundary", 0x0000_0043), // get list watch
-    ("console", "branding", 0x0000_0043), // get list watch
-    ("console", "client-template", 0x0000_0043), // get list watch
-    ("console", "console-channel", 0x0000_0003), // get list
-    ("console", "erasure-hold", 0x0000_0003), // get list
-    ("console", "export-manifest", 0x0000_0003), // get list
-    ("console", "export-report", 0x0000_0003), // get list
-    ("console", "first-admin", 0x0000_0043), // get list watch
-    ("console", "front-host", 0x0000_0043), // get list watch
-    ("console", "grant-vocabulary", 0x0000_0043), // get list watch
-    ("console", "held-change", 0x0000_0003), // get list
     ("console", "installation-client", 0x0000_0043), // get list watch
-    ("console", "issued-certificate", 0x0000_0003), // get list
-    ("console", "issued-ssh-certificate", 0x0000_0003), // get list
     ("console", "lease", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
     ("console", "log-level-override", 0x0040_007f), // get list create update delete apply watch(self)
     ("console", "log-settings", 0x0043_0043), // get(self) list(self) watch(self)
     ("console", "maintenance-mode", 0x0000_0003), // get list
     ("console", "meter", 0x0000_0043), // get list watch
-    ("console", "pending-enrolment", 0x0000_0003), // get list
-    ("console", "person-hold", 0x0000_0003), // get list
-    ("console", "policy-link", 0x0000_0003), // get list
-    ("console", "predefined-policy-link", 0x0000_0003), // get list
-    ("console", "predefined-policy-link-temporary", 0x0000_0003), // get list
-    ("console", "reconcile-target", 0x0000_0003), // get list
     ("console", "replay-guard", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("console", "session-chain", 0x0000_0003), // get list
     ("console", "spent-grant", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
     ("console", "switch", 0x0000_003f), // get list create update delete apply
     ("console", "tenant", 0x0000_0003), // get list
-    ("console", "tenant-branding", 0x0000_0003), // get list
-    ("console", "tenant-client", 0x0000_0003), // get list
     ("console", "tunables", 0x0043_0043), // get(self) list(self) watch(self)
     ("console", "usage-emitter", 0x0000_0043), // get list watch
     ("entry", "boundary", 0x0000_0043), // get list watch
