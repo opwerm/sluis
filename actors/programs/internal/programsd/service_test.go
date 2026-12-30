@@ -615,7 +615,16 @@ func TestAnAnswerIsNotCompressedAndNotKept(t *testing.T) {
 	}
 }
 
-// verifies: REQ-KEYS-326
+// retryAfter holds a refusal to the seconds it tells the caller to wait.
+func retryAfter(t testing.TB, err error, want string) {
+	t.Helper()
+	var ce *connect.Error
+	if !errors.As(err, &ce) || ce.Meta().Get("Retry-After") != want {
+		t.Errorf("Retry-After of %v is not %q", err, want)
+	}
+}
+
+// verifies: REQ-KEYS-326, REQ-KEYS-366
 //
 // The limits of an identity over the wire: the eleventh call at once and the sixty-first of a minute are refused with the same
 // word, one record says so, and another identity goes on.
@@ -637,6 +646,7 @@ func TestTheLimitsOfAnIdentity(t *testing.T) {
 	}
 	_, err = open(server, item("photos.index", album, env))
 	told(t, err, connect.CodeResourceExhausted, "rate")
+	retryAfter(t, err, "1") // too many at once
 	if _, err := seal(keeper, "photos.index", album, []byte("value")); err != nil {
 		t.Errorf("another identity: %v", err)
 	}
@@ -654,7 +664,12 @@ func TestTheLimitsOfAnIdentity(t *testing.T) {
 	for range 3 {
 		_, err = open(server, item("photos.index", album, env))
 		told(t, err, connect.CodeResourceExhausted, "rate")
+		retryAfter(t, err, "60") // the clock stands: the oldest call of the minute was made now
 	}
+	// The seconds are rounded up, so a caller that waits as told finds a place.
+	e.later(20*time.Second + time.Millisecond)
+	_, err = open(server, item("photos.index", album, env))
+	retryAfter(t, err, "40")
 	var over []auditRecord
 	for _, r := range e.transport.records(t) {
 		if r.StatusCode == "rate" {
@@ -664,7 +679,7 @@ func TestTheLimitsOfAnIdentity(t *testing.T) {
 	if len(over) != 1 || over[0].Unmapped.Sluis.Why != "at_once" || over[0].Unmapped.Sluis.Workload.ID != photosID {
 		t.Errorf("the records of the limit are %+v", over)
 	}
-	e.later(time.Minute)
+	e.later(40 * time.Second)
 	if _, err := open(server, item("photos.index", album, env)); err != nil {
 		t.Errorf("a minute later: %v", err)
 	}

@@ -47,6 +47,8 @@ type over struct {
 	tell bool
 	// silent is how many refusals before this one were not recorded.
 	silent uint64
+	// retry is how long the caller is told to wait, in whole seconds (Retry-After); 0 tells nothing.
+	retry int
 }
 
 // enter counts a call, and returns the function that ends it. A call over a limit is not counted.
@@ -65,21 +67,22 @@ func (l *limits) enter(id string) (leave func(), refused *over) {
 		u = &usage{}
 		l.m[id] = u
 	}
-	why := ""
+	why, retry := "", 0
 	switch {
 	case u.running >= callsAtOnce:
-		why = "at_once"
+		why, retry = "at_once", 1
 	case l.running >= callsInAll:
-		why = "all_at_once"
+		why, retry = "all_at_once", 1
 	case !u.calls[u.next].IsZero() && now.Sub(u.calls[u.next]) < time.Minute:
-		why = "per_minute"
+		// Rounded up: a caller that comes back when told finds the place free.
+		why, retry = "per_minute", int((time.Minute-now.Sub(u.calls[u.next])+time.Second-1)/time.Second)
 	}
 	if why != "" {
 		if !u.told.IsZero() && now.Sub(u.told) < time.Minute {
 			u.silent++
-			return nil, &over{why: why}
+			return nil, &over{why: why, retry: retry}
 		}
-		o := &over{why: why, tell: true, silent: u.silent}
+		o := &over{why: why, tell: true, silent: u.silent, retry: retry}
 		u.told, u.silent = now, 0
 		return nil, o
 	}
