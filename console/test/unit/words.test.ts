@@ -7,15 +7,17 @@ import {
   ConfirmEndResponseSchema,
   ConfirmHoldResponseSchema,
   ConfirmRemovePasskeyResponseSchema,
+  LogoutSchema,
   PersonSchema,
   PrepareEndResponseSchema,
   ReleaseResponseSchema,
+  Told,
 } from '../../src/gen/sluis/console/v2alpha1/console_pb.js';
 import { endedOutcome, heldOutcome, releasedOutcome, removedOutcome } from '../../src/outcome.ts';
 import { cameBack, personAddress, rememberPlace, routeOf, safeAddress, takePlace } from '../../src/route.ts';
 import { called, cut, plain, program } from '../../src/text.ts';
 import { dateOf, longer, moment, sentence } from '../../src/time.ts';
-import { endsWords, matches, openWords, programWords, reasonFault, staysWords } from '../../src/words.ts';
+import { endsWords, logoutRows, matches, openWords, programWords, reasonFault, staysWords } from '../../src/words.ts';
 
 test('characters that nobody sees, or that turn the line, become a mark', () => {
   assert.equal(plain('Alice\u202Ecod.exe'), 'Alice\uFFFDcod.exe');
@@ -30,6 +32,31 @@ test('a long text is cut between letters: an identifier in the middle, a name at
   assert.equal(cut('Alice Example', 7), 'Alice…');
   assert.equal(cut('👩‍👩‍👧‍👦👩‍👩‍👧‍👦👩‍👩‍👧‍👦', 2), '👩‍👩‍👧‍👦…');
   assert.equal(cut('short', 5), 'short');
+});
+
+test('the sessions of one program that need the same are one row', () => {
+  const one = (client: string, told: Told) => create(LogoutSchema, { program: { client }, told });
+  const rows = logoutRows([
+    one('cli', Told.NO_ADDRESS),
+    one('wiki', Told.YES),
+    one('cli', Told.NO_ADDRESS),
+    one('wiki', Told.YES),
+    one('wiki', Told.GIVEN_UP),
+    one('', Told.NO_ADDRESS),
+    one('', Told.NO_ADDRESS),
+  ]);
+  assert.deepEqual(
+    rows.map((r) => [r.logout.program?.client, r.logout.told, r.sessions]),
+    [
+      ['cli', Told.NO_ADDRESS, 2],
+      ['wiki', Told.YES, 1],
+      ['wiki', Told.YES, 1],
+      ['wiki', Told.GIVEN_UP, 1],
+      ['', Told.NO_ADDRESS, 1],
+      ['', Told.NO_ADDRESS, 1],
+    ],
+  );
+  assert.equal(new Set(rows.map((r) => r.key)).size, rows.length);
 });
 
 test('a person without a name is called by the address, and then by the account', () => {

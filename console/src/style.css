@@ -488,6 +488,15 @@ dialog {
     gap: var(--ui-space-2);
   }
 }
+/* index.html itself, until the script takes its place: a moment for the script to come, and then the words that it did not. */
+.late {
+  animation: late 0s 2s backwards;
+}
+@keyframes late {
+  from {
+    visibility: hidden;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   button {
     transition: background-color 0.1s;

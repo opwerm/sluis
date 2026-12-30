@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { API_VERSION, call, mayHaveHappened, Refusal } from '../../src/api.ts';
+import { API_VERSION, call, noAnswer, Refusal } from '../../src/api.ts';
 import { Blocked, PeopleService, Reason } from '../../src/gen/sluis/console/v2alpha1/console_pb.js';
 import { sayingOf } from '../../src/reasons.ts';
 
@@ -122,7 +122,7 @@ test('the time to wait is taken from the header, within reason', async () => {
   assert.match(sayingOf(new Refusal(Reason.BUSY, { wait: 7 })).text, /7 seconds/);
 });
 
-test('only a refusal that says nothing about the work leaves it open whether it was done', () => {
-  const open = Object.values(Reason).filter((r): r is Reason => typeof r === 'number' && mayHaveHappened(new Refusal(r)));
+test('which refusals of a question say that nobody can answer it', () => {
+  const open = Object.values(Reason).filter((r): r is Reason => typeof r === 'number' && noAnswer(new Refusal(r)));
   assert.deepEqual(open, [Reason.UNAVAILABLE, Reason.FAILED]);
 });

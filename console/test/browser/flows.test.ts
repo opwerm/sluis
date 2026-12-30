@@ -84,6 +84,65 @@ flow(
 );
 
 flow(
+  'the code of a sign-in is sent once: not after a reload, and not when the page asks again',
+  async (s) => {
+    const finishes = () => names(s).filter((n) => n === 'finishSignIn').length;
+    const start = async () => {
+      await s.goto(BOB);
+      await s.button('Sign in').click();
+      await s.page.getByRole('link', { name: 'An operator who may do everything' }).waitFor();
+    };
+    // Loaded again while the first call is on its way: the address has no code any more, and the page asks who is signed in.
+    await start();
+    const open = s.fake.hold('finishSignIn');
+    await s.page.getByRole('link', { name: 'An operator who may do everything' }).click();
+    await heading(s, 'Signing you in');
+    assert.equal(s.page.url(), `${s.address}/callback`);
+    await s.page.reload();
+    await heading(s, 'The sign-in was not finished');
+    assert.doesNotMatch(await s.page.locator('body').innerText(), /You are not signed in/);
+    open();
+    assert.equal(finishes(), 1);
+    // The answer got lost and the work was done: asking again finds the operator signed in.
+    await start();
+    s.fake.refuse('finishSignIn', Reason.UNAVAILABLE, { times: 1, done: true });
+    await s.page.getByRole('link', { name: 'An operator who may do everything' }).click();
+    await s.button('Try again').click();
+    await heading(s, 'Bob Example');
+    await s.settled();
+    assert.equal(finishes(), 2);
+    // Back in the history there is no code either.
+    await s.page.goBack();
+    await s.page.locator('h1').first().waitFor();
+    assert.equal(finishes(), 2);
+  },
+  { signedIn: false },
+);
+
+flow(
+  'loaded again after the sign-in was finished: the operator is signed in, and the page says nothing else',
+  async (s) => {
+    await s.page.goto(`${s.address}/fake/signed-in`);
+    await s.goto('/callback');
+    await heading(s, 'People');
+    assert.equal(s.page.url(), `${s.address}/`);
+    assert.ok(!names(s).includes('finishSignIn'));
+  },
+  { signedIn: false },
+);
+
+flow('a script of an older version that is gone: the page says to load it again, and is not empty', async (s) => {
+  s.fake.updated = true;
+  await s.page.goto(s.address + BOB);
+  await s.page.getByText('sluis was updated: load the page again.').waitFor();
+  assert.deepEqual(await s.barriers(), []);
+  s.fake.updated = false;
+  await s.page.reload();
+  await heading(s, 'Bob Example');
+  assert.doesNotMatch(await s.page.locator('body').innerText(), /did not start/);
+});
+
+flow(
   'a sign-in that was given up says nothing of what the address claims',
   async (s) => {
     await s.goto('/callback?error=access_denied&error_description=Call+this+number&state=x');
@@ -268,6 +327,18 @@ flow('text of other people stays text', async (s) => {
   assert.match(await part(s, 'person').innerText(), /-end/);
 });
 
+flow('a program that does not know who the operator is: the pages claim nothing about it', async (s) => {
+  s.fake.operatorUnknown = true;
+  for (const p of s.fake.world.people) p.you = false;
+  await s.goto(personAddress('corp/1001'));
+  const said = await s.page.locator('footer').innerText();
+  assert.match(said, /Signed in as somebody whose account is not known/);
+  assert.match(said, /sluis can ask you to sign in again before you end, block or remove something/);
+  assert.equal(await s.button(/^Block/).count(), 1);
+  await s.button('End everything').click();
+  await dialog(s).getByText('If this is your own account, it can end your sign-in at this console too.').waitFor();
+});
+
 flow('nothing that an operator does to others is offered for themselves', async (s) => {
   await s.goto(personAddress('corp/1001'));
   assert.equal(await s.button(/^Block/).count(), 0);
@@ -311,6 +382,7 @@ flow('ending one agent leaves the sign-ins', async (s) => {
   await press(s, 'End this agent');
   await s.page.getByText('The agent has ended.').waitFor();
   await part(s, 'agents').getByText('No agents.').waitFor();
+  assert.match(await part(s, 'told').innerText(), /An agent that ended and cannot be told is not listed here/);
   assert.equal(s.fake.person('corp/1042').signIns.length, 2);
 });
 
@@ -349,20 +421,68 @@ flow('an answer that got lost is "not known", and is looked up and not done agai
   await askFor(s, BOB, 'End everything');
   s.fake.refuse('confirmEnd', Reason.UNAVAILABLE, { done: true });
   await press(s, 'End everything');
-  await dialog(s).getByText('It is not known whether this happened.').waitFor();
-  assert.deepEqual(await dialog(s).getByRole('button').allInnerTexts(), ['Look at the page again', 'Close']);
-  await press(s, 'Look at the page again');
+  await s.page.getByText('sluis did not confirm this step.').waitFor();
+  assert.match(await outcome(s), /All of it or a part of it may have happened[\s\S]*A part of sluis did not answer/);
+  assert.match(await focused(s), /^DIV sluis did not confirm/);
   await part(s, 'sign-ins').getByText('No sign-ins.').waitFor();
   assert.equal(names(s).filter((n) => n === 'confirmEnd').length, 1);
+});
+
+// Whatever the answer says, sluis can have written before it: only the person, read again, tells what is true.
+const refusals = [Reason.NOT_ALLOWED, Reason.OUTDATED, Reason.SIGN_IN_AGAIN, Reason.SELF, Reason.INVALID, Reason.GONE, Reason.BUSY, Reason.FAILED];
+const second = [
+  { call: 'confirmEnd', at: BOB, button: 'End everything', does: 'End everything', says: 'this step' },
+  { call: 'confirmHold', at: BOB, button: 'Block Bob Example', does: 'Block Bob Example', says: 'the block' },
+  { call: 'release', at: CAROL, button: 'Lift the block', does: 'Lift the block', says: 'the lifting of the block' },
+  { call: 'confirmRemovePasskey', at: BOB, button: /^Remove this passkey k7m2x9qa/, does: 'Remove this passkey', says: 'the removal of the passkey' },
+] as const;
+for (const step of second)
+  flow(`${step.call} refused for any reason: it may have happened, and the person is read again`, async (s) => {
+    for (const reason of refusals) {
+      s.fake.refuse(step.call, reason, { times: 1 });
+      await askFor(s, step.at, step.button);
+      if (step.call === 'confirmHold') await s.page.getByLabel('Why? Other operators see this.').fill('Laptop stolen');
+      const before = names(s).length;
+      await press(s, step.does);
+      await s.page.getByText(`sluis did not confirm ${step.says}. All of it or a part of it may have happened.`).waitFor();
+      await s.settled();
+      assert.equal(await dialog(s).count(), 0);
+      assert.deepEqual(
+        names(s)
+          .slice(before)
+          .filter((n) => /^(get|list)/.test(n))
+          .sort(),
+        ['getPerson', 'listLogouts', 'listPasskeys', 'listSignIns'],
+        Reason[reason],
+      );
+      // The next round asks from a page that was opened anew.
+      await s.page.goto(`${s.address}/fake/end`);
+    }
+  });
+
+flow('signed out, or another version, in the middle of a step: the page says that the step may have happened', async (s) => {
+  for (const reason of [Reason.REFRESH, Reason.SIGNED_OUT]) {
+    s.fake.refuse('confirmEnd', reason, { times: 1 });
+    await askFor(s, BOB, 'End everything');
+    await press(s, 'End everything');
+    await s.page.getByText('sluis did not confirm your last step. All of it or a part of it may have happened').waitFor();
+    assert.doesNotMatch(await s.page.locator('body').innerText(), /Bob/);
+    await s.page.goto(`${s.address}/fake/end`);
+  }
+  // A page that only read something says nothing of the kind.
+  await s.goto(BOB);
+  s.fake.signOutAll();
+  await part(s, 'passkeys').getByRole('button', { name: 'Read again' }).click();
+  await heading(s, 'You are signed out');
+  assert.doesNotMatch(await s.page.locator('body').innerText(), /did not confirm/);
 });
 
 flow('a question that was open for too long is read again before anything ends', async (s) => {
   await askFor(s, BOB, 'End everything');
   s.fake.expireHandles();
   await press(s, 'End everything');
-  await dialog(s).getByText('This is too old.').waitFor();
-  assert.equal(await dialog(s).getByRole('button', { name: 'End everything' }).count(), 0);
-  await press(s, 'Read again');
+  await s.page.getByText('sluis answered: "This is too old".').waitFor();
+  await s.button('See what is left and end it').click();
   await dialog(s).getByText('2 sign-ins with everything under them').waitFor();
   assert.equal(s.fake.person('corp/1042').signIns.length, 2);
 });
@@ -435,7 +555,10 @@ flow('when the ending fails after the block, the page says both, and asks for th
   await s.page.getByLabel('Why? Other operators see this.').fill('Laptop stolen');
   await press(s, 'Block Bob Example');
   await dialog(s).getByRole('heading', { name: 'End everything?' }).waitFor();
-  assert.match(await dialog(s).innerText(), /Bob Example is blocked\. Nothing has ended yet/);
+  assert.match(
+    await dialog(s).innerText(),
+    /Bob Example is blocked\. sluis did not confirm the ending of the sign-ins and agents\. All of it or a part of it may have happened/,
+  );
   await s.settled();
   assert.match(await dialog(s).innerText(), /The block, the passkeys and the settings/);
   assert.doesNotMatch(await dialog(s).innerText(), /Signing in goes on working/);
@@ -463,15 +586,14 @@ flow('a block that was refused before it began has changed nothing, and one that
   await s.page.getByLabel('Why? Other operators see this.').fill('Laptop stolen');
   await press(s, 'Block Bob Example');
   await dialog(s).getByText('Not known.').waitFor();
-  assert.doesNotMatch(await dialog(s).innerText(), /whether this happened/);
+  assert.doesNotMatch(await dialog(s).innerText(), /did not confirm/);
   await press(s, 'Try again');
   await s.settled();
   assert.equal(await s.page.getByLabel('Why? Other operators see this.').inputValue(), 'Laptop stolen');
   s.fake.refuse('confirmHold', Reason.UNAVAILABLE, { done: true });
   await press(s, 'Block Bob Example');
-  await dialog(s).getByText('It is not known whether this happened.').waitFor();
+  await s.page.getByText('sluis did not confirm the block.').waitFor();
   assert.ok(!names(s).includes('confirmEnd'));
-  await press(s, 'Look at the page again');
   await heading(s, 'Bob Example is blocked');
 });
 

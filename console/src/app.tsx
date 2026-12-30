@@ -15,20 +15,22 @@ import type { Search } from './words.ts';
 type Standing =
   | { is: 'starting'; finishing: boolean }
   | { is: 'in'; me: WhoAmIResponse }
-  | { is: 'out'; why: 'new' | 'ended' | 'left' | 'unfinished'; url?: string | undefined }
-  | { is: 'refused'; refusal: Refusal };
+  | { is: 'out'; why: 'new' | 'ended' | 'left' | 'unfinished'; url?: string | undefined; unsure?: boolean }
+  | { is: 'refused'; refusal: Refusal; unsure?: boolean };
 
-/** What /callback brought, taken out of the address before anything is drawn. `undefined` when this is another page. */
-export type Arrival = { back: CameBack | undefined } | undefined;
+/**
+ * What /callback brought, taken out of the address before anything is drawn. `undefined` when this is another page. Neither a code nor
+ * `gaveUp`: the page was loaded again after the code was taken, and only sluis knows whether the sign-in was finished.
+ */
+export type Arrival = { back: CameBack | undefined; gaveUp: boolean } | undefined;
 
 export function App({ arrival }: { arrival: Arrival }) {
   const [standing, setStanding] = useState<Standing>(() =>
-    arrival && !arrival.back ? { is: 'out', why: 'unfinished' } : { is: 'starting', finishing: arrival !== undefined },
+    arrival?.gaveUp ? { is: 'out', why: 'unfinished' } : { is: 'starting', finishing: arrival !== undefined },
   );
   const [route, setRoute] = useState<Route>(() => routeOf(location));
   const [search, setSearch] = useState<Search>({ words: '', blocked: false });
   const [turn, setTurn] = useState(0);
-  const started = useRef(false);
 
   const go = useCallback((address: string, replace = false) => {
     if (replace) history.replaceState(null, '', address);
@@ -45,17 +47,17 @@ export function App({ arrival }: { arrival: Arrival }) {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new turn is what asks again
   useEffect(() => {
-    // A code of a sign-in works once, so nothing here runs twice for one turn.
-    if (arrival && !arrival.back) return;
-    const finish = arrival?.back && !started.current ? arrival.back : undefined;
-    started.current = true;
+    if (arrival?.gaveUp) return;
+    // Whoever comes first takes the code away with it, however often this runs or the component is made.
+    const finish = arrival?.back;
+    if (arrival) arrival.back = undefined;
     (async () => {
       if (finish) await callApi(OperatorService.method.finishSignIn, finish);
       if (routeOf(location).page === 'callback') go(takePlace(), true);
       return callApi(OperatorService.method.whoAmI, {});
     })().then(
       (me) => setStanding({ is: 'in', me }),
-      (e: unknown) => setStanding(standingOf(refusalOf(e), 'new')),
+      (e: unknown) => setStanding(standingOf(refusalOf(e), arrival ? 'unfinished' : 'new')),
     );
   }, [turn]);
 
@@ -73,7 +75,8 @@ export function App({ arrival }: { arrival: Arrival }) {
         return await callApi(method, input, signal);
       } catch (e) {
         // Signed out, or another version: this holds for the whole console, and nothing of a person stays on the screen.
-        if (e instanceof Refusal && (e.reason === Reason.SIGNED_OUT || e.reason === Reason.REFRESH)) setStanding(standingOf(e, 'ended'));
+        if (e instanceof Refusal && (e.reason === Reason.SIGNED_OUT || e.reason === Reason.REFRESH))
+          setStanding({ ...standingOf(e, 'ended'), unsure: CHANGES.has(method.name) });
         throw e;
       }
     },
@@ -110,10 +113,11 @@ export function App({ arrival }: { arrival: Arrival }) {
           <Waiting>One moment…</Waiting>
         </main>
       )}
-      {standing.is === 'out' && <SignedOut why={standing.why} url={standing.url} signIn={signIn} />}
+      {standing.is === 'out' && <SignedOut why={standing.why} url={standing.url} unsure={standing.unsure} signIn={signIn} />}
       {standing.is === 'refused' && (
         <main id="main">
           <h1 tabIndex={-1}>The console of sluis</h1>
+          {standing.unsure && <Unsure />}
           <RefusalBox
             refusal={standing.refusal}
             signIn={signIn}
@@ -128,7 +132,14 @@ export function App({ arrival }: { arrival: Arrival }) {
   );
 }
 
-function standingOf(refusal: Refusal, why: 'new' | 'ended'): Standing {
+/** The calls that change something for a person. */
+const CHANGES = new Set(['ConfirmEnd', 'ConfirmHold', 'Release', 'ConfirmRemovePasskey']);
+
+function Unsure() {
+  return <p className="note">sluis did not confirm your last step. All of it or a part of it may have happened: look at the person again before you go on.</p>;
+}
+
+function standingOf(refusal: Refusal, why: 'new' | 'ended' | 'unfinished'): Standing & { is: 'out' | 'refused' } {
   return refusal.reason === Reason.SIGNED_OUT ? { is: 'out', why } : { is: 'refused', refusal };
 }
 
@@ -226,7 +237,9 @@ function Frame({ onLeft, children }: { onLeft: (url: string | undefined) => void
         <p>
           {fresh && fresh > now
             ? `You can end, block and remove until ${clock(fresh)}. After that, sluis asks you to sign in again first.`
-            : 'Before you can end, block or remove something, sluis asks you to sign in again.'}
+            : fresh
+              ? 'Before you can end, block or remove something, sluis asks you to sign in again.'
+              : 'sluis can ask you to sign in again before you end, block or remove something.'}
         </p>
         <p>Times are in your time zone, {zone()}.</p>
       </footer>
@@ -238,10 +251,11 @@ const OUT = {
   new: { title: 'Sign in', text: 'This is the console of sluis, for operators. You sign in as at every other program.' },
   ended: { title: 'You are signed out', text: 'Your sign-in at the console has ended. Sign in to go on. You come back to the page where you were.' },
   left: { title: 'You are signed out', text: 'You are signed out of the console.' },
-  unfinished: { title: 'The sign-in was not finished', text: 'You are not signed in. Nothing was changed. You can try again.' },
+  unfinished: { title: 'The sign-in was not finished', text: 'Nothing was changed. You can try again. If it always ends here, you may not use this console.' },
 } as const;
 
-function SignedOut({ why, url, signIn }: { why: keyof typeof OUT; url: string | undefined; signIn: (again: boolean) => Promise<void> }) {
+function SignedOut(props: { why: keyof typeof OUT; url: string | undefined; unsure: boolean | undefined; signIn: (again: boolean) => Promise<void> }) {
+  const { why, url, unsure, signIn } = props;
   const [refusal, setRefusal] = useState<Refusal>();
   const { working, run } = useStep();
   const start = () =>
@@ -253,6 +267,7 @@ function SignedOut({ why, url, signIn }: { why: keyof typeof OUT; url: string | 
     <main id="main">
       <h1 tabIndex={-1}>{OUT[why].title}</h1>
       <p>{OUT[why].text}</p>
+      {unsure && <Unsure />}
       {url && (
         <p>
           This browser may still be signed in at sluis, and the next sign-in can then ask for nothing. <a href={url}>End the sign-in of this browser</a>, with
