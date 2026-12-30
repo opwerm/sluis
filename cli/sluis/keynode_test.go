@@ -409,3 +409,32 @@ func TestKeyRevokeOfANodeWithoutASlotMap(t *testing.T) {
 		}
 	}
 }
+
+// Data keys that key@ could not count are not said to be none: the command stops with its own reason, and goes on only with the flag.
+//
+// verifies: REQ-KEYS-365
+func TestKeyRevokeStopsWhenTheKeysCouldNotBeCounted(t *testing.T) {
+	f := &fakeNodeAdmin{node: stolenNode()}
+	f.node.KeysUncounted = true
+	ta, run := withdrawApp(t, f)
+	args := []string{"--node", "core2", "--reason", "lost-board", "--confirm-node", "core2"}
+	if code := run(args...); code != 3 || f.got != nil {
+		t.Fatalf("exit %d, delivered %t", code, f.got != nil)
+	}
+	say := ta.err.String()
+	for _, want := range []string{"would be lost with it: not counted", "the data keys could not be counted", "Nothing was done", "--even-if-keys-are-lost"} {
+		if !strings.Contains(say, want) {
+			t.Errorf("stderr does not say %q: %s", want, say)
+		}
+	}
+	if strings.Contains(say, "would be lost with it: 0") {
+		t.Errorf("stderr says that nothing is lost: %s", say)
+	}
+	if code := run(append(args, "--even-if-keys-are-lost", "--output", "json")...); code != 0 || !f.even {
+		t.Fatalf("with the flag: exit %d, the flag passed on %t; %s", code, f.even, ta.err.String())
+	}
+	r, _ := ta.object(t)["revoke"].(map[string]any)
+	if n, _ := r["node"].(map[string]any); n["keys_uncounted"] != true {
+		t.Errorf("the object = %v", r)
+	}
+}

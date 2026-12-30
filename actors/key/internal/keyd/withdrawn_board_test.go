@@ -526,3 +526,33 @@ func TestDescribeNodeTellsWhichLostKeysARestoreCanBringBack(t *testing.T) {
 		})
 	}
 }
+
+// A store that does not list the data keys is not the same as one that holds none to be lost: the answer says that nothing was counted,
+// for every listing that the count makes, and the withdrawal itself is refused unless the caller accepts that.
+//
+// verifies: REQ-KEYS-365
+func TestDescribeNodeSaysThatTheKeysCouldNotBeCounted(t *testing.T) {
+	for name, fail := range map[string]func(f *fakeStore){
+		"the tenants": func(f *fakeStore) { f.failTenants = true },
+		"the wraps":   func(f *fakeStore) { f.failKind = "data-key-wrap" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newThreeNodes(t)
+			m.settle(t)
+			fail(m.e.store)
+			for _, wait := range []uint32{0, 1} {
+				d := m.a.describeAfter(t, m.gone, wait)
+				if !d.GetKeysUncounted() || d.GetKeysLost() != 0 || d.GetMayFall() || d.GetRecipient() != m.gone {
+					t.Fatalf("wait %d: DescribeNode = %v", wait, d)
+				}
+			}
+			_, err := m.a.revoke(withdrawal([]string{m.gone}))
+			wantRefusal(t, err, connect.CodeUnavailable, reasonStore)
+			m.a.revokeAnyway(t, withdrawal([]string{m.gone}))
+			m.e.store.failTenants, m.e.store.failKind = false, ""
+			if d := m.a.describeAfter(t, m.gone, 0); d.GetKeysUncounted() {
+				t.Fatalf("DescribeNode with the store back = %v", d)
+			}
+		})
+	}
+}

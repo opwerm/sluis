@@ -120,6 +120,9 @@ message DescribeNodeResponse {
   // Of keys_lost, those that have a wrap for a recovery key of the KeyPlan, made by a node that it lists. Only these can come back, by a
   // restore with that key. Whether such a wrap opens is known only then: a node that was stolen may have made it.
   uint32 keys_recoverable = 18;
+  // The store did not list the data keys, so nothing is known about what would be lost: keys_lost, lost, keys_recoverable and may_fall say
+  // nothing then. It is no "nothing is lost".
+  bool keys_uncounted = 19;
 }
 
 // RevokeResponse says what key@ did with each key the declaration names. A declaration that a store@ failure stopped
