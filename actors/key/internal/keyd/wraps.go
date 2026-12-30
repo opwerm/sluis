@@ -292,15 +292,27 @@ func (s *Server) getWrap(ctx context.Context, tenant, id string) (wrapItem, bool
 }
 
 // listWraps returns the wraps of a tenant ("" for the boundary's own purposes), of one purpose when purpose is set, over every
-// page. It does not ask by an index: an item counts by its address, with or without its index rows.
+// page. It does not ask by an index: an item counts by its address, with or without its index rows. The error of a page that fails
+// names the tenant and the page, by the name of the item that it comes after.
 func (s *Server) listWraps(ctx context.Context, tenant, purpose string, more ...store.ListOption) ([]wrapItem, error) {
 	var out []wrapItem
-	token := ""
+	token, last := "", ""
 	for {
 		opts := append([]store.ListOption{store.PageSize(200), store.PageToken(token)}, more...)
 		items, next, err := s.wraps.List(ctx, tenant, opts...)
 		if err != nil {
-			return nil, err
+			page := "the first page"
+			if last != "" {
+				page = fmt.Sprintf("the page after the item %q", last)
+			}
+			of := "of the boundary"
+			if tenant != "" {
+				of = fmt.Sprintf("of the tenant %q", tenant)
+			}
+			return nil, fmt.Errorf("list the data key wraps %s, %s: %w", of, page, err)
+		}
+		if len(items) > 0 {
+			last = items[len(items)-1].ID
 		}
 		for _, it := range items {
 			if it.Tenant == tenant && (purpose == "" || strings.HasPrefix(it.ID, purpose+"/")) { // only items of exactly this tenant count
