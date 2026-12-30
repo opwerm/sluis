@@ -233,11 +233,14 @@ func TestTheKeysWithoutAnOwnWrapComeFirst(t *testing.T) {
 			}
 			m.settle(t)
 			m.a = m.a.restarted()
+			// The server is at work: its passes read the limit and what they have looked at with this lock held.
+			m.a.srv.rewrapMu.Lock()
 			opens := 4
 			if spoiled {
 				opens = len(m.e.keysOfWraps(t)) - len(m.a.srv.checked) // enough for all the others
 			}
 			m.a.srv.cfg.RewrapOpens = opens
+			m.a.srv.rewrapMu.Unlock()
 			if _, err := m.c.use(last); err != nil {
 				t.Fatal(err)
 			}
