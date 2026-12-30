@@ -1521,15 +1521,17 @@ actions:
   - {<<: *entry, name: entry.passkeys_add, example: {caller: harness-forwarder, operation: passkeys_add, activity: {id: 2}, sluis: {route: passkeys_add, http_status: 302}}}
   - {<<: *entry, name: entry.passkeys_register, example: {caller: harness-forwarder, operation: passkeys_register, activity: {id: 1}, sluis: {route: passkeys_register, http_status: 200}}}
   - {<<: *entry, name: entry.passkeys_signin, example: {caller: harness-forwarder, operation: passkeys_signin, activity: {id: 1}, sluis: {route: passkeys_signin, http_status: 200}}}
-  # A health request that is refused; an answered probe writes no record (ADR 0030, REQ-AUDIT-161).
-  - {<<: *entry, name: entry.health, example: {caller: harness-forwarder, operation: health, activity: {id: 2}, status: failure, status_code: method, sluis: {route: health, http_status: 405}}}
+  # A health request that is refused; an answered probe writes no record (ADR 0030, REQ-AUDIT-161). On the console front the refusals
+  # that no limit has admitted share a record past the first ten of a kind in a minute (actors/entry/src/refusals.rs): `suppressed` is
+  # their number and `window_s` the longest time they came in.
+  - {<<: *entry, name: entry.health, fields: &entry_many {route: {type: word, required: true}, http_status: {type: uint, required: true}, grant_type: {type: word}, suppressed: {type: uint}, window_s: {type: uint}}, example: {caller: harness-forwarder, operation: health, activity: {id: 2}, status: failure, status_code: method, sluis: {route: health, http_status: 405}}}
   - {<<: *entry, name: entry.unrouted, example: {caller: harness-forwarder, operation: unrouted, activity: {id: 2}, status: failure, status_code: route, sluis: {route: unrouted, http_status: 404}}}
   - {<<: *entry, name: entry.kv, example: {caller: harness-forwarder, operation: kv, activity: {id: 1}, sluis: {route: kv, http_status: 200}}}
   - {<<: *entry, name: entry.sessions_api, example: {caller: harness-forwarder, operation: sessions_api, activity: {id: 1}, sluis: {route: sessions_api, http_status: 200}}}
   - {<<: *entry, name: entry.persons_api, example: {caller: harness-forwarder, operation: persons_api, activity: {id: 1}, sluis: {route: persons_api, http_status: 200}}}
-  - {<<: *entry, name: entry.console_api, example: {caller: harness-forwarder, operation: console_api, activity: {id: 1}, sluis: {route: console_api, http_status: 200}}}
+  - {<<: *entry, name: entry.console_api, fields: *entry_many, example: {caller: harness-forwarder, operation: console_api, activity: {id: 1}, status: failure, status_code: console_version, sluis: {route: console_api, http_status: 400, suppressed: 230, window_s: 60}}}
   # A request for a page of the console that is refused; an answered file writes no record, like a health probe.
-  - {<<: *entry, name: entry.console_page, example: {caller: harness-forwarder, operation: console_page, activity: {id: 2}, status: failure, status_code: method, sluis: {route: console_page, http_status: 405}}}
+  - {<<: *entry, name: entry.console_page, fields: *entry_many, example: {caller: harness-forwarder, operation: console_page, activity: {id: 2}, status: failure, status_code: method, sluis: {route: console_page, http_status: 405}}}
   - {<<: *entry, name: entry.search, example: {caller: harness-forwarder, operation: search, activity: {id: 1}, sluis: {route: search, http_status: 200}}}
 
   # reader (actors/reader/src/audit.rs): at most 16 tenants for one search.

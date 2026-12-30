@@ -1,6 +1,7 @@
 //! The audit of every request (ADR 0028 "Four pieces"; 0030 "The class mapping").
 //!
-//! One record per request, answered or refused, through the emitter of the kit. The record names
+//! One record per request, answered or refused, through the emitter of the kit; past a rate, refusals of the console front that no limit
+//! has admitted share one ([`crate::refusals`]). The record names
 //! the route, the method class, the HTTP status and a closed reason. It never holds a path, a
 //! query, a header, a cookie or a parameter value: those come from outside and `entry` does not
 //! repeat them. The correlation id of the request is in `metadata.correlation_uid`.
@@ -9,6 +10,8 @@
 //! `emit`: the transport has accepted the record when the answer leaves. A failed emit is logged
 //! with its Connect code and does not turn an answer into a refusal; the spool is the durable
 //! buffer, and a down spool is an alarm, not a reason to stop the edge.
+
+use std::time::Duration;
 
 use serde_json::{Map, Value};
 use sluis_audit::{Action, Config, Emitter, Event, Status};
@@ -29,6 +32,8 @@ pub(crate) struct Request<'a> {
     pub grant: &'a str,
     /// The number of parameters of an authorization request that were read and ignored; never their names.
     pub ignored: Option<usize>,
+    /// The record is of this many refusals of one kind, which had none of their own in a window of this length ([`crate::refusals`]).
+    pub more: Option<(u64, Duration)>,
     pub correlation: &'a str,
 }
 
@@ -60,6 +65,10 @@ impl Auditor {
         }
         if let Some(n) = r.ignored {
             sluis.insert("ignored_parameters".into(), Value::from(n));
+        }
+        if let Some((n, window)) = r.more {
+            sluis.insert("suppressed".into(), Value::from(n));
+            sluis.insert("window_s".into(), Value::from(window.as_secs()));
         }
         let ev = Event {
             action: Action {

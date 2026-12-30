@@ -132,11 +132,12 @@ pub async fn serve(cfg: Config, shutdown: impl Future<Output = ()> + Send) -> an
             resolve: Arc::new(sluis_registry::name_for_uid),
             own_block,
         },
+        crate::refusals::WINDOW,
     )
     .await
 }
 
-/// [`serve`] with a uid table of a test's own. Test builds only.
+/// [`serve`] with a uid table of a test's own, and with the length of the window in which refusals share a record. Test builds only.
 ///
 /// # Errors
 ///
@@ -147,6 +148,7 @@ pub async fn serve_with(
     shutdown: impl Future<Output = ()> + Send,
     own_block: u32,
     resolve: impl Fn(u32) -> Option<(&'static str, u32)> + Send + Sync + 'static,
+    window: Duration,
 ) -> anyhow::Result<()> {
     serve_inner(
         cfg,
@@ -155,6 +157,7 @@ pub async fn serve_with(
             resolve: Arc::new(resolve),
             own_block,
         },
+        window,
     )
     .await
 }
@@ -163,6 +166,7 @@ async fn serve_inner(
     cfg: Config,
     shutdown: impl Future<Output = ()> + Send,
     peers: Peers,
+    window: Duration,
 ) -> anyhow::Result<()> {
     let audit = Auditor::new(sluis_audit::Config {
         actor: "entry".into(),
@@ -189,9 +193,15 @@ async fn serve_inner(
 
     let graceful = GracefulShutdown::new();
     tokio::pin!(shutdown);
+    // The first tick comes after a whole window: one that came at once would begin the count anew behind the first requests.
+    let mut windows = tokio::time::interval_at(tokio::time::Instant::now() + window, window);
     let result = loop {
         tokio::select! {
             () = &mut shutdown => break Ok(()),
+            _ = windows.tick() => {
+                let state = Arc::clone(&state);
+                tokio::spawn(async move { state.end_refusals(window).await });
+            }
             accepted = listener.accept() => match accepted {
                 Ok((stream, _)) => accept(stream, &state, &peers, &graceful),
                 Err(e) => break Err(e).context("accept"),
@@ -205,6 +215,13 @@ async fn serve_inner(
         .is_err()
     {
         tracing::warn!("requests still running after the grace period");
+    }
+    // What the last window counted has its record too.
+    if tokio::time::timeout(GRACE, state.end_refusals(window))
+        .await
+        .is_err()
+    {
+        tracing::warn!("the refusals of the last window are not all recorded");
     }
     result
 }

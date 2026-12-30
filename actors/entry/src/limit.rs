@@ -15,6 +15,7 @@
 //!   (REQ-SEC-017).
 //! - **The address is counted before the client.** A source past its own bound is refused before it is charged to a client, so
 //!   one address cannot empty the bucket of a client for the others.
+//! - **The console** has a bucket for each sign-in that `session` has accepted, in the memory of this process ([`crate::known`]).
 //! - **A refusal** is `RATE_LIMITED`: HTTP 429 with the fixed body and `Retry-After`, the same for every limit and every
 //!   subject. The word of the limit that refused goes to the audit record only (`status_code`).
 //! - **One write per admit.** The first state of a bucket is created, and each admit after it is one conditional update. A
@@ -40,6 +41,7 @@ use sluis_store::{Kind, Store};
 use tokio::sync::Mutex;
 
 use crate::Sockets;
+use crate::known::{Counted, Known};
 use crate::refuse::Refuse;
 
 /// The label of the keyed hash of a source address. key@ binds it into the input, so no other use of the `mac` key makes
@@ -78,6 +80,7 @@ pub(crate) enum Limit {
     KvAddress,
     SessionsAddress,
     ConsoleAddress,
+    ConsoleSignIn,
 }
 
 impl Limit {
@@ -95,6 +98,7 @@ impl Limit {
             Self::KvAddress => "kv-address",
             Self::SessionsAddress => "sessions-address",
             Self::ConsoleAddress => "console-address",
+            Self::ConsoleSignIn => "console-sign-in",
         }
     }
 
@@ -114,6 +118,7 @@ impl Limit {
                 Self::KvAddress => "rate_kv_address",
                 Self::SessionsAddress => "rate_sessions_address",
                 Self::ConsoleAddress => "rate_console_address",
+                Self::ConsoleSignIn => "rate_console_sign_in",
             },
         )
     }
@@ -130,7 +135,8 @@ impl Limit {
             Self::DeviceUserCode => l.device_user_code,
             Self::KvAddress => l.kv_address,
             Self::SessionsAddress => l.sessions_address,
-            Self::ConsoleAddress => l.console_address,
+            // One number for both: what one operator may do does not depend on how `entry` counts it.
+            Self::ConsoleAddress | Self::ConsoleSignIn => l.console_address,
         }
     }
 }
@@ -223,6 +229,8 @@ pub(crate) struct Limiter {
     keys: KeyServiceClient<sluis_kit::Transport>,
     settings: Mutex<Option<(Instant, Settings)>>,
     seen: StdMutex<HashMap<String, Seen>>,
+    /// The sign-ins at the console with a bucket of their own.
+    pub(crate) known: Known,
 }
 
 impl Limiter {
@@ -236,7 +244,31 @@ impl Limiter {
             keys: KeyServiceClient::new(key.transport(), key.config()),
             settings: Mutex::new(None),
             seen: StdMutex::new(HashMap::new()),
+            known: Known::new(),
         }
+    }
+
+    /// Counts a call of the API of the console: by its sign-in when `session` has accepted that one before, and by the source address
+    /// otherwise. A known sign-in does not look at the bucket of the address, which a stranger there can have emptied.
+    ///
+    /// # Errors
+    ///
+    /// As [`Limiter::address`].
+    pub(crate) async fn console(
+        &self,
+        headers: &HeaderMap,
+        cookie: Option<&str>,
+    ) -> Result<(), Denied> {
+        if let Some(cookie) = cookie {
+            let limit = Limit::ConsoleSignIn;
+            let rate = limit.rate(&self.settings().await?.limits);
+            match self.known.count(cookie, rate, now_ms()) {
+                Counted::Admitted => return Ok(()),
+                Counted::Over => return Err(limit.over()),
+                Counted::Unknown => {}
+            }
+        }
+        self.address(Limit::ConsoleAddress, headers).await
     }
 
     /// Counts a request against the source address of `limit`. A request that carries no usable address is not counted.

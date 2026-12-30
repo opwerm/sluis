@@ -2275,8 +2275,8 @@ type RateBound struct {
 	// `/sluis.persons.v2alpha1.PersonsService/<Method>`) per source address, every method of both in one bucket. `entry` reads
 	// nothing of the token, so there is no limit by client.
 	SessionsAddress *RateLimit `protobuf:"bytes,10,opt,name=sessions_address,json=sessionsAddress,proto3" json:"sessions_address,omitempty"`
-	// The API of the console (`/api/` on the console's host, ADR 0111) per source address, every method in one bucket. `entry` opens
-	// no cookie, so there is no limit by operator.
+	// The API of the console (`/api/` on the console's host, ADR 0111) per source address, every method in one bucket. A sign-in
+	// that `session` has accepted has a bucket of its own with the same limit, and leaves the one of the address alone.
 	ConsoleAddress *RateLimit `protobuf:"bytes,11,opt,name=console_address,json=consoleAddress,proto3" json:"console_address,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache

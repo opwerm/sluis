@@ -1156,7 +1156,15 @@ async fn up_as(table: Table) -> Up {
     up_front(table, Front::Identity).await
 }
 
+/// A window that no test lives to see the end of.
+const LONG: Duration = Duration::from_secs(3600);
+
 async fn up_front(table: Table, front: Front) -> Up {
+    up_window(table, front, LONG).await
+}
+
+/// `window` is the time in which refusals share a record.
+async fn up_window(table: Table, front: Front, window: Duration) -> Up {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     let fake = Arc::new(Fake::default());
@@ -1241,6 +1249,7 @@ async fn up_front(table: Table, front: Front) -> Up {
         },
         0,
         table,
+        window,
     ));
     for s in [
         &sockets.reader,
@@ -4222,6 +4231,7 @@ async fn a_socket_mode_that_gives_anything_to_others_is_refused_at_start() {
             std::future::pending(),
             0,
             me_as("harness-forwarder", 0),
+            LONG,
         )
         .await
         .unwrap_err();
@@ -4235,6 +4245,7 @@ async fn a_socket_mode_that_gives_anything_to_others_is_refused_at_start() {
         std::future::pending(),
         0,
         me_as("harness-forwarder", 0),
+        LONG,
     )
     .await
     .unwrap_err();
@@ -6798,9 +6809,8 @@ async fn the_console_front_serves_the_bundle_and_the_page_for_every_other_addres
         ),
         // Nothing of these is a name of the table, so each is the page and never a file or a list of files.
         ("/assets", page, HTML, "no-store"),
-        ("/assets/", page, HTML, "no-store"),
         (
-            "/assets/../third-party-licences.txt",
+            "/people/../third-party-licences.txt",
             page,
             HTML,
             "no-store",
@@ -6830,6 +6840,18 @@ async fn the_console_front_serves_the_bundle_and_the_page_for_every_other_addres
     assert!(up.fake.emitted.lock().unwrap().is_empty());
     assert!(console_calls(&up).is_empty());
 
+    // Below the assets there is a file or nothing: a page of an older bundle hears that its script is gone.
+    for path in [
+        "/assets/app-fedcba9876543210.js",
+        "/assets/",
+        "/assets/../third-party-licences.txt",
+    ] {
+        let r = http(&up, "GET", path, &[], b"").await;
+        assert_eq!(r.status, 404, "{path}");
+        assert_eq!(r.h("content-type"), Some("application/problem+json"));
+        assert_eq!(r.h("cache-control"), Some("no-store"), "{path}");
+        assert_eq!(last_record(&up)["status_code"], "file");
+    }
     for method in ["POST", "PUT", "DELETE", "OPTIONS"] {
         let r = http(&up, method, "/", &[], b"").await;
         assert_eq!(r.status, 405, "{method}");
@@ -6937,7 +6959,6 @@ async fn the_console_front_refuses_what_is_no_call_of_its_pages() {
     let good: [(&str, &str); 4] = [JSON, VERSION, ORIGIN, SAME];
     let query = format!("{LIST_PEOPLE}?x=1");
     let big = vec![b' '; 70_000];
-    let long = format!("__Host-sluis_console={}", "a".repeat(4097));
     type Case<'a> = (
         &'a str,
         &'a str,
@@ -6946,7 +6967,7 @@ async fn the_console_front_refuses_what_is_no_call_of_its_pages() {
         u16,
         &'a str,
     );
-    let cases: [Case; 18] = [
+    let cases: [Case; 17] = [
         ("GET", LIST_PEOPLE, &good, b"", 405, "REASON_FAILED"),
         ("HEAD", LIST_PEOPLE, &good, b"", 405, ""),
         ("PUT", LIST_PEOPLE, &good, b"{}", 405, "REASON_FAILED"),
@@ -7018,14 +7039,6 @@ async fn the_console_front_refuses_what_is_no_call_of_its_pages() {
         ("POST", LIST_PEOPLE, &good, b"", 400, "REASON_INVALID"),
         ("POST", LIST_PEOPLE, &good, &big, 413, "REASON_FAILED"),
         ("POST", &query, &good, b"{}", 400, "REASON_INVALID"),
-        (
-            "POST",
-            LIST_PEOPLE,
-            &[JSON, VERSION, ORIGIN, ("Cookie", &long)],
-            b"{}",
-            400,
-            "REASON_INVALID",
-        ),
         (
             "POST",
             "/api/sluis.persons.v2alpha1.PersonsService/Hold",
@@ -7141,6 +7154,237 @@ async fn a_flood_on_the_api_of_the_console_from_one_address_is_refused_after_its
     assert_eq!(console_calls(&up).len(), 3);
 }
 
+/// A stranger behind the address of an operator empties the bucket of the address. The operator goes on working, because `session` has
+/// accepted their sign-in, and a cookie that nobody accepted opens nothing.
+///
+/// verifies: REQ-SEC-054
+#[tokio::test]
+async fn a_stranger_at_the_same_address_does_not_lock_an_operator_out() {
+    let up = console_front().await;
+    let who = "/api/sluis.console.v2alpha1.OperatorService/WhoAmI";
+    let finish = "/api/sluis.console.v2alpha1.OperatorService/FinishSignIn";
+    *up.fake.rate_bound.lock().unwrap() = Some(RateBound {
+        console_address: lim(3, 3600),
+        ..RateBound::default()
+    });
+    let call = async |path: &str, cookie: Option<&str>| {
+        let cookie = cookie.map(|c| format!("__Host-sluis_console={c}"));
+        let mut h = vec![JSON, VERSION, ORIGIN, SAME, (XFF, A)];
+        if let Some(c) = &cookie {
+            h.push(("Cookie", c));
+        }
+        http(&up, "POST", path, &h, b"{}").await.status
+    };
+    // The operator, and a new sign-in, whose cookie the fake sets: `a.b`.
+    assert_eq!(call(who, Some("op.1")).await, 200);
+    assert_eq!(call(finish, None).await, 200);
+    // The stranger, until the address has nothing left.
+    *up.fake.error.lock().unwrap() = Some((ErrorCode::Unauthenticated, "REASON_SIGNED_OUT"));
+    assert_eq!(call(who, Some("str.1")).await, 401);
+    assert_eq!(call(who, Some("str.1")).await, 429);
+    assert_eq!(call(who, None).await, 429);
+    *up.fake.error.lock().unwrap() = None;
+    assert_eq!(call(who, Some("str.2")).await, 429);
+
+    // Each sign-in has the same limit for itself, over every method.
+    for cookie in ["op.1", "a.b"] {
+        for path in [LIST_PEOPLE, who, LIST_PEOPLE] {
+            assert_eq!(call(path, Some(cookie)).await, 200, "{cookie}");
+        }
+        assert_eq!(call(who, Some(cookie)).await, 429, "{cookie}");
+        assert_eq!(last_record(&up)["status_code"], "rate_console_sign_in");
+    }
+    assert_eq!(up.fake.calls.lock().unwrap().console.len(), 9);
+    // No bucket of the store names a sign-in, and no record holds a cookie.
+    let all = serde_json::to_string(&*up.fake.emitted.lock().unwrap()).unwrap();
+    for word in ["op.1", "a.b", "str.1"] {
+        assert!(!all.contains(word), "{word}");
+    }
+}
+
+/// After a sign-out, and after a refusal that says "signed out", the cookie counts by the address, as any other.
+///
+/// verifies: REQ-SEC-054
+#[tokio::test]
+async fn a_sign_in_that_has_ended_counts_by_the_address_again() {
+    let up = console_front().await;
+    let who = "/api/sluis.console.v2alpha1.OperatorService/WhoAmI";
+    let out = "/api/sluis.console.v2alpha1.OperatorService/SignOut";
+    *up.fake.rate_bound.lock().unwrap() = Some(RateBound {
+        console_address: lim(3, 3600),
+        ..RateBound::default()
+    });
+    let call = async |path: &str| {
+        let h = [
+            JSON,
+            VERSION,
+            ORIGIN,
+            SAME,
+            (XFF, A),
+            ("Cookie", "__Host-sluis_console=op.1"),
+        ];
+        http(&up, "POST", path, &h, b"{}").await.status
+    };
+    assert_eq!(call(who).await, 200, "by the address");
+    assert_eq!(call(out).await, 200, "by the sign-in");
+    assert_eq!(call(who).await, 200, "by the address, and known again");
+    *up.fake.error.lock().unwrap() = Some((ErrorCode::Unauthenticated, "REASON_SIGNED_OUT"));
+    assert_eq!(call(who).await, 401, "by the sign-in, which has ended");
+    assert_eq!(call(who).await, 401, "by the address, the last one");
+    assert_eq!(call(who).await, 429);
+    assert_eq!(last_record(&up)["status_code"], "rate_console_address");
+}
+
+/// What the console front refuses before a limit admits it has a few records and then one with a number, so that nobody can fill the audit
+/// log for nothing. The calls that a limit has admitted keep a record each.
+///
+/// verifies: REQ-SEC-055
+#[tokio::test]
+async fn many_refusals_before_the_count_make_one_record() {
+    let table = || me_as("harness-forwarder", 0);
+    let mut up = up_window(table(), Front::Console, LONG).await;
+    let records = |up: &Up| up.fake.emitted.lock().unwrap().clone();
+    let from = (XFF, A);
+    for _ in 0..30 {
+        let r = http(&up, "POST", LIST_PEOPLE, &[JSON, from], b"{}").await;
+        assert_eq!(
+            (r.status, page_reason(&r).as_str()),
+            (400, "REASON_REFRESH")
+        );
+    }
+    assert_eq!(records(&up).len(), 10);
+    // Each kind has its own few: the cross-site call, the unknown method, the wrong one, and those of the pages.
+    let cross = [
+        JSON,
+        VERSION,
+        ORIGIN,
+        ("Sec-Fetch-Site", "cross-site"),
+        from,
+    ];
+    for _ in 0..12 {
+        http(&up, "POST", LIST_PEOPLE, &cross, b"{}").await;
+        http(&up, "POST", "/api/x", &[from], b"{}").await;
+        http(&up, "DELETE", LIST_PEOPLE, &[from], b"").await;
+        http(&up, "PUT", LIST_PEOPLE, &[from], b"").await;
+        http(&up, "POST", "/", &[from], b"").await;
+        http(&up, "GET", "/assets/x", &[from], b"").await;
+        http(&up, "POST", "/healthz", &[from], b"").await;
+    }
+    // DELETE and PUT are one kind, so these are six.
+    assert_eq!(records(&up).len(), 10 + 6 * 10);
+    // An operator's calls are neither limited nor left out of the log.
+    for _ in 0..12 {
+        let r = http(
+            &up,
+            "POST",
+            LIST_PEOPLE,
+            &[JSON, VERSION, ORIGIN, SAME, from],
+            b"{}",
+        )
+        .await;
+        assert_eq!(r.status, 200);
+    }
+    let before = records(&up);
+    assert_eq!(before.len(), 70 + 12);
+    assert!(
+        before
+            .iter()
+            .all(|r| r["unmapped"]["sluis"]["suppressed"].is_null())
+    );
+
+    // The stop ends the window: what was counted has its record.
+    drop(up._stop.pop());
+    let after = until(&up, 82 + 7).await;
+    let mut sums: Vec<_> = after[82..]
+        .iter()
+        .map(|r| {
+            let own = &r["unmapped"]["sluis"];
+            assert_eq!(own["window_s"], 3600);
+            assert_eq!(r["status_id"], 2, "a failure");
+            (
+                own["route"].as_str().unwrap().to_owned(),
+                r["status_code"].as_str().unwrap().to_owned(),
+                own["suppressed"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    sums.sort();
+    let want = [
+        ("console_api", "console_version", 20),
+        ("console_api", "cross_site", 2),
+        ("console_api", "method", 14),
+        ("console_api", "route", 2),
+        ("console_page", "file", 2),
+        ("console_page", "method", 2),
+        ("health", "method", 2),
+    ];
+    assert_eq!(sums, want.map(|(a, b, n)| (a.to_owned(), b.to_owned(), n)));
+}
+
+/// Waits for `n` records.
+async fn until(up: &Up, n: usize) -> Vec<Value> {
+    for _ in 0..500 {
+        let recs = up.fake.emitted.lock().unwrap().clone();
+        if recs.len() >= n {
+            return recs;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!(
+        "{} records and not {n}",
+        up.fake.emitted.lock().unwrap().len()
+    );
+}
+
+/// The window ends by itself too, and the identity front has a record for each refusal as before.
+///
+/// verifies: REQ-SEC-055
+#[tokio::test]
+async fn the_window_of_the_refusals_ends_by_the_clock_and_is_the_console_fronts_alone() {
+    let window = Duration::from_secs(1);
+    let up = up_window(me_as("harness-forwarder", 0), Front::Console, window).await;
+    // Many at once, so that some window has more than its few.
+    for _ in 0..200 {
+        http(&up, "GET", "/api", &[], b"").await;
+    }
+    let mut seen = 0;
+    for _ in 0..500 {
+        let recs = up.fake.emitted.lock().unwrap().clone();
+        seen = recs
+            .iter()
+            .map(|r| r["unmapped"]["sluis"]["suppressed"].as_u64().unwrap_or(1))
+            .sum();
+        if seen == 200 {
+            assert!(recs.len() < 200, "{} records", recs.len());
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(seen, 200, "every refusal is in a record");
+
+    let up = up_window(me_as("harness-forwarder", 0), Front::Identity, window).await;
+    for _ in 0..30 {
+        assert_eq!(http(&up, "GET", "/nowhere", &[], b"").await.status, 404);
+    }
+    assert_eq!(up.fake.emitted.lock().unwrap().len(), 30);
+}
+
+/// A cookie that no sluis set, or two of one name, do not stop the way to a new sign-in: `console` hears that there is one and takes it
+/// away.
+#[tokio::test]
+async fn a_bad_cookie_reaches_the_console_as_an_empty_one() {
+    let up = console_front().await;
+    let start = "/api/sluis.console.v2alpha1.OperatorService/StartSignIn";
+    let empty = "__Host-sluis_console=";
+    let long = format!("{empty}{}", "a".repeat(4097));
+    let two = format!("{empty}a.b; {empty}a.c");
+    for (cookie, want) in [(&long, empty), (&two, two.as_str())] {
+        let h = [JSON, VERSION, ORIGIN, SAME, ("Cookie", cookie.as_str())];
+        assert_eq!(http(&up, "POST", start, &h, b"{}").await.status, 200);
+        assert_eq!(console_calls(&up).last().unwrap().2["cookie"], want);
+    }
+}
+
 /// The identity front and the audit front know nothing of the console, and the console front nothing of them.
 #[tokio::test]
 async fn no_other_front_has_the_console_and_the_console_has_no_other_route() {
@@ -7203,6 +7447,7 @@ async fn a_front_starts_only_with_the_bundle_that_is_its_own() {
             std::future::pending(),
             0,
             me_as("harness-forwarder", 0),
+            LONG,
         );
         let got = tokio::time::timeout(Duration::from_secs(5), done).await;
         assert!(got.expect("it does not start").is_err(), "{front:?}");

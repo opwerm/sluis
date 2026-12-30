@@ -59,7 +59,7 @@
         },
         "console_address": {
           "$ref": "#/$defs/RateLimit",
-          "description": "The API of the console (`/api/` on the console's host, ADR 0111) per source address, every method in one bucket. `entry` opens no cookie, so there is no limit by operator."
+          "description": "The API of the console (`/api/` on the console's host, ADR 0111) per source address, every method in one bucket. A sign-in that `session` has accepted has a bucket of its own with the same limit, and leaves the one of the address alone."
         }
       },
       "unevaluatedProperties": false

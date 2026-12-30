@@ -158,7 +158,6 @@ impl Refuse {
         }
     }
 
-    #[cfg(test)]
     pub(crate) const fn page_reason(&self) -> Option<&'static str> {
         self.page
     }

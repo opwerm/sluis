@@ -37,6 +37,7 @@ use crate::discovery::Source;
 use crate::kv;
 use crate::limit::{Limit, Limiter, client_of, client_of_assertion, forwarded_ip};
 use crate::params::{Bad, FORM_MAX, Params, QUERY_MAX};
+use crate::refusals::{Refusal, Refusals};
 use crate::refuse::{self, Form, Refuse};
 use crate::routes::{self, Front};
 use crate::search;
@@ -105,6 +106,7 @@ pub(crate) struct State {
     bundle: Option<Bundle>,
     docs: Source,
     limiter: Limiter,
+    refusals: Refusals,
     audit: Auditor,
 }
 
@@ -120,9 +122,30 @@ impl State {
                 reason: "peer",
                 grant: "",
                 ignored: None,
+                more: None,
                 correlation: &crate::ids::new_correlation_id(),
             })
             .await;
+    }
+
+    /// Ends the window of the refusals that share a record, and writes that record for each kind that has one. It took `window`.
+    pub(crate) async fn end_refusals(&self, window: Duration) {
+        for (r, n) in self.refusals.end() {
+            self.audit
+                .request(Request {
+                    caller: crate::serve::FORWARDER,
+                    route: r.route,
+                    method: &r.method,
+                    status: r.status,
+                    reason: r.reason,
+                    grant: "",
+                    ignored: None,
+                    more: Some((n, window)),
+                    // The record is of many requests, so its id is its own.
+                    correlation: &crate::ids::new_correlation_id(),
+                })
+                .await;
+        }
     }
 
     pub(crate) fn new(front: Front, s: &Sockets, bundle: Option<Bundle>, audit: Auditor) -> Self {
@@ -148,6 +171,7 @@ impl State {
             bundle,
             docs: Source::new(&s.store),
             limiter: Limiter::new(s),
+            refusals: Refusals::default(),
             audit,
         }
     }
@@ -160,6 +184,8 @@ struct Trace {
     grant: &'static str,
     /// How many parameters `/authorize` read and ignored: a number, never a name.
     ignored: Option<usize>,
+    /// A limit has counted the request and admitted it. Only the console front says so: there the refusals of the others share records.
+    counted: bool,
 }
 
 /// An answer, relayed or made here.
@@ -212,7 +238,16 @@ pub(crate) async fn handle(state: &State, req: http::Request<Incoming>) -> Reply
         // not a probe, and a refused connection never reaches here; both stay audited. A file of the console's pages is the same for
         // everybody and says nothing of who asked, so an answered one is no fact either: anybody could make the records of it. What
         // the page then does is a call of the API, and each of those has its record.
-        if !(matches!(route, HEALTH_ROUTE | console::PAGE_ROUTE) && status == 200) {
+        let answered = matches!(route, HEALTH_ROUTE | console::PAGE_ROUTE) && status == 200;
+        // A refusal on the console front that no limit has admitted costs the caller nothing, so its record is one of a few, and past
+        // them a number in the record of the window.
+        let own = answered
+            || state.front != Front::Console
+            || trace.counted
+            || state
+                .refusals
+                .note(Refusal::new(route, status, reason, &method));
+        if !answered && own {
             state
                 .audit
                 .request(Request {
@@ -225,6 +260,7 @@ pub(crate) async fn handle(state: &State, req: http::Request<Incoming>) -> Reply
                     reason,
                     grant: trace.grant,
                     ignored: trace.ignored,
+                    more: None,
                     correlation: &id,
                 })
                 .await;
@@ -729,13 +765,15 @@ async fn route(
             let method = console::Method::of(path).ok_or(Refuse::new(404, "route"))?;
             method_ok(&parts.method, &[Method::POST], "POST")?;
             console::admit(&parts.headers)?;
-            // Counted before a byte of the body is read, by the address alone, as for the operator's services of the identity front:
-            // `entry` opens no cookie.
+            let passed = console::passed(&parts.headers);
+            // Counted before a byte of the body is read, by the sign-in when `session` has accepted it before, and by the address
+            // otherwise.
             state
                 .limiter
-                .address(Limit::ConsoleAddress, &parts.headers)
+                .console(&parts.headers, passed.sign_in.as_deref())
                 .await?;
-            console_call(state, method, &parts.headers, query, body).await
+            trace.counted = true;
+            console_call(state, method, &parts.headers, passed, query, body).await
         }
         (Front::Console, path) => {
             trace.route = console::PAGE_ROUTE;
@@ -743,7 +781,8 @@ async fn route(
             no_body(&body)?;
             // The query is the page's own to read, as `/callback` does, and nothing here looks at it.
             let bundle = state.bundle.as_ref().ok_or(Refuse::new(500, "bundle"))?;
-            Ok(Done::File(bundle.get(path).clone()))
+            let file = bundle.get(path).ok_or(Refuse::new(404, "file"))?;
+            Ok(Done::File(file.clone()))
         }
         _ => Err(Refuse::new(404, "route")),
     }
@@ -880,17 +919,20 @@ async fn console_call(
     state: &State,
     method: console::Method,
     headers: &HeaderMap,
+    passed: console::Passed,
     query: &str,
     body: Incoming,
 ) -> Result<Done, Refuse> {
     if !query.is_empty() {
         return Err(Refuse::new(400, "unknown_parameter"));
     }
-    let passed = console::passed(headers)?;
     let raw = read_json(headers, body, console::BODY_MAX).await?;
     let request = console::request(method, &raw).map_err(bad)?;
-    let (body, cookies) =
-        console::call(&state.console, request, opts().with_headers(passed)).await?;
+    let opts = opts().with_headers(passed.headers);
+    let got = console::call(&state.console, request, opts).await;
+    let sign_in = passed.sign_in.as_deref();
+    console::learn(&state.limiter.known, method, sign_in, &got);
+    let (body, cookies) = got?;
     Ok(Done::Console {
         body: Bytes::from(body),
         cookies,
