@@ -191,7 +191,9 @@ actors:
     placement: { scope: front, instances: any, runtimes: [bare-metal, serverless, kubernetes] }
     ports: [data, keys, audit-emit]
     # What the console calls today. The full console of ADR 0027 also calls exchange, policy, reader and the adapters; each edge comes
-    # back with the page that needs it. Without policy it gets no grant, so key@ opens nothing for it.
+    # back with the page that needs it. Without policy it gets no grant, so key@ opens nothing of a tenant for it. The same holds for
+    # what it reads from store@ (kinds.yaml): Boundary and InstallationClient, where its own client stands, and what every actor
+    # reads. The people, their sessions and the audit records come from their owners, which ask policy.
     calls: [signin]
     egress: []
     key_purposes:

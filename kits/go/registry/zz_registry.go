@@ -748,40 +748,19 @@ var storeRules = map[string]map[string]uint32{
 		"usage-emitter":      0x0000_0043, // get list watch
 	},
 	"console": {
-		"boundary":                         0x0000_0043, // get list watch
-		"branding":                         0x0000_0043, // get list watch
-		"client-template":                  0x0000_0043, // get list watch
-		"console-channel":                  0x0000_0003, // get list
-		"erasure-hold":                     0x0000_0003, // get list
-		"export-manifest":                  0x0000_0003, // get list
-		"export-report":                    0x0000_0003, // get list
-		"first-admin":                      0x0000_0043, // get list watch
-		"front-host":                       0x0000_0043, // get list watch
-		"grant-vocabulary":                 0x0000_0043, // get list watch
-		"held-change":                      0x0000_0003, // get list
-		"installation-client":              0x0000_0043, // get list watch
-		"issued-certificate":               0x0000_0003, // get list
-		"issued-ssh-certificate":           0x0000_0003, // get list
-		"lease":                            0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
-		"log-level-override":               0x0040_007f, // get list create update delete apply watch(self)
-		"log-settings":                     0x0043_0043, // get(self) list(self) watch(self)
-		"maintenance-mode":                 0x0000_0003, // get list
-		"meter":                            0x0000_0043, // get list watch
-		"pending-enrolment":                0x0000_0003, // get list
-		"person-hold":                      0x0000_0003, // get list
-		"policy-link":                      0x0000_0003, // get list
-		"predefined-policy-link":           0x0000_0003, // get list
-		"predefined-policy-link-temporary": 0x0000_0003, // get list
-		"reconcile-target":                 0x0000_0003, // get list
-		"replay-guard":                     0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
-		"session-chain":                    0x0000_0003, // get list
-		"spent-grant":                      0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
-		"switch":                           0x0000_003f, // get list create update delete apply
-		"tenant":                           0x0000_0003, // get list
-		"tenant-branding":                  0x0000_0003, // get list
-		"tenant-client":                    0x0000_0003, // get list
-		"tunables":                         0x0043_0043, // get(self) list(self) watch(self)
-		"usage-emitter":                    0x0000_0043, // get list watch
+		"boundary":            0x0000_0043, // get list watch
+		"installation-client": 0x0000_0043, // get list watch
+		"lease":               0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
+		"log-level-override":  0x0040_007f, // get list create update delete apply watch(self)
+		"log-settings":        0x0043_0043, // get(self) list(self) watch(self)
+		"maintenance-mode":    0x0000_0003, // get list
+		"meter":               0x0000_0043, // get list watch
+		"replay-guard":        0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
+		"spent-grant":         0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
+		"switch":              0x0000_003f, // get list create update delete apply
+		"tenant":              0x0000_0003, // get list
+		"tunables":            0x0043_0043, // get(self) list(self) watch(self)
+		"usage-emitter":       0x0000_0043, // get list watch
 	},
 	"entry": {
 		"boundary":            0x0000_0043, // get list watch
