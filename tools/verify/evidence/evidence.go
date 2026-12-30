@@ -51,6 +51,7 @@ var Steps = []Step{
 	{"upgrade", true, true, nil, "the previous release is replaced by this one: it installs and serves, or it is refused for a named reason"},
 	{"remove", true, false, []string{"REQ-DEPLOY-049"}, "removal stops the instances and keeps /etc/sluis, /var/lib/sluis-state and the users"},
 	{"reinstall", true, false, []string{"REQ-DEPLOY-050"}, "the packages installed again serve on the state that was kept"},
+	{"console", true, false, []string{"REQ-DEPLOY-049"}, "the front of the console serves the pages of sluis-console, starts again with an update of that package only when it runs, and stops with its removal"},
 	{"downgrade", true, true, nil, "this release is replaced by the previous one: it installs and serves, or it is refused for a named reason"},
 	{"minimal", true, false, []string{"REQ-DEPLOY-051"}, "the base package and the store package alone (no driver, no weak dependency) install, the groups their units join exist with their numbers, and the units verify"},
 }
@@ -394,7 +395,7 @@ func checkResult(where string, res Result, st Step, n Node, arch string, e *Evid
 		var want string
 		var of map[string]Package
 		switch st.ID {
-		case "install", "reinstall", "serve", "upgrade":
+		case "install", "reinstall", "console", "serve", "upgrade":
 			want, of = PackageVersion(e.Version), pkgs
 		case "downgrade":
 			if e.Previous != nil {

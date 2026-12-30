@@ -322,7 +322,7 @@ func TestAStepThatWasNotReachedIsRecordedAsNotRun(t *testing.T) {
 			got = append(got, r.Suite+": "+r.Reason)
 		}
 	}
-	if len(got) != 5 || !strings.Contains(got[0], "the step serve failed") {
+	if len(got) != len(Steps)-2 || !strings.Contains(got[0], "the step serve failed") {
 		t.Errorf("the steps after the failure: %v", got)
 	}
 	if len(Passes(e)) == 0 {
