@@ -51,7 +51,7 @@ func main() {
 	case "step":
 		err = runStep(args)
 	default:
-		fmt.Fprintln(os.Stderr, "usage: person [smoke | kv | backup | restore | lost-node [stolen] | login USER | step NAME ...]")
+		fmt.Fprintln(os.Stderr, "usage: person [smoke | kv | backup | restore | lost-node [stolen | withdrawn] | login USER | step NAME ...]")
 		os.Exit(2)
 	}
 	if err != nil {

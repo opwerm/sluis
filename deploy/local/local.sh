@@ -3,9 +3,18 @@
 #
 #   deploy/local/local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check
 #   deploy/local/local.sh owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-maker LABEL | restore-end
-#   deploy/local/local.sh key-check [--wraps] | lose-node | new-node | list-recipient LABEL PAIR [LOST_LABEL] | vkey
+#   deploy/local/local.sh key-check [--node N] [--wraps] | lose-node | new-node | list-recipient LABEL PAIR [LOST_LABEL] | vkey
 #   deploy/local/local.sh list-recovery-key PAIR [GONE_PAIR] | remove-unlisted-wraps
+#   deploy/local/local.sh add-node N | stop-node N | start-node N | cut-off-node N | drop-node N | least-generation N | declaration FILE
 #   deploy/local/local.sh logout-window CA_PEM | logout-window-end
+#
+# The line before the last is for a stolen node among several (`just local-lost-node-smoke withdrawn`). `add-node` starts key@
+# with a key store of its own, store@ and signer once more as node-N (N from 2) beside node-1, with volumes and a config folder of
+# their own on the one rqlite, and lists the node in the KeyPlan with the slot map of all nodes: `key-check --node N` asks its key@.
+# The containers of node-N are <service>-N; everything else of the installation stays with node-1. `cut-off-node` ends what the
+# config source gives to a node: its folder stays as it is. `drop-node` takes a node out of the KeyPlan and sets
+# `remove_unlisted_wraps`; `least-generation` names a generation of the KV store dev there; `declaration` puts FILE into the config
+# source of every node that is not cut off.
 #
 # The last line is for the conformance suite (tests/conformance/run.sh). session@ has no network here, so it can tell no client
 # of a sign-out. `logout-window` starts it again on the project's network, with CA_PEM (a file of certificates that every uid
@@ -134,6 +143,11 @@ release)
 	;;
 *) echo "local: SLUIS_LOCAL_IMAGES is '$images_mode', want build or release" >&2; exit 2 ;;
 esac
+# The nodes that `add-node` made: a Compose file for each, which every command reads, so that `down` takes them too.
+one_node=("${compose[@]}")
+for f in "$state"/node-*.yaml; do
+	[ ! -s "$f" ] || compose+=(-f "$f")
+done
 
 # release_pins exports one variable per image of release-images.txt (SLUIS_RELEASE_IMAGES), each set to the image's
 # reference with its digest, which compose.release.yaml reads. Every line is `<repository>:<tag>@sha256:<digest>`.
@@ -272,7 +286,8 @@ default_subnet() {
 # Only the commands that create containers (`up`, `tamper`, the restore commands and the others of this list) give the network
 # its subnet; down, status and logs read the project.
 case "${1:-}" in
-up | tamper | restore | restore-window | restore-end | new-node | list-recipient | list-recovery-key | remove-unlisted-wraps | vkey | logout-window | logout-window-end)
+up | tamper | restore | restore-window | restore-end | new-node | list-recipient | list-recovery-key | remove-unlisted-wraps | vkey | logout-window | logout-window-end | \
+	add-node | drop-node | least-generation | declaration)
 	subnet=${SLUIS_LOCAL_SUBNET:-$(default_subnet)}
 	mkdir -p "$state"
 	printf 'networks:\n  default:\n    ipam:\n      config:\n        - subnet: %s\n' "$subnet" >"$state/network.yaml"
@@ -308,6 +323,11 @@ config_source() {
 	[ ! -s "$state/installation-client.json" ] || cp "$state/installation-client.json" "$state/config/installation-client.json"
 	# And for the Boundary: the person smoke takes the console away from it for a moment.
 	[ ! -s "$state/boundary.json" ] || cp "$state/boundary.json" "$state/config/boundary.json"
+	# The least generation of the KV store dev, once `least-generation` has named one.
+	if [ -s "$state/least-generation" ]; then
+		jq --argjson n "$(<"$state/least-generation")" '.default.least_generations = [{store: "dev", generation: $n}]' \
+			tests/installations/local/config/key-plan.json >"$state/config/key-plan.json" || return 1
+	fi
 	if [ "$images_mode" = release ]; then
 		release_catalogue "$state/config/audit-catalogue.json" || return 1
 	fi
@@ -341,9 +361,12 @@ seed_config() {
 		[ ! -e "$state/remove-unlisted-wraps" ] || extra+=(-remove-unlisted-wraps)
 	fi
 	[ ! -s "$state/recovery-keys" ] || extra+=(-recovery-keys "$state/recovery-keys")
+	[ ! -s "$state/slot-map" ] || extra+=(-slot-map "$state/slot-map")
 	config_source || return 1
 	go run ./tools/harness/config-seed -config "$state/config" -bootstrap tests/installations/local/bootstrap.yaml \
-		-out "$seed/config" -bootstrap-out "$seed/bootstrap.yaml" -subjects "$state/subjects" "${extra[@]}"
+		-out "$seed/config" -bootstrap-out "$seed/bootstrap.yaml" -subjects "$state/subjects" "${extra[@]}" || return 1
+	# The declaration is no document of a kind: key@ reads the file itself (docs/reference/signed-config.md, "Declarations").
+	[ ! -s "$state/declaration.yaml" ] || cp "$state/declaration.yaml" "$seed/config/key-revocation-declaration.jws"
 }
 
 # read_subjects reads the sub of each test user that the policy binds from the identity provider's realm, through its
@@ -454,19 +477,28 @@ need_preset() {
 # key_check runs key@'s check command inside its container, with the flags the container serves with, and prints its
 # report: its public pair and the label, whether the KeyPlan lists it, and how many recipients it lists. The exit
 # status is the check's. Its arguments (--wraps) go before the flags of the container: the list of these ends with an empty
-# line, and a command reads no flag after an empty argument.
+# line, and a command reads no flag after an empty argument. $key_service is the key@ that is asked: that of node-1, or key-N.
+key_service=key
 key_check() {
 	local id args
-	id=$("${compose[@]}" ps -q key)
-	[ -n "$id" ] || { echo "local: key@ is not running" >&2; return 1; }
+	id=$("${compose[@]}" ps -q "$key_service")
+	[ -n "$id" ] || { echo "local: $key_service is not running" >&2; return 1; }
 	mapfile -t args < <(docker inspect --format '{{range .Config.Cmd}}{{println .}}{{end}}' "$id")
-	"${compose[@]}" exec -T key "$exec_key" check "$@" "${args[@]:1}"
+	"${compose[@]}" exec -T "$key_service" "$exec_key" check "$@" "${args[@]:1}"
 }
 
-# publish_seed puts the seeded documents into the config volume again; store@ sees them and reloads.
+# publish_seed puts the seeded documents into the config volume again; store@ sees them and reloads. So it does for each node of
+# `add-node` that is not cut off.
 publish_seed() {
+	local f n
 	chmod 0644 "$seed"/config/*.jws
 	"${compose[@]}" run --rm --no-deps init >/dev/null
+	for f in "$state"/node-*.yaml; do
+		[ -s "$f" ] || continue
+		n=${f##*/node-}
+		n=${n%.yaml}
+		[ -e "$state/cut-off-$n" ] || "${compose[@]}" run --rm --no-deps "init-$n" >/dev/null
+	done
 }
 
 # publish_config seeds the config and puts it into the config volume: every document at once.
@@ -648,9 +680,7 @@ cmd_down() {
 # recipients of the KeyPlan, a BackupPlan in $state), and puts them into the config volume; store@ sees them and reloads.
 cmd_reseed() {
 	[ -d "$seed/config" ] || { echo "reseed: no run; start it with 'just local-up'" >&2; exit 1; }
-	seed_config >/dev/null
-	chmod 0644 "$seed"/config/*.jws
-	"${compose[@]}" run --rm --no-deps init >/dev/null
+	publish_config
 }
 
 # tamper is the smoke step of store@'s reading of a document: with one document replaced by a signed one (a JWS, which no
@@ -888,6 +918,132 @@ cmd_remove_unlisted_wraps() {
 	exit 1
 }
 
+# node_services are the services that a node of `add-node` has of its own, in the order of their start, without its init.
+node_services=(drv-key-software drv-store-file drv-store-credential drv-store-rqlite-durable drv-store-rqlite-temp store key signer)
+
+# need_node stops a command on a node that `add-node` did not make.
+need_node() { # N
+	{ [[ "${1:-}" =~ ^[2-9]$ ]] && [ -s "$state/node-$1.yaml" ]; } || { echo "local: name a node that add-node made, by its number" >&2; exit 2; }
+	own_project
+}
+
+# cmd_add_node starts a node beside node-1. Its services are those of the generated Compose file under other names, with volumes of
+# their own; the engine, policy and the audit transport are node-1's.
+cmd_add_node() { # N
+	local n=${1:-} report label public i ready=""
+	[[ "$n" =~ ^[2-9]$ ]] || { echo "usage: local.sh add-node N: a number from 2 to 9" >&2; exit 2; }
+	own_project
+	restore_env
+	[ ! -e "$state/node-$n.yaml" ] || { echo "local: the node $n is there already" >&2; exit 1; }
+	# One rqlite, one spool of the audit transport: these two volumes are shared.
+	"${one_node[@]}" config --format json | jq --arg n "$n" '
+		(["init"] + $ARGS.positional) as $own | ["audit"] as $shared |
+		def volume: if IN($shared[]) then . else . + "-" + $n end;
+		def service: if IN($own[]) then . + "-" + $n else . end;
+		def named: map(if . == "node-1" then "node-" + $n else . end);
+		(.services | with_entries(select(.key | IN($own[])))) as $s |
+		[$s | to_entries[] | select(.key != "init") | .value.volumes[]? | select(.type == "volume") | .source] as $used |
+		{
+			services: ($s | with_entries(
+				.key |= service
+				| .value |= (del(.build) | .pull_policy = "never"
+					| .command |= named
+					| if .healthcheck.test then .healthcheck.test |= named else . end
+					| .volumes |= map(if .type == "volume" then .source |= volume else . end)
+					| if .depends_on then .depends_on |= with_entries(.key |= service) else . end))),
+			volumes: ([$used[] | select(IN($shared[]) | not) | {(volume): {}}] | add)
+		}
+		# The init of the node makes the volumes of the node alone.
+		| (.volumes | keys) as $made
+		| .services["init-" + $n].volumes |= map(select(.type != "volume" or (.source | IN($made[]))))
+	' --args "${node_services[@]}" >"$state/node-$n.yaml.new"
+	mv "$state/node-$n.yaml.new" "$state/node-$n.yaml"
+	compose+=(-f "$state/node-$n.yaml")
+	"${compose[@]}" run --rm --no-deps "init-$n" >/dev/null
+	key_service=key-$n
+	"${compose[@]}" up -d --no-recreate --wait --wait-timeout 180 "$key_service" || { echo "local: key@ of the node $n did not become healthy" >&2; exit 1; }
+	for i in $(seq 1 30); do
+		report=$(key_check 2>/dev/null || true)
+		label=$(report_line "$report" "pair label")
+		public=$(report_line "$report" "pair public key")
+		if is_label "$label" && is_pair "$public"; then ready=yes; break; fi
+		sleep 1
+	done
+	[ "$ready" = yes ] || { echo "local: key@ of the node $n gave no pair" >&2; exit 1; }
+	printf '%s %s\n' "$label" "$public" >>"$state/node-keys"
+	printf '%s' "$label" >"$state/node-$n.label"
+	# The slot map lists every node or none: signing keys that it does not list are not taken once it lists one.
+	if [ ! -s "$state/slot-map" ]; then
+		key_service=key
+		report_line "$(key_check)" "slot map" >"$state/slot-map"
+	fi
+	report_line "$report" "slot map" >>"$state/slot-map"
+	publish_config
+	key_service=key-$n
+	wait_listed
+	key_service=key
+	wait_listed
+	"${compose[@]}" up -d --no-recreate --wait --wait-timeout 180 "signer-$n" || { echo "local: signer of the node $n did not become healthy" >&2; exit 1; }
+}
+
+# node_containers prints the ids of the containers of a node, in the order of their start.
+node_containers() { # N
+	local s
+	for s in "${node_services[@]}"; do "${compose[@]}" ps --all --quiet "$s-$1"; done
+}
+
+cmd_stop_node() { # N
+	need_node "${1:-}"
+	need_env_quiet
+	local ids
+	mapfile -t ids < <(node_containers "$1")
+	docker stop "${ids[@]}" >/dev/null
+}
+
+# cmd_start_node starts the containers as they were, with their volumes. It does not wait: the services of a node that was withdrawn
+# may never be healthy.
+cmd_start_node() { # N
+	need_node "${1:-}"
+	need_env_quiet
+	local ids
+	mapfile -t ids < <(node_containers "$1")
+	docker start "${ids[@]}" >/dev/null
+}
+
+cmd_cut_off_node() { # N
+	need_node "${1:-}"
+	: >"$state/cut-off-$1"
+}
+
+cmd_drop_node() { # N
+	need_node "${1:-}"
+	restore_env
+	local label
+	label=$(<"$state/node-$1.label")
+	grep -v "^$label " "$state/node-keys" >"$state/node-keys.new"
+	jq -c --arg node "node-$1" 'select(.node != $node)' "$state/slot-map" >"$state/slot-map.new"
+	mv "$state/node-keys.new" "$state/node-keys"
+	mv "$state/slot-map.new" "$state/slot-map"
+	: >"$state/remove-unlisted-wraps"
+	publish_config
+}
+
+cmd_least_generation() { # N
+	[[ "${1:-}" =~ ^[1-9][0-9]{0,9}$ ]] || { echo "usage: local.sh least-generation N" >&2; exit 2; }
+	own_project
+	restore_env
+	printf '%s' "$1" >"$state/least-generation"
+	publish_config
+}
+
+cmd_declaration() { # FILE
+	[ -s "${1:-}" ] || { echo "usage: local.sh declaration FILE" >&2; exit 2; }
+	own_project
+	restore_env
+	cp "$1" "$state/declaration.yaml"
+	publish_config
+}
+
 case "${1:-}" in
 up) cmd_up ;;
 down) cmd_down ;;
@@ -905,7 +1061,12 @@ restore-maker) shift; cmd_restore_maker "$@" ;;
 restore-end) cmd_restore_end ;;
 key-check)
 	shift
-	[ $# -eq 0 ] || [ "$*" = --wraps ] || { echo "usage: local.sh key-check [--wraps]" >&2; exit 2; }
+	if [ "${1:-}" = --node ]; then
+		need_node "${2:-}"
+		key_service=key-$2
+		shift 2
+	fi
+	[ $# -eq 0 ] || [ "$*" = --wraps ] || { echo "usage: local.sh key-check [--node N] [--wraps]" >&2; exit 2; }
 	own_project
 	need_env_quiet
 	key_check "$@"
@@ -916,7 +1077,14 @@ new-node) cmd_new_node ;;
 list-recipient) shift; cmd_list_recipient "$@" ;;
 list-recovery-key) shift; cmd_list_recovery_key "$@" ;;
 vkey) own_project; need_env_quiet; publish_vkey ;;
+add-node) shift; cmd_add_node "$@" ;;
+stop-node) shift; cmd_stop_node "$@" ;;
+start-node) shift; cmd_start_node "$@" ;;
+cut-off-node) shift; cmd_cut_off_node "$@" ;;
+drop-node) shift; cmd_drop_node "$@" ;;
+least-generation) shift; cmd_least_generation "$@" ;;
+declaration) shift; cmd_declaration "$@" ;;
 logout-window) shift; cmd_logout_window "$@" ;;
 logout-window-end) cmd_logout_window_end ;;
-*) echo "usage: local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check | owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-maker LABEL | restore-end | key-check [--wraps] | lose-node | new-node | list-recipient LABEL PAIR [LOST_LABEL] | list-recovery-key PAIR [GONE_PAIR] | remove-unlisted-wraps | vkey | logout-window CA_PEM | logout-window-end" >&2; exit 2 ;;
+*) echo "usage: local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check | owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-maker LABEL | restore-end | key-check [--node N] [--wraps] | lose-node | new-node | list-recipient LABEL PAIR [LOST_LABEL] | list-recovery-key PAIR [GONE_PAIR] | remove-unlisted-wraps | vkey | add-node N | stop-node N | start-node N | cut-off-node N | drop-node N | least-generation N | declaration FILE | logout-window CA_PEM | logout-window-end" >&2; exit 2 ;;
 esac

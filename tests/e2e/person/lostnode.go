@@ -41,6 +41,8 @@ import (
 //
 // verifies: REQ-BACKUP-047, and REQ-BACKUP-087 with the argument `stolen`.
 // IT DELETES THE WHOLE RUN AND BUILDS IT AGAIN.
+//
+// The argument `withdrawn` is another run, with several nodes and no restore (withdrawnnode.go).
 
 var (
 	wrappingIDRE  = regexp.MustCompile(`(?m)^wrapping key id: ([A-Za-z0-9_-]{43})\s*$`)
@@ -82,10 +84,11 @@ func lostNodeSmoke(args []string) error {
 	if remote {
 		return errors.New("the lost node smoke runs against the local installation only")
 	}
-	stolen := len(args) == 1 && args[0] == "stolen"
-	if len(args) > 1 || (len(args) == 1 && !stolen) {
-		return errors.New("usage: person lost-node [stolen]")
+	form := strings.Join(args, " ")
+	if !slices.Contains([]string{"", "stolen", "withdrawn"}, form) {
+		return errors.New("usage: person lost-node [stolen | withdrawn]")
 	}
+	stolen, withdrawn := form == "stolen", form == "withdrawn"
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
@@ -124,7 +127,11 @@ func lostNodeSmoke(args []string) error {
 	}()
 
 	start := time.Now()
-	for _, step := range []func(context.Context) error{l.before, l.lose, l.join, l.prepare, l.restore, l.check} {
+	steps := []func(context.Context) error{l.before, l.lose, l.join, l.prepare, l.restore, l.check}
+	if withdrawn {
+		steps = []func(context.Context) error{l.withdraw}
+	}
+	for _, step := range steps {
 		if err := step(ctx); err != nil {
 			return err
 		}

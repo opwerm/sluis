@@ -271,8 +271,14 @@ func runStep(args []string) error {
 	if len(args) > 0 && args[0] == "log-source-write" {
 		return stepLogSourceWrite()
 	}
+	if len(args) > 0 && args[0] == "sign-token" {
+		return stepSignToken()
+	}
+	if len(args) > 0 && args[0] == "seal-and-open" {
+		return stepSealAndOpen()
+	}
 	if len(args) == 0 || args[0] != "audit-events" {
-		return errors.New("step: audit-events, backup-items, backup-second-tenant and log-source-write are the steps")
+		return errors.New("step: audit-events, backup-items, backup-second-tenant, log-source-write, sign-token and seal-and-open are the steps")
 	}
 	fs := flag.NewFlagSet("audit-events", flag.ContinueOnError)
 	blob := fs.String("blob", "", "the directory of the log")
