@@ -111,7 +111,7 @@ test('the search looks at the name, the address and the account, without case an
 });
 
 test('what is not known of a person is never 0', () => {
-  assert.equal(openWords(person({})), 'Sign-ins not known');
+  assert.equal(openWords(person({})), '');
   assert.equal(openWords(person({ signIns: 0 })), 'No sign-ins, agents not known');
   assert.equal(openWords(person({ agents: 2 })), 'Sign-ins not known, 2 agents');
   assert.equal(openWords(person({ signIns: 0, agents: 0 })), 'No sign-ins');

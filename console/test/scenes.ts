@@ -10,6 +10,7 @@ export interface Scene {
   show: (s: Stage) => Promise<void>;
 }
 
+const ORDINARY = ['corp/1001', 'corp/1042', 'corp/1043', 'corp/1080'];
 const BOB = personAddress('corp/1042');
 const CAROL = personAddress('corp/1043');
 
@@ -29,7 +30,17 @@ export const SCENES: Scene[] = [
     name: '04-people',
     show: async (s) => {
       // The realistic list: the entries that are there to be difficult are in the next scenes.
-      s.fake.world.people = s.fake.world.people.filter((p) => ['corp/1001', 'corp/1042', 'corp/1043', 'corp/1080'].includes(p.account));
+      s.fake.world.people = s.fake.world.people.filter((p) => ORDINARY.includes(p.account));
+      s.fake.world.unnamed = 0;
+      await s.goto('/');
+    },
+  },
+  {
+    // As the first version of the console answers: it counts nothing.
+    name: '04b-people-without-counts',
+    show: async (s) => {
+      s.fake.world.people = s.fake.world.people.filter((p) => ORDINARY.includes(p.account));
+      for (const p of s.fake.world.people) p.uncounted = true;
       s.fake.world.unnamed = 0;
       await s.goto('/');
     },

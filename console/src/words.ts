@@ -17,9 +17,9 @@ export function matches(p: Person, search: Search): boolean {
     .every((w) => all.includes(w));
 }
 
-/** What is open of a person, for the list. What is not known is said, and is not 0. */
+/** What is open of a person, for the list. Empty when none of it is known: it would stand in every row. */
 export function openWords(p: Person): string {
-  if (p.signIns === undefined && p.agents === undefined) return 'Sign-ins not known';
+  if (p.signIns === undefined && p.agents === undefined) return '';
   if (p.signIns === 0 && !p.agents) return p.agents === undefined ? 'No sign-ins, agents not known' : 'No sign-ins';
   const signIns = p.signIns === undefined ? 'sign-ins not known' : count(p.signIns, 'sign-in');
   const agents = p.agents === undefined ? 'agents not known' : p.agents === 0 ? '' : count(p.agents, 'agent');

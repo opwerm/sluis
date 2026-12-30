@@ -33,6 +33,7 @@ This folder makes a bundle of static files. The actor `console` serves it from t
 - **Nothing of a person is kept.** The one thing in a store of the browser is the address to go back to, in `sessionStorage`, during a sign-in. A handle is in the memory of the open question.
 - **An account is behind the `#` of an address,** as in `/person#corp/1042`. A browser never sends that part, so the account is in no log and in no `Referer`, and the page can still be loaded again and sent to a colleague. An account can hold an e-mail address, so it is never in the path. The title of the window names nobody.
 - **Text from people and other systems goes through `plain`,** and is shown as text. Characters that turn the line or cannot be seen become a mark.
-- **What is not known is said.** A part that failed is never an empty list, and an absent number is never 0.
+- **What is not known is said.** A part that failed is never an empty list, and an absent number is never 0. The list of people leaves its counts out when the console gives none.
+- **The order in the document is the order that is seen,** at each width. `ActionCard` moves its button; a style sheet never does.
 - **A new package needs a reason.** The bundle links React and the Protobuf runtime, and nothing else. The licences are checked, and every version is exact.
 - **A new screen goes into `test/scenes.ts`,** and a new action gets a browser test of both its steps.

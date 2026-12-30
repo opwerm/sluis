@@ -1,5 +1,5 @@
 import type { Timestamp } from '@bufbuild/protobuf/wkt';
-import { type MouseEvent, type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type MouseEvent, type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Refusal } from './api.ts';
 import { useConsole } from './console.ts';
 import { type Reading, refusalOf, useStep } from './reading.ts';
@@ -50,6 +50,37 @@ export function Link({ to, children }: { to: string; children: ReactNode }) {
       {children}
     </a>
   );
+}
+
+// The width at which style.css puts things under each other.
+const narrow = matchMedia('(max-width: 599px)');
+const onNarrow = (changed: () => void) => {
+  narrow.addEventListener('change', changed);
+  return () => narrow.removeEventListener('change', changed);
+};
+
+/**
+ * One thing that can be ended or removed. The button is beside the title where there is room for it. On a narrow screen it comes
+ * after the details, so that they are read before it is pressed. The order in the document is what is seen, at both widths: for the
+ * keyboard, and for whoever has the page read out. The keys let a button that moves keep the focus.
+ */
+export function ActionCard({ title, action, children }: { title: ReactNode; action: ReactNode; children: ReactNode }) {
+  const under = useSyncExternalStore(onNarrow, () => narrow.matches);
+  const parts = [
+    <h3 key="title">{title}</h3>,
+    <div key="details" className="details">
+      {children}
+    </div>,
+  ];
+  if (action) {
+    const button = (
+      <div key="action" className="action">
+        {action}
+      </div>
+    );
+    parts.splice(under ? 2 : 1, 0, button);
+  }
+  return <li className="card acts">{parts}</li>;
 }
 
 const STATE_WORD: Record<State, string> = {

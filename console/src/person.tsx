@@ -13,7 +13,7 @@ import {
   Told,
 } from './gen/sluis/console/v2alpha1/console_pb.js';
 import type { Outcome } from './outcome.ts';
-import { Link, Part, RefusalNote, Value, When } from './parts.tsx';
+import { ActionCard, Link, Part, RefusalNote, Value, When } from './parts.tsx';
 import { useReading } from './reading.ts';
 import { sayingOf } from './reasons.ts';
 import { called, capital, count, plain, program } from './text.ts';
@@ -235,19 +235,23 @@ function SignIns({ list, onAsk }: { list: ListSignInsResponse; onAsk: (a: Ask) =
             const [started, proved] = [dateOf(s.startedAt), dateOf(s.provedAt)];
             const since = `since ${started ? moment(started, now) : 'a time that is not known'}`;
             return (
-              <li className="card" key={s.number}>
-                <div className="row">
-                  <h3>
+              <ActionCard
+                key={s.number}
+                title={
+                  <>
                     {capital(since)} {s.ended && <span className="badge operator">Ended, not finished</span>}
-                  </h3>
+                  </>
+                }
+                action={
                   <button type="button" onClick={() => onAsk({ kind: 'end-sign-in', number: s.number, list: list.list })}>
                     {s.ended ? 'End what is left' : 'End this sign-in'}
                     <span className="hidden"> {since}</span>
                   </button>
-                </div>
+                }
+              >
                 {s.ended && (
-                  <p className="after">
-                    This sign-in has ended, but the ending was cut off: {count(s.sessions, 'session of a program', 'sessions of programs')}{' '}
+                  <p>
+                    This sign-in has ended, but {count(s.sessions, 'session of a program', 'sessions of programs')}{' '}
                     {s.sessions === 1 ? 'is left. It renews no more. End it too.' : 'are left. They renew no more. End them too.'}
                   </p>
                 )}
@@ -274,7 +278,7 @@ function SignIns({ list, onAsk }: { list: ListSignInsResponse; onAsk: (a: Ask) =
                     <bdi>{programWords(s)}</bdi>
                   </dd>
                 </dl>
-              </li>
+              </ActionCard>
             );
           })}
         </ul>
@@ -313,18 +317,18 @@ function Agents({ list, name, onAsk }: { list: ListSignInsResponse; name: string
       </p>
       <ul className="cards">
         {list.agents.map((a) => (
-          <li className="card" key={a.number}>
-            <div className="row">
-              <h3>
-                <bdi>{program(a.program)}</bdi>
-              </h3>
+          <ActionCard
+            key={a.number}
+            title={<bdi>{program(a.program)}</bdi>}
+            action={
               <button type="button" onClick={() => onAsk({ kind: 'end-agent', number: a.number, list: list.list })}>
                 End this agent
                 <span className="hidden"> {program(a.program)}</span>
               </button>
-            </div>
+            }
+          >
             <AgentFacts agent={a} />
-          </li>
+          </ActionCard>
         ))}
       </ul>
       <Cut when={list.moreAgents} what="agents" />
@@ -337,18 +341,20 @@ function Passkeys({ list, you, onAsk }: { list: ListPasskeysResponse; you: boole
   return (
     <ul className="cards">
       {list.passkeys.map((k) => (
-        <li className="card" key={k.id}>
-          <div className="row">
-            <h3>{kindWords(k.kind)}</h3>
-            {!you && (
+        <ActionCard
+          key={k.id}
+          title={kindWords(k.kind)}
+          action={
+            !you && (
               <button type="button" onClick={() => onAsk({ kind: 'remove-passkey', id: k.id })}>
                 Remove this passkey
                 <span className="hidden"> {plain(k.id).slice(0, 8)}</span>
               </button>
-            )}
-          </div>
+            )
+          }
+        >
           <PasskeyFacts passkey={k} />
-        </li>
+        </ActionCard>
       ))}
     </ul>
   );
