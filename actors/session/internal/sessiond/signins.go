@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"time"
 
 	"connectrpc.com/connect"
@@ -29,6 +30,8 @@ const (
 	// bound: it follows the pages to the last one.
 	sessionPage  = 100
 	sessionPages = 10
+	// endedLookups bounds the sign-ins that endedSignIns looks up one by one.
+	endedLookups = 100
 	// openBatch is the most envelopes one Open of key@ takes.
 	openBatch = 64
 	// endPasses bounds how often ending everything reads the index again, for sign-ins that began meanwhile.
@@ -175,6 +178,47 @@ func (s *Service) signInsOf(ctx context.Context, tenant, subject string) (signIn
 	return out, nil
 }
 
+// endedSignIn is a browser sign-in that is gone while applications under it still work, because its ending was cut off.
+type endedSignIn struct {
+	id      string
+	started time.Time
+}
+
+// endedSignIns are the sign-ins under which apps stand and which are gone, the newest first, at most room of them; more says that
+// there can be others. read was read after apps: a sign-in begins before its applications, so one that a whole reading does not find
+// is gone. After a reading that is not whole each is looked up.
+func (s *Service) endedSignIns(ctx context.Context, tenant string, read signIns, apps []heldChain, room int) (out []endedSignIn, more bool, err error) {
+	seen := map[string]bool{"": true}
+	for _, o := range read.found {
+		seen[o.id] = true
+	}
+	var absent []endedSignIn
+	for _, c := range apps {
+		if !seen[c.session] {
+			seen[c.session] = true
+			absent = append(absent, endedSignIn{id: c.session, started: c.rec.GetStartedAt().AsTime()})
+		}
+	}
+	sort.SliceStable(absent, func(i, j int) bool { return absent[i].started.After(absent[j].started) })
+	whole := !read.more && read.unreadable == 0
+	for i, e := range absent {
+		if len(out) >= room || !whole && i >= endedLookups {
+			return out, true, nil
+		}
+		if !whole {
+			alive, err := s.sessionAlive(ctx, tenant, e.id)
+			if err != nil {
+				return nil, false, err
+			}
+			if alive {
+				continue
+			}
+		}
+		out = append(out, e)
+	}
+	return out, false, nil
+}
+
 // chainsOf lists the person's human chains in the tenant, up to chainPages pages; more says that there are further ones.
 func (s *Service) chainsOf(ctx context.Context, tenant, subject string) ([]heldChain, bool, error) {
 	all, more, err := s.allChainsOf(ctx, tenant, subject)
@@ -236,20 +280,23 @@ func bySession(chains []heldChain) map[string][]sessionChain {
 type endedCount struct{ sessions, chains int }
 
 // endSignIn ends one browser sign-in: the chains that were listed under it first, so that a failure leaves the session
-// there to be tried again, then the item, then the chains that began between the listing and the delete.
-func (s *Service) endSignIn(ctx context.Context, tenant, subject, id string, chains []sessionChain, grant granter, now time.Time) (n endedCount, v *verdict, err error) {
+// there to be tried again, then the item, which was read at version, then the chains that began between the listing and the delete.
+// Version 0 is a sign-in that is gone already, of which only chains are left.
+func (s *Service) endSignIn(ctx context.Context, tenant, subject, id string, version uint64, chains []sessionChain, grant granter, now time.Time) (n endedCount, v *verdict, err error) {
 	if v, err = grant(ctx); err != nil {
 		return n, v, err
 	}
 	if n.chains, err = s.endChains(ctx, tenant, chains, v.grant, now); err != nil {
 		return n, v, err
 	}
-	deleted, err := s.deleteBrowserSession(ctx, tenant, id, v.grant)
-	if err != nil {
-		return n, v, err
-	}
-	if deleted {
-		n.sessions = 1
+	if version != 0 {
+		deleted, err := s.deleteBrowserSession(ctx, tenant, id, version, v.grant)
+		if err != nil {
+			return n, v, err
+		}
+		if deleted {
+			n.sessions = 1
+		}
 	}
 	late, err := s.chainsUnder(ctx, tenant, subject, id)
 	if err != nil {
@@ -302,6 +349,7 @@ func (s *Service) endEverywhere(ctx context.Context, tenant, subject, last strin
 		}
 		under := bySession(chains)
 		others, token := 0, ""
+		var lastVersion uint64 // 0 when this reading did not find last: it is gone
 		for {
 			if err := roomLeft(ctx); err != nil {
 				return n, v, done, err
@@ -312,6 +360,7 @@ func (s *Service) endEverywhere(ctx context.Context, tenant, subject, last strin
 			}
 			for _, bs := range found {
 				if bs.id == last {
+					lastVersion = bs.version
 					continue
 				}
 				others++
@@ -325,7 +374,7 @@ func (s *Service) endEverywhere(ctx context.Context, tenant, subject, last strin
 					return n, v, done, err
 				}
 				delete(under, bs.id)
-				deleted, err := s.deleteBrowserSession(ctx, tenant, bs.id, g)
+				deleted, err := s.deleteBrowserSession(ctx, tenant, bs.id, bs.version, g)
 				if err != nil {
 					return n, v, done, err
 				}
@@ -365,7 +414,7 @@ func (s *Service) endEverywhere(ctx context.Context, tenant, subject, last strin
 			if _, err := use(); err != nil {
 				return n, v, done, err
 			}
-			m, got, err := s.endSignIn(ctx, tenant, subject, last, under[last], grant, now)
+			m, got, err := s.endSignIn(ctx, tenant, subject, last, lastVersion, under[last], grant, now)
 			n.sessions += m.sessions
 			n.chains += m.chains
 			if got != nil {

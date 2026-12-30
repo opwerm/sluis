@@ -50,7 +50,8 @@ func serveSessions(f *fakeIDP, status *int, answer *string) *kvCalls {
 }
 
 const twoSignIns = `{"signIns":[{"startedAt":"2026-01-02T03:04:05Z","passkey":true,` +
-	`"applications":[{"client":"app-a","refreshedAt":"2026-01-02T04:00:00Z"}]},{}],"list":"SEALED-HANDLE","more":true}`
+	`"applications":[{"client":"app-a","refreshedAt":"2026-01-02T04:00:00Z"}]},{},` +
+	`{"startedAt":"2026-01-01T03:04:05Z","ended":true,"applicationSessions":7}],"list":"SEALED-HANDLE","more":true}`
 
 // verifies: REQ-SESS-006
 func TestSessionsEndByNumberSendsTheHandleOfTheListThatWasShown(t *testing.T) {
@@ -68,7 +69,8 @@ func TestSessionsEndByNumberSendsTheHandleOfTheListThatWasShown(t *testing.T) {
 		t.Fatalf("exit = %d, stderr %q", code, ta.err.String())
 	}
 	text := ta.out.String()
-	for _, want := range []string{"1  started 2026-01-02T03:04:05Z", "(passkey)", `"app-a" renewed`, "\n2  started", "more sign-ins"} {
+	for _, want := range []string{"1  started 2026-01-02T03:04:05Z", "(passkey)", `"app-a" renewed`, "\n2  started", "more sign-ins",
+		"3  started 2026-01-01T03:04:05Z, has ended; 7 sessions of applications and devices are left under it\n"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("list lacks %q: %s", want, text)
 		}

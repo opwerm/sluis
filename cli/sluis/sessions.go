@@ -67,6 +67,9 @@ type signInOut struct {
 	ProvedAt     string     `json:"proved_at,omitempty"`
 	Passkey      bool       `json:"passkey"`
 	Applications []appOfOut `json:"applications,omitempty"`
+	// Ended says that only what is left under the sign-in is there, ApplicationSessions of them.
+	Ended               bool   `json:"ended,omitempty"`
+	ApplicationSessions uint32 `json:"application_sessions,omitempty"`
 }
 
 type appOfOut struct {
@@ -178,7 +181,7 @@ func (a *app) sessionsList(ctx context.Context, issuer, person string, res *resu
 	for i, s := range reply.GetSignIns() {
 		o := signInOut{
 			Session: i + 1, StartedAt: kvTime(s.GetStartedAt()), EndsAt: kvTime(s.GetEndsAt()), ProvedAt: kvTime(s.GetProvedAt()),
-			Passkey: s.GetPasskey(),
+			Passkey: s.GetPasskey(), Ended: s.GetEnded(), ApplicationSessions: s.GetApplicationSessions(),
 		}
 		for _, x := range s.GetApplications() {
 			o.Applications = append(o.Applications, appOfOut{Client: x.GetClient(), RefreshedAt: kvTime(x.GetRefreshedAt())})
@@ -209,7 +212,11 @@ func sessionsText(o *sessionsOut) string {
 		if s.Passkey {
 			how = "passkey"
 		}
-		lines = append(lines, fmt.Sprintf("%d  started %s, ends %s, proved %s (%s)", s.Session, s.StartedAt, s.EndsAt, s.ProvedAt, how))
+		if s.Ended {
+			lines = append(lines, fmt.Sprintf("%d  started %s, has ended; %d sessions of applications and devices are left under it", s.Session, s.StartedAt, s.ApplicationSessions))
+		} else {
+			lines = append(lines, fmt.Sprintf("%d  started %s, ends %s, proved %s (%s)", s.Session, s.StartedAt, s.EndsAt, s.ProvedAt, how))
+		}
 		for _, x := range s.Applications {
 			lines = append(lines, fmt.Sprintf("     %s renewed %s", strconv.Quote(x.Client), x.RefreshedAt))
 		}

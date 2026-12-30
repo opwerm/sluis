@@ -99,14 +99,18 @@ func (x *Application) GetRefreshedAt() *timestamppb.Timestamp {
 
 // SignIn is one browser sign-in of the person: what the person's own page of sign-ins shows.
 type SignIn struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	StartedAt     *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"` // when it began
-	EndsAt        *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=ends_at,json=endsAt,proto3" json:"ends_at,omitempty"`          // when it ends by itself
-	ProvedAt      *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=proved_at,json=provedAt,proto3" json:"proved_at,omitempty"`    // when the person last proved who they are
-	Passkey       bool                   `protobuf:"varint,4,opt,name=passkey,proto3" json:"passkey,omitempty"`                     // that proof was a passkey, and not the identity provider
-	Applications  []*Application         `protobuf:"bytes,5,rep,name=applications,proto3" json:"applications,omitempty"`            // sorted by client id
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	StartedAt    *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"` // when it began
+	EndsAt       *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=ends_at,json=endsAt,proto3" json:"ends_at,omitempty"`          // when it ends by itself
+	ProvedAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=proved_at,json=provedAt,proto3" json:"proved_at,omitempty"`    // when the person last proved who they are
+	Passkey      bool                   `protobuf:"varint,4,opt,name=passkey,proto3" json:"passkey,omitempty"`                     // that proof was a passkey, and not the identity provider
+	Applications []*Application         `protobuf:"bytes,5,rep,name=applications,proto3" json:"applications,omitempty"`            // sorted by client id
+	// The sign-in has ended already, and applications under it are left, because the ending was cut off. They renew no more. Its
+	// number ends them, as that of a live sign-in does. Such an entry has started_at and no other time, and stands after the live ones.
+	Ended               bool   `protobuf:"varint,6,opt,name=ended,proto3" json:"ended,omitempty"`
+	ApplicationSessions uint32 `protobuf:"varint,7,opt,name=application_sessions,json=applicationSessions,proto3" json:"application_sessions,omitempty"` // how many sessions of applications and devices are under it: one client can have several
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *SignIn) Reset() {
@@ -172,6 +176,20 @@ func (x *SignIn) GetApplications() []*Application {
 		return x.Applications
 	}
 	return nil
+}
+
+func (x *SignIn) GetEnded() bool {
+	if x != nil {
+		return x.Ended
+	}
+	return false
+}
+
+func (x *SignIn) GetApplicationSessions() uint32 {
+	if x != nil {
+		return x.ApplicationSessions
+	}
+	return 0
 }
 
 // AgentSession is a program that the person allowed to act for them (0100). Signing out does not end it.
@@ -313,7 +331,7 @@ func (x *ListRequest) GetPerson() string {
 
 type ListResponse struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
-	SignIns          []*SignIn              `protobuf:"bytes,1,rep,name=sign_ins,json=signIns,proto3" json:"sign_ins,omitempty"`                             // the newest first; the number of an entry is its place, counted from 1
+	SignIns          []*SignIn              `protobuf:"bytes,1,rep,name=sign_ins,json=signIns,proto3" json:"sign_ins,omitempty"`                             // the newest first, those that have ended after the live ones; the number of an entry is its place, counted from 1
 	List             string                 `protobuf:"bytes,2,opt,name=list,proto3" json:"list,omitempty"`                                                  // the sealed handle of this list, for End; it works for a short time, and only for its caller
 	More             bool                   `protobuf:"varint,3,opt,name=more,proto3" json:"more,omitempty"`                                                 // the person has more sign-ins than are listed; ending all ends them too
 	MoreApplications bool                   `protobuf:"varint,4,opt,name=more_applications,json=moreApplications,proto3" json:"more_applications,omitempty"` // not every application is listed
@@ -743,14 +761,16 @@ const file_sluis_sessions_v2alpha1_sessions_proto_rawDesc = "" +
 	"&sluis/sessions/v2alpha1/sessions.proto\x12\x17sluis.sessions.v2alpha1\x1a\x1fgoogle/protobuf/timestamp.proto\"d\n" +
 	"\vApplication\x12\x16\n" +
 	"\x06client\x18\x01 \x01(\tR\x06client\x12=\n" +
-	"\frefreshed_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\vrefreshedAt\"\x95\x02\n" +
+	"\frefreshed_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\vrefreshedAt\"\xde\x02\n" +
 	"\x06SignIn\x129\n" +
 	"\n" +
 	"started_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x123\n" +
 	"\aends_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x06endsAt\x127\n" +
 	"\tproved_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\bprovedAt\x12\x18\n" +
 	"\apasskey\x18\x04 \x01(\bR\apasskey\x12H\n" +
-	"\fapplications\x18\x05 \x03(\v2$.sluis.sessions.v2alpha1.ApplicationR\fapplications\"\xbf\x02\n" +
+	"\fapplications\x18\x05 \x03(\v2$.sluis.sessions.v2alpha1.ApplicationR\fapplications\x12\x14\n" +
+	"\x05ended\x18\x06 \x01(\bR\x05ended\x121\n" +
+	"\x14application_sessions\x18\a \x01(\rR\x13applicationSessions\"\xbf\x02\n" +
 	"\fAgentSession\x12\x16\n" +
 	"\x06client\x18\x01 \x01(\tR\x06client\x12'\n" +
 	"\x0fresource_client\x18\x02 \x01(\tR\x0eresourceClient\x12\x16\n" +

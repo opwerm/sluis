@@ -328,10 +328,11 @@ requirements:
       - {id: ST-52, section: "4", depth: Full}
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [780]
-    tests: [actors/session/internal/sessiond/logout_test.go, actors/signer/tests/sign.rs, tests/conformance/runner/gate_test.go]
+    tests: [actors/session/internal/sessiond/logout_test.go, actors/session/internal/sessiond/ended_signin_test.go, actors/signer/tests/sign.rs, tests/conformance/runner/gate_test.go]
     verification:
       - {kind: conformance-suite, ref: "OIDF v5.3.4, Back-Channel Logout OP: signature, iss, aud, iat, jti, sid, events, no nonce. Job conformance of the required check; not a certification"}
       - {kind: integration-test, ref: "typ and exp of the logout token, which the suite does not check"}
+      - {kind: integration-test, ref: "a session that a sign-out did not reach is owed one when its first renewal is refused"}
   - id: REQ-SESS-010
     area: SESS
     statement: "Delivery of logout tokens MUST retry with exponential backoff."

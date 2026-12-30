@@ -167,19 +167,40 @@ func (s *Service) endChainsFor(ctx context.Context, tenant string, chains []sess
 	return n, nil
 }
 
-// deleteBrowserSession deletes the item. One that is gone already is no error, and is not said to be deleted.
-func (s *Service) deleteBrowserSession(ctx context.Context, tenant, id string, grant []byte) (bool, error) {
-	_, err := s.opts.Store.Write(ctx, connect.NewRequest(&storev2alpha1.WriteRequest{
-		Operations: []*storev2alpha1.Operation{{Verb: storev2alpha1.Verb_DELETE, Address: browserSessionAddress(tenant, id)}},
-		Grant:      grant,
-	}))
-	switch {
-	case err == nil:
-		return true, nil
-	case connect.CodeOf(err) == connect.CodeNotFound:
-		return false, nil
+// deleteBrowserSession deletes the item, which the caller read at version, and says whether this call did. One that is gone already
+// is no error. store@ takes a delete that names no version also when the item is not there, so of two calls at once each would be
+// told that it had ended the sign-in: the delete names the version, and one that has moved since (a new authentication) is read
+// again.
+func (s *Service) deleteBrowserSession(ctx context.Context, tenant, id string, version uint64, grant []byte) (bool, error) {
+	write := func(version uint64) error {
+		_, err := s.opts.Store.Write(ctx, connect.NewRequest(&storev2alpha1.WriteRequest{
+			Operations: []*storev2alpha1.Operation{{Verb: storev2alpha1.Verb_DELETE, Address: browserSessionAddress(tenant, id), IfVersion: version}},
+			Grant:      grant,
+		}))
+		return err
 	}
-	return false, unavailable("store", err)
+	for range keepRounds {
+		err := write(version)
+		switch {
+		case err == nil:
+			return true, nil
+		case connect.CodeOf(err) != connect.CodeAborted:
+			return false, unavailable("store", err)
+		}
+		it, err := s.sealed.getItem(ctx, browserSessionKind, tenant, id)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			return false, nil
+		case err != nil:
+			return false, unavailable("store", err)
+		}
+		version = it.GetVersion()
+	}
+	// It moved under every try. The end is what is owed, whatever the version is.
+	if err := write(0); err != nil {
+		return false, unavailable("store", err)
+	}
+	return true, nil
 }
 
 // liveSession is the browser session that the cookie names in the tenant, nil when there is none; entries is what the
@@ -325,7 +346,7 @@ func (s *Service) signOutBrowser(ctx context.Context, b *configv2alpha1.Boundary
 		}
 		return signOutFailedPage(ctx, cookie, clearFormCookie()), nil
 	}
-	n, _, err := s.endSignIn(ctx, tenant, subject, bs.id, chains, func(context.Context) (*verdict, error) { return v, nil }, now)
+	n, _, err := s.endSignIn(ctx, tenant, subject, bs.id, bs.version, chains, func(context.Context) (*verdict, error) { return v, nil }, now)
 	if err != nil {
 		return nil, err
 	}

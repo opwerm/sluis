@@ -45,6 +45,10 @@ message SignIn {
   google.protobuf.Timestamp proved_at = 3;   // when the person last proved who they are
   bool passkey = 4;                          // that proof was a passkey, and not the identity provider
   repeated Application applications = 5;     // sorted by client id
+  // The sign-in has ended already, and applications under it are left, because the ending was cut off. They renew no more. Its
+  // number ends them, as that of a live sign-in does. Such an entry has started_at and no other time, and stands after the live ones.
+  bool ended = 6;
+  uint32 application_sessions = 7;  // how many sessions of applications and devices are under it: one client can have several
 }
 
 // AgentSession is a program that the person allowed to act for them (0100). Signing out does not end it.
@@ -63,7 +67,7 @@ message ListRequest {
 }
 
 message ListResponse {
-  repeated SignIn sign_ins = 1;   // the newest first; the number of an entry is its place, counted from 1
+  repeated SignIn sign_ins = 1;   // the newest first, those that have ended after the live ones; the number of an entry is its place, counted from 1
   string list = 2;                // the sealed handle of this list, for End; it works for a short time, and only for its caller
   bool more = 3;                  // the person has more sign-ins than are listed; ending all ends them too
   bool more_applications = 4;     // not every application is listed

@@ -84,7 +84,8 @@ message PrepareEndResponse {
   bool more = 10;                                                // the person has more than was read: each number here is "at least"
 }
 
-// EndingSignIn is a browser sign-in that ends. A page says that it ends with everything under it.
+// EndingSignIn is a browser sign-in that ends. A page says that it ends with everything under it. One that is `ended` has ended
+// already, and what is left under it ends.
 message EndingSignIn {
   sluis.sessions.v2alpha1.SignIn sign_in = 1;  // as a list shows it: its applications are one entry for each client
   uint32 applications = 2;                     // how many sessions of applications and devices are under it; "at least" with `more`
@@ -104,12 +105,18 @@ message ConfirmEndResponse {
   // is under it. Only 0 without `incomplete` says that nothing is left.
   uint32 left = 4;
   // Not everything that was shown has ended, or it is not known: the time of the call ran out, or an item could not be read. The
-  // two steps again go on. A sign-in ends before the applications under it, so what is left of them gets no new token.
+  // two steps again go on, for everything or for the entry of a new list: a sign-in that ended with applications left under it is
+  // listed as `ended`. A sign-in ends before the applications under it, so what is left of them renews no more. A token that is
+  // out works until it ends, and can be exchanged while its application is left.
   bool incomplete = 5;
-  // How many of applications_ended PrepareEnd had not shown: they began after it under a sign-in that ended, or it did not read
-  // them.
+  // How many of applications_ended PrepareEnd had not shown, at least: they began after it under a sign-in that ended, or it did
+  // not read them. The items do not always say when an application began, and one that is not known to be new is not counted.
   uint32 applications_not_shown = 6;
 }
+
+// What no answer can know: an application that was redeeming its code at the moment its sign-in ended can begin after the last
+// reading. No number has it. Its first token works until it ends, and its first renewal is refused, ends it and tells it of the
+// sign-out.
 
 message PrepareHoldRequest {
   string person = 1;  // "<upstream>/<subject claim value>"

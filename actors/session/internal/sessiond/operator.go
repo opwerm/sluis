@@ -342,6 +342,11 @@ func (s *Service) List(ctx context.Context, req *connect.Request[sessionsv2alpha
 	if err != nil {
 		return nil, unavailable("config", err)
 	}
+	// The chains first: endedSignIns needs the sign-ins as they are after that.
+	chains, moreChains, err := s.allChainsOf(ctx, c.tenant, subject)
+	if err != nil {
+		return nil, err
+	}
 	read, err := s.signInsOf(ctx, c.tenant, subject)
 	if err != nil {
 		return nil, err
@@ -350,11 +355,13 @@ func (s *Service) List(ctx context.Context, req *connect.Request[sessionsv2alpha
 	if len(shown) > sessionsShown {
 		shown, more = shown[:sessionsShown], true
 	}
-	chains, moreChains, err := s.allChainsOf(ctx, c.tenant, subject)
+	working := workingApps(chains, now, life)
+	ended, moreEnded, err := s.endedSignIns(ctx, c.tenant, read, working, sessionsShown-len(shown))
 	if err != nil {
 		return nil, err
 	}
-	apps := appsBySession(ofClass(chains, chainClassHuman), now, life)
+	more = more || moreEnded
+	apps, under := appsBySession(chains, now, life), bySession(working)
 	agents, moreAgents := liveAgents(chains, now), moreChains
 	if len(agents) > agentsShown {
 		agents, moreAgents = agents[:agentsShown], true
@@ -363,8 +370,12 @@ func (s *Service) List(ctx context.Context, req *connect.Request[sessionsv2alpha
 	res := &sessionsv2alpha1.ListResponse{More: more, MoreApplications: moreChains, Unreadable: read.unreadable > 0}
 	list := &sessionv2alpha1.OperatorSessionList{Operator: c.operator, Tenant: c.tenant, Subject: subject, ExpiresAt: timestamppb.New(now.Add(formLife))}
 	for _, o := range shown {
-		res.SignIns = append(res.SignIns, signInEntry(o, apps[o.id], life))
+		res.SignIns = append(res.SignIns, signInEntry(o, apps[o.id], len(under[o.id]), life))
 		list.Targets = append(list.Targets, o.id)
+	}
+	for _, e := range ended {
+		res.SignIns = append(res.SignIns, endedEntry(e, apps[e.id], len(under[e.id])))
+		list.Targets = append(list.Targets, e.id)
 	}
 	res.MoreAgents = moreAgents
 	for _, a := range agents {
@@ -375,7 +386,7 @@ func (s *Service) List(ctx context.Context, req *connect.Request[sessionsv2alpha
 		return nil, err
 	}
 	// The record is made before the answer: a read of another person's sign-ins that cannot be recorded is not answered.
-	c.facts["listed"], c.facts["agents_listed"] = int64(len(shown)), int64(len(agents))
+	c.facts["listed"], c.facts["agents_listed"] = int64(len(res.GetSignIns())), int64(len(agents))
 	if err := s.record(ctx, audited{action: c.action, tenant: c.tenant, subject: c.subject, policy: c.v.ref(), sluis: c.facts}); err != nil {
 		return nil, err
 	}
@@ -384,16 +395,30 @@ func (s *Service) List(ctx context.Context, req *connect.Request[sessionsv2alpha
 	return out, nil
 }
 
-// signInEntry is what an operator is told of a sign-in, with the applications under it.
-func signInEntry(o *browserSession, apps []appUse, life Lifetimes) *sessionsv2alpha1.SignIn {
+// signInEntry is what an operator is told of a sign-in, with the applications under it, of which there are n sessions.
+func signInEntry(o *browserSession, apps []appUse, n int, life Lifetimes) *sessionsv2alpha1.SignIn {
 	started, ends, proved, passkey := signInTimes(o, life)
-	e := &sessionsv2alpha1.SignIn{
+	return &sessionsv2alpha1.SignIn{
 		StartedAt: timestamppb.New(started), EndsAt: timestamppb.New(ends), ProvedAt: timestamppb.New(proved), Passkey: passkey,
+		Applications: applicationEntries(apps), ApplicationSessions: uint32(n), //nolint:gosec // a part of a bounded reading
 	}
-	for _, a := range apps {
-		e.Applications = append(e.Applications, applicationEntry(a))
+}
+
+// endedEntry is signInEntry for a sign-in that is gone. What is known of it is what its applications say.
+func endedEntry(o endedSignIn, apps []appUse, n int) *sessionsv2alpha1.SignIn {
+	e := &sessionsv2alpha1.SignIn{Ended: true, Applications: applicationEntries(apps), ApplicationSessions: uint32(n)} //nolint:gosec // as above
+	if !o.started.IsZero() {
+		e.StartedAt = timestamppb.New(o.started)
 	}
 	return e
+}
+
+func applicationEntries(apps []appUse) []*sessionsv2alpha1.Application {
+	var out []*sessionsv2alpha1.Application
+	for _, a := range apps {
+		out = append(out, applicationEntry(a))
+	}
+	return out
 }
 
 func applicationEntry(a appUse) *sessionsv2alpha1.Application {
@@ -546,17 +571,17 @@ func (s *Service) endListed(ctx context.Context, c *operatorCall, subject string
 	if err != nil {
 		return endedCount{}, nil, err
 	}
-	exists, chains, reason := s.listedSignIn(ctx, c.tenant, subject, id)
+	version, chains, reason := s.listedSignIn(ctx, c.tenant, subject, id)
 	switch {
 	case reason == reasonDenied:
 		return endedCount{}, nil, errStaleList
 	case reason != "":
 		return endedCount{}, nil, refusal.New(connect.CodeUnavailable, "store", "")
-	case !exists && len(chains) == 0:
+	case version == 0 && len(chains) == 0:
 		res.AlreadyEnded = true
 		return endedCount{}, nil, nil
 	}
-	return s.endSignIn(ctx, c.tenant, subject, id, chains, s.operatorGrant(c), s.now())
+	return s.endSignIn(ctx, c.tenant, subject, id, version, chains, s.operatorGrant(c), s.now())
 }
 
 // endListedAgent ends the agent session that the operator's list showed under the number of the request.

@@ -11,6 +11,7 @@ import (
 
 	"atoom.id/common/refusal"
 	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
+	sessionsv2alpha1 "sluis.id/gen/go/sluis/sessions/v2alpha1"
 	"sluis.id/kits/go/store"
 )
 
@@ -108,6 +109,7 @@ type access struct {
 	apps    []heldChain
 	chains  []heldChain // every chain of the person, whether it still works or not
 	more    bool
+	ended   []endedSignIn // only as a target: a sign-in that is gone, with the applications under it that are left
 }
 
 // accessOf reads what gives subject access.
@@ -121,13 +123,10 @@ func (s *Service) accessOf(ctx context.Context, tenant, subject string, life Lif
 		return nil, err
 	}
 	now := s.now()
-	a := &access{signIns: listedSignIns(read.found, "", now, life), agents: liveAgents(chains, now), chains: chains, more: read.more || read.unreadable > 0 || more}
-	for _, c := range ofClass(chains, chainClassHuman) {
-		if now.Before(c.rec.GetEndsAt().AsTime()) && now.Before(c.rec.GetRefreshedAt().AsTime().Add(life.RefreshIdle)) {
-			a.apps = append(a.apps, c)
-		}
-	}
-	return a, nil
+	return &access{
+		signIns: listedSignIns(read.found, "", now, life), agents: liveAgents(chains, now), apps: workingApps(chains, now, life),
+		chains: chains, more: read.more || read.unreadable > 0 || more,
+	}, nil
 }
 
 // PrepareEnd shows what of a person ConfirmEnd would end: everything, or one entry of a list. It shows what a list shows, so it
@@ -166,10 +165,10 @@ func (s *Service) PrepareEnd(ctx context.Context, req *connect.Request[sessionv2
 		case err != nil:
 			return nil, err
 		}
-		if ends, err = s.target(ctx, l.tenant, subject, id, r.GetAgent() != 0, life); err != nil {
+		if ends, err = s.target(ctx, l.tenant, subject, id, r.GetAgent() != 0, life, has); err != nil {
 			return nil, err
 		}
-		if len(ends.signIns)+len(ends.agents) == 0 {
+		if len(ends.signIns)+len(ends.agents)+len(ends.ended) == 0 {
 			return nil, s.refused(ctx, l, connect.CodeNotFound, "session", reasonSessionEnded)
 		}
 		has.with(&ends)
@@ -187,8 +186,9 @@ func (s *Service) PrepareEnd(ctx context.Context, req *connect.Request[sessionv2
 }
 
 // target is the one sign-in or agent session of the id, and nothing when it is over. It is read by itself, so that a person with
-// more than one reading takes cannot hide it.
-func (s *Service) target(ctx context.Context, tenant, subject, id string, agent bool, life Lifetimes) (access, error) {
+// more than one reading takes cannot hide it. A sign-in that is gone is over when no application is left under it: has is the
+// reading of the person, and one that is not whole cannot say so.
+func (s *Service) target(ctx context.Context, tenant, subject, id string, agent bool, life Lifetimes, has *access) (access, error) {
 	var (
 		out    access
 		reason string
@@ -201,8 +201,15 @@ func (s *Service) target(ctx context.Context, tenant, subject, id string, agent 
 		}
 	} else {
 		var o *browserSession
-		if o, reason = s.signInByID(ctx, tenant, subject, id); o != nil {
+		o, reason = s.signInByID(ctx, tenant, subject, id)
+		switch i := slices.IndexFunc(has.apps, func(c heldChain) bool { return c.session == id }); {
+		case o != nil:
 			out.signIns = listedSignIns([]*browserSession{o}, "", now, life)
+		case reason != "":
+		case i >= 0:
+			out.ended = []endedSignIn{{id: id, started: has.apps[i].rec.GetStartedAt().AsTime()}}
+		case has.more:
+			out.ended = []endedSignIn{{id: id}}
 		}
 	}
 	if reason == reasonIncomplete {
@@ -232,14 +239,19 @@ func (a *access) show(ends *access, now time.Time, life Lifetimes) (*sessionv2al
 	under, working, apps := bySession(ofClass(a.chains, chainClassHuman)), bySession(a.apps), appsBySession(a.apps, now, life)
 	room := confirmChains
 	shown := map[string]bool{}
-	for _, o := range ends.signIns[:min(len(ends.signIns), sessionsShown)] {
-		shown[o.id] = true
+	add := func(id string, e *sessionsv2alpha1.SignIn) {
+		shown[id] = true
 		// A chain that is past its limits ends with its sign-in as well. It works no more, so nobody is told of it, now or as one
 		// that was not shown.
-		h.SignIns = append(h.SignIns, &sessionv2alpha1.ConfirmedSignIn{Id: o.id, Applications: uint32(len(under[o.id]))}) //nolint:gosec // a part of a bounded reading
-		res.SignIns = append(res.SignIns, &sessionv2alpha1.EndingSignIn{
-			SignIn: signInEntry(o, apps[o.id], life), Applications: uint32(len(working[o.id])), //nolint:gosec // as above
-		})
+		h.SignIns = append(h.SignIns, &sessionv2alpha1.ConfirmedSignIn{Id: id, Applications: uint32(len(under[id]))}) //nolint:gosec // a part of a bounded reading
+		res.SignIns = append(res.SignIns, &sessionv2alpha1.EndingSignIn{SignIn: e, Applications: e.GetApplicationSessions()})
+	}
+	for _, o := range ends.signIns[:min(len(ends.signIns), sessionsShown)] {
+		add(o.id, signInEntry(o, apps[o.id], len(working[o.id]), life))
+	}
+	res.SignInsStay = uint32(len(a.signIns) - len(h.SignIns)) //nolint:gosec // as above
+	for _, o := range ends.ended {
+		add(o.id, endedEntry(o, apps[o.id], len(working[o.id])))
 	}
 	for _, c := range ends.agents[:min(len(ends.agents), agentsShown)] {
 		h.Agents = append(h.Agents, c.id)
@@ -265,8 +277,7 @@ func (a *access) show(ends *access, now time.Time, life Lifetimes) (*sessionv2al
 			res.ApplicationsStay++
 		}
 	}
-	res.SignInsStay = uint32(len(a.signIns) - len(h.SignIns)) //nolint:gosec // a part of a bounded reading
-	res.AgentsStay = uint32(len(a.agents) - len(h.Agents))    //nolint:gosec // a part of a bounded reading
+	res.AgentsStay = uint32(len(a.agents) - len(h.Agents)) //nolint:gosec // a part of a bounded reading
 	return res, h
 }
 
@@ -325,8 +336,13 @@ type confirmedEnd struct {
 }
 
 // endConfirmed ends what h names, as it is now, and errNotAll says that something of it is left. The sign-ins go first, all of
-// them: from then on nothing begins under one and no application of it gets another token (sessionAlive), so what is left when
-// the time runs out is dead. Then come the agent sessions, which last longest, and the applications.
+// them: from then on nothing begins under one and no application of it renews (sessionAlive). What is left when the time runs out
+// has only the token that is out, which works until it ends and can be exchanged while its chain is there. Then come the agent
+// sessions, which last longest, and the applications.
+//
+// One application can escape the last reading: a redemption that found the sign-in alive before the delete can write its chain
+// after it. It is in no number of the answer. Its first token works until it ends, and its first renewal is refused, ends the
+// chain and tells the client.
 func (s *Service) endConfirmed(ctx context.Context, c *operatorCall, subject string, h *sessionv2alpha1.Confirmation) (done confirmedEnd, err error) {
 	ask := s.operatorGrant(c)
 	// use takes the grant for the next delete, while there is time for one.
@@ -358,7 +374,7 @@ func (s *Service) endConfirmed(ctx context.Context, c *operatorCall, subject str
 		case reason != "":
 			return done, refusal.New(connect.CodeUnavailable, "store", "")
 		case bs != nil:
-			deleted, err := s.deleteBrowserSession(ctx, c.tenant, o.GetId(), grant)
+			deleted, err := s.deleteBrowserSession(ctx, c.tenant, o.GetId(), bs.version, grant)
 			if err != nil {
 				return done, err
 			}

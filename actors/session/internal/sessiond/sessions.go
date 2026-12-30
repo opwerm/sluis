@@ -175,11 +175,11 @@ func (s *Service) endOther(ctx context.Context, tenant string, bs *browserSessio
 		}
 		return s.sessionListOr(ctx, tenant, bs, note, now), nil
 	}
-	exists, chains, reason := s.listedSignIn(ctx, tenant, subject, id)
+	version, chains, reason := s.listedSignIn(ctx, tenant, subject, id)
 	if reason != "" {
 		return fail(noteNoEnd, reason, endedCount{}, nil)
 	}
-	if !exists && len(chains) == 0 {
+	if version == 0 && len(chains) == 0 {
 		return s.sessionList(ctx, tenant, bs, noteGone, now)
 	}
 	state, err := s.stateOf(ctx, tenant, subject)
@@ -187,7 +187,7 @@ func (s *Service) endOther(ctx context.Context, tenant string, bs *browserSessio
 		_ = unavailable("store", err)
 		return fail(noteNoEnd, reasonIncomplete, endedCount{}, nil)
 	}
-	n, v, err := s.endSignIn(ctx, tenant, subject, id, chains, s.keptGrant(tenant, bs, chains, state), now)
+	n, v, err := s.endSignIn(ctx, tenant, subject, id, version, chains, s.keptGrant(tenant, bs, chains, state), now)
 	switch {
 	case errors.Is(err, errNoGrant):
 		return fail(noteRefused, grantReason(state), n, v)
@@ -201,19 +201,22 @@ func (s *Service) endOther(ctx context.Context, tenant string, bs *browserSessio
 	return s.sessionList(ctx, tenant, bs, noteEnded, now)
 }
 
-// listedSignIn is one sign-in that a list showed, as it is now: whether the browser session is still there and is the
-// person's, and the chains under it. reason is why it must not or cannot be ended, empty otherwise.
-func (s *Service) listedSignIn(ctx context.Context, tenant, subject, id string) (exists bool, chains []sessionChain, reason string) {
+// listedSignIn is one sign-in that a list showed, as it is now: the version of the browser session, which is the person's, or 0 when
+// it is gone, and the chains under it. reason is why it must not or cannot be ended, empty otherwise.
+func (s *Service) listedSignIn(ctx context.Context, tenant, subject, id string) (version uint64, chains []sessionChain, reason string) {
 	bs, reason := s.signInByID(ctx, tenant, subject, id)
-	if reason != "" {
-		return false, nil, reason
+	switch {
+	case reason != "":
+		return 0, nil, reason
+	case bs != nil:
+		version = bs.version
 	}
 	// Chains are the person's own by the subject that each names, so one that is left of a session that is gone ends too.
 	chains, err := s.chainsUnder(ctx, tenant, subject, id)
 	if err != nil {
-		return false, nil, reasonIncomplete
+		return 0, nil, reasonIncomplete
 	}
-	return bs != nil, chains, ""
+	return version, chains, ""
 }
 
 // signInByID is the browser session of an id that was shown, as it is now: nil when it is gone. reason is as of listedSignIn.
@@ -415,14 +418,25 @@ func (s *Service) sessionList(ctx context.Context, tenant string, bs *browserSes
 	return htmlPage(ctx, note.status, "sessions", "Your sign-ins", b.String(), cookie), nil
 }
 
+// workingApps are the chains of applications and devices that are inside their limits.
+func workingApps(chains []heldChain, now time.Time, life Lifetimes) []heldChain {
+	var out []heldChain
+	for _, c := range ofClass(chains, chainClassHuman) {
+		if now.Before(c.rec.GetEndsAt().AsTime()) && now.Before(c.rec.GetRefreshedAt().AsTime().Add(life.RefreshIdle)) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // appsBySession is the applications signed in under each browser session, by the chains that still work, sorted by name.
 func appsBySession(chains []heldChain, now time.Time, life Lifetimes) map[string][]appUse {
 	out := map[string][]appUse{}
-	for _, c := range chains {
-		refreshed := c.rec.GetRefreshedAt().AsTime()
-		if c.session == "" || !now.Before(c.rec.GetEndsAt().AsTime()) || !now.Before(refreshed.Add(life.RefreshIdle)) {
+	for _, c := range workingApps(chains, now, life) {
+		if c.session == "" {
 			continue
 		}
+		refreshed := c.rec.GetRefreshedAt().AsTime()
 		apps := out[c.session]
 		i := slices.IndexFunc(apps, func(a appUse) bool { return a.client == c.clientID })
 		switch {
