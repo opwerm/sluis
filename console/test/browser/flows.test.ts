@@ -344,6 +344,12 @@ flow('what sluis does not know of the operator is said, and everything asks for 
   assert.equal(await s.button(/^Block/).count(), 0);
 });
 
+flow('a person without a name: the page promises none, because it can be there and not be read', async (s) => {
+  Object.assign(s.fake.person('corp/1066'), { name: '', email: '', seenAt: undefined });
+  await s.goto(personAddress('corp/1066'));
+  await part(s, 'person').getByText('it keeps none of this person yet, or it cannot read it').waitFor();
+});
+
 flow('nothing that an operator does to others is offered for themselves', async (s) => {
   await s.goto(personAddress('corp/1001'));
   assert.equal(await s.button(/^Block/).count(), 0);

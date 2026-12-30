@@ -145,7 +145,12 @@ function Who({ reading, account }: { reading: ReturnType<typeof useReading<{ per
       <p>
         Account <Value text={account} max={80} where="middle" code />
       </p>
-      {p && !p.seenAt && !p.name && !p.email && <p>sluis knows no name of this person yet. It comes with the next sign-in at the identity provider.</p>}
+      {p && !p.seenAt && !p.name && !p.email && (
+        <p>
+          sluis has no name to show here: it keeps none of this person yet, or it cannot read it. A name that it does not keep yet comes with the next sign-in
+          at the identity provider.
+        </p>
+      )}
       {p?.seenAt && (
         <p>
           Name and address as the identity provider gave them at the last sign-in there, <When at={p.seenAt} />.
