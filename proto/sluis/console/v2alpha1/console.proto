@@ -1,0 +1,532 @@
+// The operator API: what the pages of the console call (0111, 0027). The actor `console` serves it on the console's host, under
+// the path /api/. It decides nothing about a person: for each call it gets a token of the operator from `signin` and calls
+// `signin` with it, and `signin` and `policy` decide. No answer holds a token, a cookie value or the id of a session.
+//
+// # How a page calls it
+//
+//   - POST /api/<service>/<method> with a JSON body, as a unary call of the Connect protocol. Every call is a POST, the ones that
+//     only read as well: a GET, a form and a body of another type are refused.
+//   - The header `Sluis-Console-Api: 1` is on every call: the version of this contract that the bundle was built for. A call with
+//     another version is answered with REASON_REFRESH, and the page tells the operator to load it again. The number goes up when a
+//     change of this contract would mislead an older bundle.
+//   - The browser sends the cookie by itself. The console refuses a call whose `Origin` is not its own, or that the browser says
+//     comes from elsewhere (`Sec-Fetch-Site`), so a page uses fetch() with its default mode and a relative address.
+//   - No answer is cached.
+//
+// # When a call is refused
+//
+// The answer has the HTTP status of the refusal and a body of the type application/problem+json: the message Problem below in
+// JSON. `reason` is what a page acts on. `type`, `title` and `status` are those of docs/reference/problems.md, and `code` is the
+// Connect code. The id of the request is in the header `Atoom-Correlation-Id` of every answer, a refusal or not, and a page shows
+// it with an error: an operator finds the records with it. A refusal says nothing else.
+//
+// "You may not" and "there is no such person" are one answer, REASON_NOT_ALLOWED.
+//
+// # What is not known
+//
+// A page shows each part of a person by a call of its own, so one that fails is one refusal, and never an empty list. Inside an
+// answer, a part that could not be read is unspecified or absent, and its comment says "unknown": it is not "no" and not 0. `more`
+// says that there is more than is listed, and then each number of that answer is "at least".
+//
+// Each reading has `as_of`, the time at which sluis read it. What the identity provider said is older, and has a time of its own.
+//
+// # Two steps
+//
+// What ends, blocks or removes something takes two calls. Prepare changes nothing: its answer is what the page shows, and it has a
+// handle. Confirm takes the handle and does what was shown. A handle works once, for a few minutes, for the operator who got it.
+// When the answer of a Confirm is lost, the same handle is refused with REASON_OUTDATED: the page reads the person again, and sees
+// what happened.
+syntax = "proto3";
+
+package sluis.console.v2alpha1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "sluis/console/v2alpha1/call.proto";
+
+// OperatorService is about the operator's own sign-in at the console.
+//
+// A sign-in: the page calls StartSignIn and sends the browser to `url`. sluis signs the operator in and sends the browser back to
+// the page /callback of the bundle, with `code`, `state` and `iss` in the address, or with `error`. The page takes them out of the
+// address (history.replaceState) and calls FinishSignIn, which sets the cookie. With `error` it calls nothing, says that the
+// sign-in was not finished, and shows no text from the address. Where the operator was before is the page's own to remember, in the
+// session storage of the tab.
+service OperatorService {
+  // Begins a sign-in. It needs no cookie.
+  rpc StartSignIn(StartSignInRequest) returns (StartSignInResponse) {
+    option (call) = {kind: CALL_KIND_OWN};
+  }
+  // Ends the way of a sign-in at /callback and sets the cookie of the console. It needs no cookie but the one of StartSignIn.
+  rpc FinishSignIn(FinishSignInRequest) returns (FinishSignInResponse) {
+    option (call) = {kind: CALL_KIND_OWN};
+  }
+  // Who is signed in. REASON_SIGNED_OUT when nobody is: the first call of a page.
+  rpc WhoAmI(WhoAmIRequest) returns (WhoAmIResponse) {
+    option (call) = {kind: CALL_KIND_OWN};
+  }
+  // Signs the operator out of the console. It works without a sign-in too.
+  rpc SignOut(SignOutRequest) returns (SignOutResponse) {
+    option (call) = {kind: CALL_KIND_OWN};
+  }
+}
+
+// PeopleService shows the people and ends their access. `person` in a request is always the account, `Person.account`.
+//
+// By whom and why somebody is blocked needs the policy action person.holds as well. An operator without it gets the rest of
+// ListPeople and GetPerson, with `hold` absent.
+service PeopleService {
+  // Everybody who has signed in, sorted by name.
+  rpc ListPeople(ListPeopleRequest) returns (ListPeopleResponse) {
+    option (call) = {
+      kind: CALL_KIND_READ
+      actions: ["person.list"]
+    };
+  }
+  // One person: who they are, and whether they are blocked.
+  rpc GetPerson(GetPersonRequest) returns (GetPersonResponse) {
+    option (call) = {
+      kind: CALL_KIND_READ
+      actions: ["person.list"]
+    };
+  }
+  // The sign-ins of a person with their programs, and the agents.
+  rpc ListSignIns(ListSignInsRequest) returns (ListSignInsResponse) {
+    option (call) = {
+      kind: CALL_KIND_READ
+      actions: ["session.list"]
+    };
+  }
+  // The passkeys of a person.
+  rpc ListPasskeys(ListPasskeysRequest) returns (ListPasskeysResponse) {
+    option (call) = {
+      kind: CALL_KIND_READ
+      actions: ["person.passkeys"]
+    };
+  }
+  // The programs where access of the person ended in the last 24 hours, and whether each was told.
+  rpc ListLogouts(ListLogoutsRequest) returns (ListLogoutsResponse) {
+    option (call) = {
+      kind: CALL_KIND_READ
+      actions: ["session.list"]
+    };
+  }
+
+  // What would end: everything of a person, one sign-in, or one agent.
+  rpc PrepareEnd(PrepareEndRequest) returns (PrepareEndResponse) {
+    option (call) = {
+      kind: CALL_KIND_PREPARE
+      actions: [
+        "session.end",
+        "session.list"
+      ]
+      fresh: true
+    };
+  }
+  // Ends it.
+  rpc ConfirmEnd(ConfirmEndRequest) returns (ConfirmEndResponse) {
+    option (call) = {
+      kind: CALL_KIND_DESTRUCTIVE
+      prepare: "PrepareEnd"
+      actions: ["session.end"]
+      fresh: true
+    };
+  }
+  // Checks the block of a person and its reason. A block ends nothing by itself: it refuses the next sign-in, the next renewal and
+  // the next exchange.
+  //
+  // The page "Block" is therefore two actions. It opens with PrepareEnd for everything, which says what ends, and with what a block
+  // does. When the operator presses the button, the page calls PrepareHold with the reason, ConfirmHold, and then ConfirmEnd: the
+  // block comes first, so that nothing new begins. When only ConfirmEnd is refused, the person is blocked, and the page says so and
+  // prepares the ending again.
+  rpc PrepareHold(PrepareHoldRequest) returns (PrepareHoldResponse) {
+    option (call) = {
+      kind: CALL_KIND_PREPARE
+      actions: ["person.hold"]
+      fresh: true
+    };
+  }
+  // Blocks the person.
+  rpc ConfirmHold(ConfirmHoldRequest) returns (ConfirmHoldResponse) {
+    option (call) = {
+      kind: CALL_KIND_DESTRUCTIVE
+      prepare: "PrepareHold"
+      actions: ["person.hold"]
+      fresh: true
+    };
+  }
+  // Lifts the block of a person. It ends nothing, so it is one call; the page asks before it.
+  rpc Release(ReleaseRequest) returns (ReleaseResponse) {
+    option (call) = {
+      kind: CALL_KIND_CHANGE
+      actions: ["person.release"]
+      fresh: true
+    };
+  }
+  // The passkey that would go.
+  rpc PrepareRemovePasskey(PrepareRemovePasskeyRequest) returns (PrepareRemovePasskeyResponse) {
+    option (call) = {
+      kind: CALL_KIND_PREPARE
+      actions: [
+        "person.passkey_remove",
+        "person.passkeys"
+      ]
+      fresh: true
+    };
+  }
+  // Removes it.
+  rpc ConfirmRemovePasskey(ConfirmRemovePasskeyRequest) returns (ConfirmRemovePasskeyResponse) {
+    option (call) = {
+      kind: CALL_KIND_DESTRUCTIVE
+      prepare: "PrepareRemovePasskey"
+      actions: ["person.passkey_remove"]
+      fresh: true
+    };
+  }
+}
+
+// ---- refusals -------------------------------------------------------------------------------------------------------------
+
+// Problem is the body of every refusal (RFC 9457). In JSON `reason` is the name of the value, such as "REASON_SIGN_IN_AGAIN".
+message Problem {
+  string type = 1;    // the address of the kind of error, "https://sluis.id/problems/..."
+  string title = 2;   // a fixed text for the status, in English
+  int32 status = 3;   // the HTTP status
+  string code = 4;    // the Connect code, such as "permission_denied"
+  Reason reason = 5;  // what a page acts on
+}
+
+// Reason is the stable code of a refusal. A value never changes its meaning. A page treats one that it does not know, or none, as
+// REASON_FAILED: something in front of the console, such as a proxy, may have answered.
+enum Reason {
+  REASON_UNSPECIFIED = 0;
+  REASON_SIGNED_OUT = 1;      // 401: there is no sign-in at the console, or it has ended. The page offers to sign in
+  REASON_SIGN_IN_AGAIN = 2;   // 403: the sign-in is too old for this, or had one factor only. The page offers StartSignIn with `again`
+  REASON_NOT_ALLOWED = 3;     // 403: the operator may not do this, or there is no such person. The page does not guess which
+  REASON_GONE = 4;            // 404: the sign-in, agent or passkey that was named has ended meanwhile. Only an operator who may see it is told so
+  REASON_OUTDATED = 5;        // 400: the list or the handle is too old, was used, or is not this operator's. The page reads or prepares again
+  REASON_SELF = 6;            // 400: nobody does this to themselves
+  REASON_INVALID = 7;         // 400: a value of the request is not right. Of what an operator types, that is the reason of a block alone
+  REASON_REFRESH = 8;         // 400: the bundle and the console are of different versions. The page asks to be loaded again
+  REASON_SIGN_IN_FAILED = 9;  // 403: FinishSignIn only: the code or the state is not good, or the person may not use the console
+  REASON_BUSY = 10;           // 429: too many calls. The header `Retry-After` says how many seconds to wait
+  REASON_UNAVAILABLE = 11;    // 503 or 504: a part of sluis does not answer. After a Confirm it is not known what happened: the page reads again
+  REASON_FAILED = 12;         // any other status: a fault of sluis, or no console in this installation
+}
+
+// ---- the operator ---------------------------------------------------------------------------------------------------------
+
+message StartSignInRequest {
+  // Ask for a new proof of who the operator is, also when the browser is signed in: after REASON_SIGN_IN_AGAIN.
+  bool again = 1;
+}
+
+message StartSignInResponse {
+  string url = 1;  // where the page sends the browser (location.assign): the sign-in of sluis
+}
+
+// FinishSignInRequest is what came back in the address of /callback.
+message FinishSignInRequest {
+  string code = 1;
+  string state = 2;
+  string iss = 3;  // empty when the address had none
+}
+
+message FinishSignInResponse {}
+
+message WhoAmIRequest {}
+
+message WhoAmIResponse {
+  // The operator's accounts, "<upstream>/<subject claim value>". Absent: unknown.
+  repeated string accounts = 1;
+  string name = 2;                            // empty when it is not known; the page shows the account then
+  string email = 3;                           // empty when it is not known
+  google.protobuf.Timestamp proved_at = 4;    // when the operator last proved who they are; absent: unknown
+  google.protobuf.Timestamp fresh_until = 5;  // until when a call with `fresh` works at most; absent: such a call asks for a new sign-in. Policy can make it shorter, so a page still handles REASON_SIGN_IN_AGAIN
+  google.protobuf.Timestamp ends_at = 6;      // when the sign-in at the console ends by itself; absent: unknown
+  string installation = 7;                    // the host of sluis, such as "sluis.example.org": what the top of each page shows
+}
+
+message SignOutRequest {}
+
+message SignOutResponse {
+  // The page of sluis where the operator can end the sign-in of this browser as a whole, with every program under it. The cookie of
+  // the console is gone already, but without this step the next sign-in may ask for nothing. The page offers it as a link.
+  string url = 1;
+}
+
+// ---- people ---------------------------------------------------------------------------------------------------------------
+
+// Person is somebody who has signed in. Name and address are what the identity provider said at `seen_at`. A person can often
+// choose the name there, so a page always shows the account as well.
+message Person {
+  string account = 1;                     // "<upstream>/<subject claim value>": what every request takes as `person`
+  string name = 2;                        // empty when the provider gave none, or nothing is kept
+  string email = 3;                       // empty when the provider gave none, or nothing is kept
+  google.protobuf.Timestamp seen_at = 4;  // the last sign-in at the identity provider; a passkey does not move it. Absent: nothing is kept about this person yet
+  bool you = 5;                           // this is the operator. The page offers no block and no removal of a passkey: sluis refuses both (REASON_SELF)
+  Blocked blocked = 6;                    // unspecified: unknown
+  Hold hold = 7;                          // the block; absent with BLOCKED_YES: by whom and why is unknown
+  optional uint32 sign_ins = 8;           // how many live sign-ins; absent: unknown. ListPeople alone sets it
+  optional uint32 agents = 9;             // how many live agents; absent: unknown. ListPeople alone sets it
+}
+
+enum Blocked {
+  BLOCKED_UNSPECIFIED = 0;  // unknown
+  BLOCKED_NO = 1;
+  BLOCKED_YES = 2;
+}
+
+// Hold is the block of a person.
+message Hold {
+  google.protobuf.Timestamp held_at = 1;  // since when
+  string reason = 2;                      // why, as the operator who set it wrote it: plain text
+  repeated string held_by = 3;            // the accounts of that operator; empty when root on a node set it
+  string held_by_name = 4;                // their name; empty when it is not known
+  string held_by_node = 5;                // the node whose root set it; empty when an operator did
+}
+
+message ListPeopleRequest {}
+
+// ListPeopleResponse is the whole list and has no pages (0111): 1000 people at most, sorted by name, then by address and account. A
+// page searches in it by itself.
+message ListPeopleResponse {
+  repeated Person people = 1;
+  bool more = 2;                         // there are more people than are listed; which ones are left out is not sure
+  uint32 unnamed = 3;                    // people of whom nothing is kept yet and who are not listed: they appear with their next sign-in at the provider
+  uint32 unreadable = 4;                 // entries that could not be read and are not listed
+  google.protobuf.Timestamp as_of = 5;
+}
+
+message GetPersonRequest {
+  string person = 1;
+}
+
+message GetPersonResponse {
+  Person person = 1;  // for somebody of whom nothing is kept yet: the account alone
+  google.protobuf.Timestamp as_of = 2;
+}
+
+// ---- sign-ins, agents and programs ----------------------------------------------------------------------------------------
+
+// Program is a client of the installation: an application, or a service that an agent uses.
+message Program {
+  string client = 1;  // the client id
+  string name = 2;    // the name that people are shown; empty when it has none or it is not known. The page shows the client id then
+}
+
+// ProgramUse is a program that was signed in under a sign-in and still renews its tokens.
+message ProgramUse {
+  Program program = 1;
+  google.protobuf.Timestamp renewed_at = 2;  // its last renewal
+}
+
+// SignIn is one sign-in of a person in a browser.
+message SignIn {
+  uint32 number = 1;  // its number in this list, from 1; 0 in the answer of a Prepare
+  google.protobuf.Timestamp started_at = 2;
+  google.protobuf.Timestamp ends_at = 3;    // when it ends by itself
+  google.protobuf.Timestamp proved_at = 4;  // when the person last proved who they are
+  Proof proof = 5;                          // with what; unspecified: unknown
+  repeated ProgramUse programs = 6;         // one entry for each program, sorted by client id
+  // The sign-in has ended, and programs under it are left, because the ending was cut off. They renew no more. The page says so,
+  // with the number, and offers to end them: PrepareEnd and ConfirmEnd with the number of this entry go on. The times of an entry
+  // like this may be absent.
+  bool ended = 7;
+  uint32 sessions = 8;  // how many sessions of programs are under it: a program can have several
+}
+
+enum Proof {
+  PROOF_UNSPECIFIED = 0;  // unknown
+  PROOF_PASSKEY = 1;
+  PROOF_PROVIDER = 2;     // the identity provider
+}
+
+// Agent is a program that the person allowed to act for them. Ending a sign-in does not end it.
+message Agent {
+  uint32 number = 1;             // its number in this list, from 1, counted apart from the sign-ins; 0 in the answer of a Prepare
+  Program program = 2;           // the agent
+  Program service = 3;           // what it may use
+  repeated Permission may = 4;   // what it may do there
+  google.protobuf.Timestamp allowed_at = 5;
+  google.protobuf.Timestamp ends_at = 6;     // when it ends by itself
+  google.protobuf.Timestamp renewed_at = 7;  // its last renewal
+}
+
+// Permission is one thing that the person allowed an agent.
+message Permission {
+  string scope = 1;  // the name of the scope
+  string text = 2;   // what the person was told that it does; empty when it is not known. The page shows the scope then
+  bool changes = 3;  // it can change something, and not only read
+}
+
+message ListSignInsRequest {
+  string person = 1;
+}
+
+message ListSignInsResponse {
+  repeated SignIn sign_ins = 1;  // the newest first
+  repeated Agent agents = 2;     // the newest first
+  string list = 3;               // the handle of this list, for PrepareEnd; it works for a few minutes, and for this operator
+  bool more_sign_ins = 4;        // not every sign-in is listed; ending everything ends those too
+  bool more_programs = 5;        // not every program is listed
+  bool more_agents = 6;          // not every agent is listed; ending everything ends those too
+  bool unreadable = 7;           // some records of sign-ins could not be read and are not listed
+  google.protobuf.Timestamp as_of = 8;
+}
+
+message ListLogoutsRequest {
+  string person = 1;
+}
+
+// Logout is one session of the person that ended at a program. A program where several ended has several.
+message Logout {
+  Program program = 1;
+  Told told = 2;
+  google.protobuf.Timestamp ended_at = 3;    // when the session ended at sluis
+  google.protobuf.Timestamp decided_at = 4;  // since when `told` is TOLD_YES, TOLD_GIVEN_UP or TOLD_NO_ADDRESS
+  google.protobuf.Timestamp next_at = 5;     // with TOLD_NOT_YET: the next try is not before this
+  uint32 attempts = 6;                       // how many times sluis has called the program
+}
+
+// Told says whether a program knows that a session ended. Where it does not, the person may still be signed in there.
+enum Told {
+  TOLD_UNSPECIFIED = 0;  // unknown
+  TOLD_YES = 1;          // it answered that it did it
+  TOLD_NOT_YET = 2;      // it could not be reached; sluis goes on trying. Waiting, and not a failure
+  TOLD_GIVEN_UP = 3;     // it refused, or never answered: sign the person out there by hand
+  TOLD_NO_ADDRESS = 4;   // it has no address for this: sign the person out there by hand
+}
+
+message ListLogoutsResponse {
+  repeated Logout logouts = 1;  // the one that ended last comes first; each is listed for 24 hours
+  bool more = 2;                // not every one is listed
+  google.protobuf.Timestamp as_of = 3;
+}
+
+// ---- passkeys -------------------------------------------------------------------------------------------------------------
+
+message Passkey {
+  string id = 1;                               // 52 characters; a page shows the first 8
+  google.protobuf.Timestamp added_at = 2;
+  google.protobuf.Timestamp last_used_at = 3;  // absent when it never signed the person in
+  PasskeyKind kind = 4;                        // unspecified: unknown
+  string model = 5;                            // the model that the device names, as a UUID; empty when it names none. Nobody has checked it
+}
+
+enum PasskeyKind {
+  PASSKEY_KIND_UNSPECIFIED = 0;  // unknown
+  PASSKEY_KIND_HARDWARE = 1;     // it cannot leave its device
+  PASSKEY_KIND_SYNCED = 2;       // it can be on several devices
+}
+
+message ListPasskeysRequest {
+  string person = 1;
+}
+
+message ListPasskeysResponse {
+  repeated Passkey passkeys = 1;  // the oldest first; a person has at most ten
+  google.protobuf.Timestamp as_of = 2;
+}
+
+// ---- ending access --------------------------------------------------------------------------------------------------------
+
+message PrepareEndRequest {
+  string person = 1;
+  oneof target {
+    bool all = 2;        // every sign-in, agent and program
+    uint32 sign_in = 3;  // the number of one sign-in of `list`
+    uint32 agent = 4;    // the number of one agent of `list`
+  }
+  string list = 5;  // the handle of the list that the number is of; empty with `all`
+}
+
+// PrepareEndResponse is what the page shows before it asks. A sign-in ends with everything under it, also with what begins there
+// between this call and ConfirmEnd: the page says "with everything under it" and not a number alone.
+message PrepareEndResponse {
+  string handle = 1;                              // for ConfirmEnd
+  google.protobuf.Timestamp expires_at = 2;       // when the handle stops working
+  repeated SignIn sign_ins = 3;                   // the sign-ins that end
+  repeated Agent agents = 4;                      // the agents that end
+  repeated ProgramUse programs = 5;               // the programs that end and are under no sign-in shown here
+  uint32 programs_end = 6;                        // how many different programs lose their access, those under a sign-in included
+  uint32 sessions_end = 7;                        // how many sessions of programs end: a program can have several
+  uint32 sign_ins_stay = 8;                       // how many live sign-ins stay
+  uint32 agents_stay = 9;                         // how many agents stay
+  uint32 sessions_stay = 10;                      // how many sessions of programs stay
+  bool more = 11;                                 // there is more than was read, or than one handle takes: each number here is "at least", and the two steps again may be needed
+  google.protobuf.Duration tokens_work_for = 12;  // for how long at most a program that only checks the signature still takes a token that is out already; absent: unknown
+}
+
+message ConfirmEndRequest {
+  string person = 1;  // the person of PrepareEnd
+  string handle = 2;
+}
+
+message ConfirmEndResponse {
+  uint32 sign_ins_ended = 1;
+  uint32 agents_ended = 2;
+  uint32 sessions_ended = 3;  // sessions of programs
+  // How many of sessions_ended PrepareEnd had not shown, at least: they began after it under a sign-in that ended, or were too many
+  // to read.
+  uint32 sessions_not_shown = 4;
+  // What is left. After `all`: every sign-in, agent and session of a program that the person has now, such as one that began after
+  // PrepareEnd. For one sign-in or agent: 1 when it has not ended with everything under it. Only 0 without `incomplete` says that
+  // nothing is left that sluis knows of.
+  uint32 left = 5;
+  // Not everything that was shown has ended, or it is not known. The page says so, and offers the two steps again.
+  bool incomplete = 6;
+}
+
+// ---- a block --------------------------------------------------------------------------------------------------------------
+
+message PrepareHoldRequest {
+  string person = 1;
+  string reason = 2;  // why: 1 to 256 bytes of UTF-8 with no control or invisible characters. Other operators see it, and no record has it
+}
+
+message PrepareHoldResponse {
+  string handle = 1;                         // for ConfirmHold
+  google.protobuf.Timestamp expires_at = 2;  // when the handle stops working
+}
+
+message ConfirmHoldRequest {
+  string person = 1;  // the person of PrepareHold
+  string handle = 2;
+}
+
+message ConfirmHoldResponse {
+  bool already_held = 1;    // the person was blocked before; the first reason stays
+  bool record_missing = 2;  // the person is blocked, and the audit record of it is missing or does not name them: the page says so
+}
+
+message ReleaseRequest {
+  string person = 1;
+}
+
+message ReleaseResponse {
+  bool not_held = 1;  // there was no block to lift
+}
+
+// ---- removing a passkey ---------------------------------------------------------------------------------------------------
+
+message PrepareRemovePasskeyRequest {
+  string person = 1;
+  string passkey = 2;  // Passkey.id
+}
+
+message PrepareRemovePasskeyResponse {
+  string handle = 1;                         // for ConfirmRemovePasskey
+  google.protobuf.Timestamp expires_at = 2;  // when the handle stops working
+  Passkey passkey = 3;                       // the passkey that goes
+  uint32 passkeys_stay = 4;                  // how many others the person has
+}
+
+message ConfirmRemovePasskeyRequest {
+  string person = 1;  // the person of PrepareRemovePasskey
+  string handle = 2;
+}
+
+message ConfirmRemovePasskeyResponse {
+  bool incomplete = 1;       // it is recorded, and the passkey is still there: the two steps again finish it
+  uint32 passkeys_left = 2;  // how many others the person has
+}

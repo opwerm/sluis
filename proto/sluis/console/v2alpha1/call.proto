@@ -1,0 +1,32 @@
+// What a call of the console's API does, as an annotation of each method (0027 "Destructive actions", "Before the pages exist"). The
+// tests read it: every method has one, and a destructive method names the call that shows what it will end.
+syntax = "proto3";
+
+package sluis.console.v2alpha1;
+
+import "google/protobuf/descriptor.proto";
+
+extend google.protobuf.MethodOptions {
+  Call call = 50111;  // every method of this package has it
+}
+
+// Call describes one method.
+message Call {
+  CallKind kind = 1;
+  // With CALL_KIND_DESTRUCTIVE: the method of the same service whose answer has the handle that this one takes. Its answer is
+  // shown to the operator first.
+  string prepare = 2;
+  // The policy actions that `signin` asks for, of which each must be allowed; none for a call about the operator alone.
+  repeated string actions = 3;
+  // The call needs a sign-in of the last 15 minutes. Without it the answer is REASON_SIGN_IN_AGAIN.
+  bool fresh = 4;
+}
+
+enum CallKind {
+  CALL_KIND_UNSPECIFIED = 0;
+  CALL_KIND_OWN = 1;          // about the operator's own sign-in at the console, and nobody else
+  CALL_KIND_READ = 2;         // reads about other people (R2): recorded under the operator's name before it is answered, so a page repeats it on no timer
+  CALL_KIND_PREPARE = 3;      // changes nothing, and gives the handle of a destructive call
+  CALL_KIND_CHANGE = 4;       // changes something in one call, and ends nothing
+  CALL_KIND_DESTRUCTIVE = 5;  // ends, blocks or removes something, with the handle of `prepare`
+}
