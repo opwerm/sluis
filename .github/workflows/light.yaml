@@ -523,9 +523,11 @@ jobs:
             ~/.cache/zig
             target/
             .cache/rqlite
-          key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+          key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml', 'tools/ci/source-times.sh') }}
           restore-keys: |
             smokes-${{ runner.os }}-
+      # So that Cargo compiles only what differs from the restored build (tools/ci/source-times.sh). This job saves no cache.
+      - run: tools/ci/source-times.sh apply target/.sources
       - name: The upstream, Keycloak 26.8 with the realm of the test users
         run: |
           echo "SLUIS_KEYCLOAK_SECRETS=$RUNNER_TEMP/upstream.env" >>"$GITHUB_ENV"

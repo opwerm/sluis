@@ -4,14 +4,16 @@
 # Cargo rebuilds a crate when one of its files is newer than the last build. A checkout writes every file anew, so a CI job
 # with a restored target/ still compiled every crate of the workspace. These two commands compare contents instead:
 #
-#   record <file>  on main, before the build: write the git tree of HEAD (the hash of each file and directory) to <file>, inside
-#                  target/. The time of <file> lies before every output of this run and after every output of an earlier one.
-#   apply <file>   on a pull request, after the restore and before the build: give each file and directory whose hash is the
-#                  recorded one the time of <file>. The rest keeps the time of the checkout, which is newer than any output.
+#   record <file>  before the build of a run that saves target/: write the git tree of HEAD (the hash of each file and
+#                  directory) to <file>, inside target/. The time of <file> lies before every output of this run and after every
+#                  output of an earlier one.
+#   apply <file>   in a run that does not save target/, after the restore and before the build: give each file and directory
+#                  whose hash is the recorded one the time of <file>. The rest keeps the time of the checkout, which is newer
+#                  than any output.
 #
-# So a file counts as old only if its content is what main compiled. Main itself never runs `apply`: it compiles the whole
-# workspace, and an error here cannot be carried from run to run. A directory's hash covers all names below it, so a build
-# script that watches a directory runs again when a file was added or removed.
+# So a file counts as old only if its content is what a run of main compiled. A run that saves a cache never runs `apply`: it
+# compiles the whole workspace, so an error here cannot be carried from one cache to the next. A directory's hash covers all
+# names below it, so a build script that watches a directory runs again when a file was added or removed.
 set -euo pipefail
 
 [ $# -eq 2 ] || { echo "usage: $0 record|apply <file>" >&2; exit 2; }
