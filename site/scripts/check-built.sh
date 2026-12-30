@@ -113,7 +113,7 @@ if [ -s "$dist/decisions/index.html" ]; then
 fi
 
 # The landing page says what v2 is and where v1 went.
-grep -q 'Version 1 is in service. Version 2 is in test' "$dist/index.html" || bad "the landing page lacks the state of versions 1 and 2"
+grep -q 'Version 1 in service. Version 2 in test, with test data only' "$dist/index.html" || bad "the landing page lacks the state of versions 1 and 2"
 grep -q 'Code: [0-9]* lines\?\.' "$dist/status/index.html" || bad "the status page lacks the design and code line"
 # With the board read, each milestone card on the status page has a Design bar and a Build bar, named apart.
 if grep -q 'data-project="available"' "$dist/status/index.html"; then

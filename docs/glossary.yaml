@@ -79,6 +79,7 @@ terms:
     category: structure
     see: ["0018-sign-in-sessions"]
     avoid: ["session (for the sign-in actor)"]
+    notes: "sluis checks who somebody is and decides which systems they may use. session keeps a person signed in to web pages and holds the tokens on the server. session is a client of an OpenID Connect issuer that accepts `private_key_jwt`; sluis can be one. Tested with version 1; not yet with version 2."
 
   - term: token certificate
     definition: "The certificate that `ca` issues for a token signing key, published as the `x5c` chain of its entry in the key set. It is optional per installation and off in the core; the PKI, SSH and database add-on turns it on, and it needs an intermediate under a root of ritueel."
