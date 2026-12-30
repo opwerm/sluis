@@ -7,8 +7,8 @@
 <div class="mission first">
   <div>
     <p class="first-state">
-      <b>Version 1 is in service. Version 2 is in test:</b> it runs with test data only, and today it gives tokens to people
-      only. This site describes version 2. Version 1 has <a href="/v1/">its own documentation</a>.
+      <b>Version 1 in service. Version 2 in test, with test data only (31&nbsp;December&nbsp;2026).</b> This site describes version 2.
+      Version 1 has <a href="/v1/">its own documentation</a>.
     </p>
     <p class="mission-text">
       sluis is an identity and access broker. People, programs and AI agents prove who they are with the account they already
@@ -24,6 +24,11 @@
     <p>
       <b>Is it an identity provider?</b> To your applications it is the identity provider: they sign people in through sluis with
       OpenID Connect. But sluis keeps no list of users. People come from the directory you already have.
+    </p>
+    <p>
+      <b>And a login in front of web pages?</b> sluis checks who somebody is and decides which systems they may use. A website
+      still needs something that keeps the person signed in: that is the work of a sign-in client such
+      as <a href="https://github.com/truvity/session">session</a>, a sibling project developed at Truvity. sluis can be its issuer.
     </p>
     <p>
       <b>No passwords of its own.</b> Version 2 stores none. People use their existing account or a passkey. Programs and CI jobs
