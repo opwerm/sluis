@@ -200,6 +200,65 @@ flow('when the sign-in at the console ends, nothing of a person stays, and the w
   await s.settled();
 });
 
+const seen = (s: Stage, state: 'visible' | 'hidden') =>
+  s.page.evaluate((now) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => now });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+
+flow('when the time of the sign-in at the console is over, nobody stays on the screen', async (s) => {
+  await s.page.clock.install({ time: s.fake.now() });
+  await s.goto('/');
+  await s.page.getByLabel('Search').fill('Bob');
+  await s.page.getByRole('link', { name: 'Bob Example' }).click();
+  await s.settled();
+  await s.page.clock.runFor(7 * 3_600_000 - 60_000);
+  await heading(s, 'Bob Example');
+  const before = names(s).length;
+  await s.page.clock.runFor(2 * 60_000);
+  await heading(s, 'You are signed out');
+  assert.doesNotMatch(await s.page.locator('body').innerText(), /Bob|Alice|1042/);
+  assert.match(await focused(s), /^H1 You are signed out/);
+  assert.equal(names(s).length, before);
+});
+
+flow('a tab that is seen again asks whether the sign-in goes on, and not more often than once a minute', async (s) => {
+  await s.page.clock.install({ time: s.fake.now() });
+  await s.goto(BOB);
+  const asked = () => names(s).filter((n) => n === 'whoAmI').length;
+  await seen(s, 'hidden');
+  await seen(s, 'visible');
+  assert.equal(asked(), 1);
+  await s.page.clock.runFor(61_000);
+  await seen(s, 'hidden');
+  assert.equal(asked(), 1);
+  // Without an answer the page stays as it is.
+  s.fake.refuse('whoAmI', Reason.UNAVAILABLE, { times: 1 });
+  await Promise.all([s.page.waitForResponse(/WhoAmI$/), seen(s, 'visible')]);
+  await seen(s, 'visible');
+  assert.equal(asked(), 2);
+  await heading(s, 'Bob Example');
+  const before = names(s).length;
+  await s.page.clock.runFor(61_000);
+  await Promise.all([s.page.waitForResponse(/WhoAmI$/), seen(s, 'visible')]);
+  await heading(s, 'Bob Example');
+  // The people are not read again for it.
+  assert.deepEqual(names(s).slice(before), ['whoAmI']);
+  s.fake.signOutAll();
+  await s.page.clock.runFor(61_000);
+  await seen(s, 'visible');
+  await heading(s, 'You are signed out');
+  assert.doesNotMatch(await s.page.locator('body').innerText(), /Bob|1042/);
+});
+
+flow('a computer whose clock is far ahead does not sign the operator out', async (s) => {
+  await s.page.clock.install({ time: new Date(s.fake.now().getTime() + 24 * 3_600_000) });
+  await s.goto(BOB);
+  await s.page.clock.runFor(10 * 60_000);
+  await seen(s, 'visible');
+  await heading(s, 'Bob Example');
+});
+
 flow('an action with an old proof asks for a new sign-in and comes back', async (s) => {
   s.fake.provedAt = new Date(s.fake.now().getTime() - 16 * 60_000);
   await askFor(s, BOB, 'Block Bob Example');
