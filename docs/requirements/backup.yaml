@@ -1092,6 +1092,39 @@ requirements:
     tests: [actors/store/tests/restore_prepare/log.rs]
     verification:
       - {kind: integration-test, ref: "restore an archive older than a revocation into an empty target: the KeyRevocation item exists and the key stays revoked"}
+  - id: REQ-BACKUP-114
+    area: BACKUP
+    statement: "Roll-forward after a restore MUST re-apply every withdrawal of a node recorded after the archive was taken."
+    rationale: "An older archive would else bring a stolen board back: it would get wraps and its PIN again (ADR 0041, principle 12)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/store/tests/restore_prepare/log.rs
+      - actors/store/tests/restore_board/mod.rs
+    verification:
+      - {kind: integration-test, ref: "the audit log holds a withdrawal that the archive lacks: the plan counts it and the restored store has the KeyRevocation item of the node"}
+  - id: REQ-BACKUP-115
+    area: BACKUP
+    statement: "`store restore prepare` MUST refuse a new node whose pair was withdrawn, and name each withdrawn node whose data key wraps the archive has."
+    rationale: "Such a node could open nothing after the restore, and the wraps of a stolen one stay until the operator names it; an item of an archive proves nothing, so it leaves nothing out by itself (ADR 0091, ADR 0112)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/store/tests/restore_prepare/log.rs
+    verification:
+      - {kind: integration-test, ref: "a withdrawal in the log and one in the archive, also one that does not decode: the pair is refused as a new node, and its wraps are counted with who says so"}
   - id: REQ-BACKUP-065
     area: BACKUP
     statement: "A restore MUST merge the KeyRevocation items of the archive and of the target by union."

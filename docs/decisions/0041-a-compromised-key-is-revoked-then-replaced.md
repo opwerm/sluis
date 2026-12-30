@@ -9,6 +9,8 @@ Proposal: [issue #1341](https://github.com/truvity/sluis/issues/1341).
 
 > **Amended 2026-12-28 by [0101](/decisions/0101-stored-keys-are-closed-to-a-pair-of-a-post-quantum-key-and-a-p-384-key/).** A board that comes back is listed by the label of its new pair, not by the thumbprint of a key.
 
+> **Amended 2026-12-30 by [0112](/decisions/0112-a-stolen-board-is-withdrawn-by-one-declaration-and-only-the-keyplan-deletes-its-wraps/).** Under "The declaration": it may also name nodes, by the label of their pair. Under "Boards": the removal of a board is built, no wrap is deleted because of a revocation, and no wrap that a withdrawn board made for another one is opened. Its wraps go with the reviewed change of the `KeyPlan`.
+
 ## Context
 
 A key is replaced on a suspected compromise, and a compromise is answered by revocation and a transition (see the [principles](/principles/) on rotation and on layered trust). This record says how, for every kind of key that sluis holds. Which keys exist and what each is for is [0006](/decisions/0006-keys-and-sealing/)'s.
