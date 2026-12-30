@@ -34,8 +34,8 @@
 //
 // What ends, blocks or removes something takes two calls. Prepare changes nothing: its answer is what the page shows, and it has a
 // handle. Confirm takes the handle and does what was shown. A handle works once, for a few minutes, for the operator who got it.
-// When the answer of a Confirm is lost, the same handle is refused with REASON_OUTDATED: the page reads the person again, and sees
-// what happened.
+// After any refusal of a Confirm, whatever its reason, and when no answer came, the page reads the person again and sees what
+// happened: the call can have done a part of its work, or all of it. The same handle is refused with REASON_OUTDATED then.
 syntax = "proto3";
 
 package sluis.console.v2alpha1;
@@ -57,6 +57,10 @@ service OperatorService {
     option (call) = {kind: CALL_KIND_OWN};
   }
   // Ends the way of a sign-in at /callback and sets the cookie of the console. It needs no cookie but the one of StartSignIn.
+  //
+  // The page sends it exactly once for a code, and takes the code out of the address before it does. A second one with the same code
+  // is a replay, and sluis then ends the sign-in that the first one made. So the page does not send it again by itself, not after a
+  // refusal and not when no answer came: it calls WhoAmI, and offers StartSignIn when nobody is signed in.
   rpc FinishSignIn(FinishSignInRequest) returns (FinishSignInResponse) {
     option (call) = {kind: CALL_KIND_OWN};
   }
