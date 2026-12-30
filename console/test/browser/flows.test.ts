@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import type { Browser } from 'playwright-core';
 import { Blocked, Reason } from '../../src/gen/sluis/console/v2alpha1/console_pb.js';
 import { personAddress } from '../../src/route.ts';
-import { launch, Stage, WIDTHS } from '../stage.ts';
+import { launch, older, Stage, WIDTHS } from '../stage.ts';
 
 // What an operator does, step by step, at both widths.
 
@@ -132,11 +132,11 @@ flow(
 );
 
 flow('a script of an older version that is gone: the page says to load it again, and is not empty', async (s) => {
-  s.fake.updated = true;
+  const newest = await older(s.page);
   await s.page.goto(s.address + BOB);
   await s.page.getByText('sluis was updated: load the page again.').waitFor();
   assert.deepEqual(await s.barriers(), []);
-  s.fake.updated = false;
+  await newest();
   await s.page.reload();
   await heading(s, 'Bob Example');
   assert.doesNotMatch(await s.page.locator('body').innerText(), /did not start/);
@@ -171,11 +171,17 @@ flow('signing out takes the person from the screen and out of the address', asyn
 
 flow('a sign-out that failed never says that it worked', async (s) => {
   await s.goto('/');
-  s.fake.refuse('signOut', Reason.FAILED, { times: 1 });
+  // When `session` does not answer, the sign-in may go on, and the browser keeps its cookie.
+  s.fake.refuse('signOut', Reason.UNAVAILABLE, { times: 2 });
   await s.button('Sign out').click();
   await s.page.getByText('You may still be signed in.').waitFor();
+  await s.page.reload();
+  await heading(s, 'People');
+  await s.button('Sign out').click();
   await s.button('Try again').click();
   await heading(s, 'You are signed out');
+  await s.page.reload();
+  await heading(s, 'Sign in');
 });
 
 flow('when the sign-in at the console ends, nothing of a person stays, and the way back is kept', async (s) => {
@@ -327,16 +333,15 @@ flow('text of other people stays text', async (s) => {
   assert.match(await part(s, 'person').innerText(), /-end/);
 });
 
-flow('a program that does not know who the operator is: the pages claim nothing about it', async (s) => {
+flow('what sluis does not know of the operator is said, and everything asks for a new sign-in', async (s) => {
   s.fake.operatorUnknown = true;
-  for (const p of s.fake.world.people) p.you = false;
   await s.goto(personAddress('corp/1001'));
   const said = await s.page.locator('footer').innerText();
   assert.match(said, /Signed in as somebody whose account is not known/);
-  assert.match(said, /sluis can ask you to sign in again before you end, block or remove something/);
-  assert.equal(await s.button(/^Block/).count(), 1);
-  await s.button('End everything').click();
-  await dialog(s).getByText('If this is your own account, it can end your sign-in at this console too.').waitFor();
+  assert.match(said, /ends at a time that is not known/);
+  assert.match(said, /Before you can end, block or remove something, sluis asks you to sign in again/);
+  // Who the operator is among the people comes with the person.
+  assert.equal(await s.button(/^Block/).count(), 0);
 });
 
 flow('nothing that an operator does to others is offered for themselves', async (s) => {
@@ -399,6 +404,11 @@ flow('ending everything: what was told to the programs is there after it', async
   await s.button('End everything').click();
   await dialog(s).getByText('Nothing is open, so there is nothing to end.').waitFor();
   assert.deepEqual(await dialog(s).getByRole('button').allInnerTexts(), ['Close']);
+  await press(s, 'Close');
+  // A block goes on, and the time that sluis leaves out because nothing ends is not called unknown.
+  await s.button('Block Bob Example').click();
+  await dialog(s).getByText('Nothing, because nothing is open').waitFor();
+  assert.doesNotMatch(await dialog(s).innerText(), /not known|[Tt]oken/);
 });
 
 flow('an ending that is not whole says so, and offers the two steps once more', async (s) => {

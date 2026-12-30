@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BrowserContext, Locator, Page } from 'playwright-core';
-import { launch } from '../stage.ts';
+import { launch, older } from '../stage.ts';
 import { addPasskey, CONSOLE, ISSUER, Program, provider, trusting } from './installation.ts';
 
 // The pages against the real program: `just local-console-smoke`, with the local installation running. alice, whom its rules make an
@@ -177,6 +177,25 @@ try {
     await heading('People');
     await settled();
     assert.equal(page.url(), `${CONSOLE}/`, 'the code of the sign-in is not left in the address');
+    const said = await text(page.locator('footer'));
+    assert.match(said, /Signed in as Alice .*\(\S+\)\. Your sign-in here ends (today|tomorrow) at \d/);
+    assert.match(said, /You can end, block and remove until \d/);
+    assert.doesNotMatch(said, /not known/);
+  });
+  await step('a page of an older version says to load it again, and loading it again helps', async () => {
+    const newest = await older(page);
+    await page.reload();
+    await page.getByText('sluis was updated: load the page again.').waitFor();
+    assert.match(await text(), /^The console did not start/);
+    await picture('older-version', async (at) => {
+      await older(at);
+      await at.reload();
+      await at.getByText('sluis was updated: load the page again.').waitFor();
+    });
+    await newest();
+    await page.reload();
+    await heading('People');
+    await settled();
   });
   const row = page.getByRole('listitem').filter({ hasText: 'bob@example.test' });
   if (await row.count())
@@ -219,6 +238,9 @@ try {
     assert.equal(await button(/^End this sign-in/, part('sign-ins')).count(), 2);
     assert.equal(await button(/^End this agent/, part('agents')).count(), 1);
     assert.equal(await button(/^Remove this passkey/, part('passkeys')).count(), 1);
+    const agents = await text(part('agents'));
+    for (const name of ['Example agent', 'Example database', 'Read the data of the example database']) assert.ok(agents.includes(name), agents);
+    assert.doesNotMatch(await text(), /not known/);
   });
   await picture('person');
   if (process.env.SLUIS_CONSOLE_TEXT) console.log((await text()).replace(/^/gm, '     | '));
@@ -231,7 +253,9 @@ try {
     assert.deepEqual([await onDesktop.renews(), await onLaptop.renews(), await agent.renews()], [false, true, true]);
   });
   await step('ending everything ends the rest, and signing in goes on working', async () => {
-    const said = await act(button('End everything'), 'End everything');
+    const said = await act(button('End everything'), 'End everything', async () =>
+      assert.match(await text(dialog), /Tokens that are out already work for up to \d/),
+    );
     assert.match(said, /Ended: 1 sign-in, 1 agent/);
     assert.match(said, /Nothing is left that sluis knows of/);
     assert.match(await text(part('sign-ins')), /No sign-ins/);
@@ -288,29 +312,18 @@ try {
     await act(button('End everything'), 'End everything');
   });
   await step('nobody blocks themselves', async () => {
+    await page.goto(CONSOLE);
+    await settled();
+    assert.equal(await page.getByRole('listitem').filter({ hasText: 'alice@example.test' }).getByText('You', { exact: true }).count(), 1);
+    assert.equal(await row.getByText('You', { exact: true }).count(), 0);
     await page.goto(alice);
     await settled();
-    const block = button(/^Block /);
-    if (await block.count()) {
-      await block.click();
-      await settled();
-      await dialog.getByRole('textbox').fill('A try');
-      await dialog.getByRole('button', { name: /^Block / }).click();
-      await dialog.getByText('Nobody does this to themselves').waitFor();
-      await picture('yourself', async (at) => {
-        await button(/^Block /, at).click();
-        await settled(at);
-        await at.getByRole('dialog').getByRole('textbox').fill('A try');
-        await at
-          .getByRole('dialog')
-          .getByRole('button', { name: /^Block / })
-          .click();
-        await at.getByRole('dialog').getByText('Nobody does this to themselves').waitFor();
-      });
-      await dialog.getByRole('button', { name: 'Close' }).click();
-    } else assert.match(await text(), /This is you/);
+    assert.match(await text(), /This is you/);
+    assert.equal(await button(/^(Block|Remove this passkey)/).count(), 0);
   });
+  await picture('yourself');
   await step('signing out', async () => {
+    const { cookies } = await operator.context.storageState();
     await button('Sign out').click();
     await heading('You are signed out');
     assert.equal(page.url(), `${CONSOLE}/`);
@@ -318,6 +331,11 @@ try {
     await page.goto(bob);
     await heading('Sign in');
     assert.doesNotMatch(await text(), /Bob|bob@/);
+    // A copy of the cookie from before gives nothing: the sign-in itself has ended, and not the cookie of this browser alone.
+    const copy = await watched({ storageState: { cookies: cookies.filter((c) => c.name.startsWith('__Host-sluis_console')), origins: [] } });
+    await copy.page.goto(bob);
+    await heading('Sign in', copy.page);
+    await copy.context.close();
   });
   await step('somebody who is no operator gets nothing', async () => {
     const other = await watched();
