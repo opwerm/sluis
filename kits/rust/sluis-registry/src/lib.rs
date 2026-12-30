@@ -377,9 +377,9 @@ mod tests {
                 .all(|(_, v)| v.windows(2).all(|w| w[0] < w[1]))
         );
         // the numbers the Go test asserts of the same tables (kits/go/registry/registry_test.go)
-        assert_eq!(KINDS.len(), 118);
+        assert_eq!(KINDS.len(), 119);
         assert_eq!(ACTORS.len(), 21);
-        assert_eq!(STORE_RULES.len(), 552);
+        assert_eq!(STORE_RULES.len(), 555);
         assert_eq!(KEY_RULES.len(), 67);
         let verbs: u32 = STORE_RULES
             .iter()
@@ -390,6 +390,6 @@ mod tests {
             .map(|r| (r.2 >> SELF_SHIFT).count_ones())
             .sum();
         let ops: u32 = KEY_RULES.iter().map(|r| r.3.count_ones()).sum();
-        assert_eq!((verbs, self_marks, ops), (1923, 733, 98));
+        assert_eq!((verbs, self_marks, ops), (1933, 733, 98));
     }
 }

@@ -92,6 +92,7 @@ fn every_other_action_and_every_other_peer_is_refused() {
     for (action, ty, id) in [
         ("token.issue", "Client", "example-app"),
         ("token.exchange", "Client", "example-app"),
+        ("person.list", "Boundary", "dev"),
     ] {
         let r = e.decide("session", &ask(action, (ty, id))).unwrap_err();
         assert_eq!(

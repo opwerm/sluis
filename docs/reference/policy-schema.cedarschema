@@ -164,6 +164,14 @@ action "person.holds" appliesTo {
   context: Authentication,
 };
 
+// An operator asks who has signed in, with names and e-mail addresses (ADR 0111). The list is about everybody, so the resource
+// is the boundary. Without a rule nobody may.
+action "person.list" appliesTo {
+  principal: Person,
+  resource: Boundary,
+  context: Authentication,
+};
+
 // An operator asks for the passkeys of another person, or to remove one of them (ADR 0106). The resource is the other
 // person, named as above; no rule can name one passkey. Without a rule nobody may do either.
 action "person.passkeys", "person.passkey_remove" appliesTo {

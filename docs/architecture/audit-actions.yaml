@@ -1031,6 +1031,29 @@ actions:
       policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
       sluis: {client: sluis-cli, jti: j-1, listed: 1, unreadable: 0}
 
+  # An operator reads who has signed in, with names and e-mail addresses (ADR 0111). The record says how many were listed and holds
+  # no name, address or account. Root on a node has no such call.
+  - name: person.list
+    roll_forward: none
+    actor: session
+    class: 3002
+    activity: {id: 99, name: Person List}
+    outcomes: [success, failure]
+    tenant: optional
+    subject: optional
+    policy: optional
+    fields:
+      client: {type: ident}
+      jti: {type: ident}
+      listed: {type: uint}
+      unnamed: {type: uint}
+      unreadable: {type: uint}
+    example:
+      tenant: acme
+      subject: true
+      policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
+      sluis: {client: sluis-cli, jti: j-1, listed: 2, unnamed: 0, unreadable: 0}
+
   # An operator, or root on a node, reads the passkeys of a person or removes one (ADR 0106), named as in person.hold. Both are
   # recorded before they are answered or carried out. `passkey` is the id of the item in the store, a keyed hash of the
   # credential id, and never the credential id itself: a restore from an older archive finds the item by it and by the tenant

@@ -39,6 +39,8 @@ Every returned ID token is checked strictly: issuer and audience match, `nonce` 
 
 The subject claim is `sub` unless the connection says otherwise (`subject_claim`). Microsoft Entra needs `oid`, because its `sub` is different for each application. A person is found by the pair of the issuer and that claim's value, never by e-mail address ([0019](/decisions/0019-person-and-upstream-link/#linking-an-upstream-account)). The tests sign in through Keycloak on every push to `main`, and through Google Cloud Identity Free and Microsoft Entra ID Free every night ([0019](/decisions/0019-person-and-upstream-link/)).
 
+**`signin` keeps the name and the e-mail address of a person** as the ID token of their last sign-in through the provider gave them, encrypted, for an operator to recognise the person by ([0111](/decisions/0111-a-small-console-shows-the-people-and-ends-access/)). `scopes` of the `Upstream` decides: `profile` gives the claim `name` and `email` the claim `email`. Without a scope that value is neither read nor kept, and what was kept goes at the person's next sign-in there. Nothing is decided by them, and a token without them signs the person in.
+
 ## What a connection can do
 
 Beyond sign-in, a connection supports what a CIAM product or any strict provider needs:

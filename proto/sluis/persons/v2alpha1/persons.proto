@@ -1,9 +1,11 @@
-// The operator's service that holds a person, releases one and lists who is held (0099), and that lists the passkeys of a
-// person and removes one (0106). A held person is refused at every sign-in, refresh, exchange and step-up (0019 "States").
+// The operator's service that holds a person, releases one and lists who is held (0099), that lists the passkeys of a person
+// and removes one (0106), and that lists the people themselves (0111). A held person is refused at every sign-in, refresh,
+// exchange and step-up (0019 "States").
 // Unary calls only, like every public sluis API. `sluis persons` is the only client outside the node: entry routes the
 // service, `session` serves it, and the caller's access token for the audience `sessions` travels in the Authorization header
-// and never in a message. `policy` decides each call (person.hold, person.release, person.holds, person.passkeys,
-// person.passkey_remove); a token that an agent uses for a person is refused.
+// and never in a message. ListPeople alone has no command and no route at entry: it is for the console, on the node.
+// `policy` decides each call (person.hold, person.release, person.holds, person.passkeys, person.passkey_remove, person.list);
+// a token that an agent uses for a person is refused.
 //
 // A person is named by an upstream account, `<upstream>/<subject claim value>`, as in the policy files. An account that is
 // not known and one the caller may not ask about get the same answer, `permission_denied`, unless policy allows the caller
@@ -17,21 +19,22 @@
 // A passkey is named by its id in the store, a keyed hash of the credential id. The credential id, the public key and the
 // user handle are in no answer.
 //
-// `session` answers the same calls to root on its node, on a socket of its own (0105). There the caller is root on that node and
-// not a person: a token is refused, no policy file has a say, and every person can be named, the operator included.
+// `session` answers the same calls, without ListPeople, to root on its node, on a socket of its own (0105). There the caller
+// is root on that node and not a person: a token is refused, no policy file has a say, and every person can be named, the operator included.
 syntax = "proto3";
 
 package sluis.persons.v2alpha1;
 
 import "google/protobuf/timestamp.proto";
 
-// PersonsService has one call for each command of `sluis persons`.
+// PersonsService has one call for each command of `sluis persons`, and ListPeople.
 service PersonsService {
   rpc Hold(HoldRequest) returns (HoldResponse);                             // holds a person (person.hold)
   rpc Release(ReleaseRequest) returns (ReleaseResponse);                    // takes the hold away (person.release)
   rpc ListHolds(ListHoldsRequest) returns (ListHoldsResponse);              // who is held, and why (person.holds)
   rpc ListPasskeys(ListPasskeysRequest) returns (ListPasskeysResponse);     // the passkeys of a person (person.passkeys)
   rpc RemovePasskey(RemovePasskeyRequest) returns (RemovePasskeyResponse);  // removes one (person.passkey_remove)
+  rpc ListPeople(ListPeopleRequest) returns (ListPeopleResponse);           // everybody who has signed in (person.list)
 }
 
 message HoldRequest {
@@ -100,4 +103,23 @@ message RemovePasskeyResponse {
   string passkey = 1;   // its whole id
   bool incomplete = 2;  // the removal is recorded and the passkey is still there: the same call again finishes it
   uint32 left = 3;      // how many other passkeys the person has
+}
+
+message ListPeopleRequest {}
+
+// KnownPerson is a person who has signed in at an upstream. The name and the address are what the upstream said then. The person
+// can often choose the name there, so a page shows the account beside it.
+message KnownPerson {
+  string person = 1;                      // the account, "<upstream>/<subject claim value>": what every other call takes
+  string name = 2;                        // empty when the upstream gave none
+  string email = 3;                       // empty when the upstream gave none
+  google.protobuf.Timestamp seen_at = 4;  // the last sign-in at the upstream; a passkey does not move it
+  bool held = 5;                          // the person is held (0099); ListHolds says by whom and why
+}
+
+message ListPeopleResponse {
+  repeated KnownPerson people = 1;  // sorted by name, then by address and account: at most 1000, and at most 1.5 MiB
+  bool more = 2;                    // there are more people than are listed; which ones are left out is not sure
+  uint32 unnamed = 3;               // people of whom nothing is kept yet: they appear with their next sign-in at the upstream
+  uint32 unreadable = 4;            // entries that cannot be read and are not listed
 }

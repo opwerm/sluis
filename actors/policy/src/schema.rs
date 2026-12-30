@@ -147,6 +147,7 @@ mod tests {
             "person.hold",
             "person.release",
             "person.holds",
+            "person.list",
             "person.passkeys",
             "person.passkey_remove",
             "program.open",

@@ -487,10 +487,10 @@ func (f *fakePolicy) Decide(ctx context.Context, req *connect.Request[policyv2al
 	// An operator's question is about another person, named by an account, and about no client.
 	// The holds are about everybody, so their resource is the boundary.
 	operator := slices.Contains([]string{
-		"session.list", "session.end", "person.hold", "person.release", "person.holds", "person.passkeys", "person.passkey_remove",
+		"session.list", "session.end", "person.hold", "person.release", "person.holds", "person.list", "person.passkeys", "person.passkey_remove",
 	}, r.GetAction())
 	resource := "Account"
-	if r.GetAction() == "person.holds" {
+	if r.GetAction() == "person.holds" || r.GetAction() == "person.list" {
 		resource = "Boundary"
 	}
 	// Root on a node (ADR 0105): the rules (decide) are not asked, and the question holds nothing about any other caller.
@@ -985,10 +985,10 @@ func (f *fakeKey) openForTest(purpose string, a *typev2alpha1.Address, e []byte)
 
 func ecdsaKey() (*ecdsa.PrivateKey, error) { return ecdsa.GenerateKey(elliptic.P384(), rand.Reader) }
 
-// isSignInQuestion says whether a question to policy is the one of the callback, the sign-in, which asks for the verb
-// create alone; the token endpoint and a refresh ask for update, create or delete.
+// isSignInQuestion says whether a question to policy is the one of the callback, the sign-in, which asks for the verbs
+// create and apply alone; the token endpoint and a refresh ask for update, create or delete.
 func isSignInQuestion(r *policyv2alpha1.DecideRequest) bool {
-	return strings.Join(r.GetGrantStoreVerbs(), ",") == "create"
+	return strings.Join(r.GetGrantStoreVerbs(), ",") == "create,apply"
 }
 
 // grantCaps is what the real policy gives for a question: the verbs and operations asked, narrowed to the caps of the
