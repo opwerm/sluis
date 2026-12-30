@@ -76,6 +76,11 @@ func allowedScopes(scope string) []string {
 // cannot be ended, empty otherwise. The chain is held to the person: the list says which id was shown, and the chain says
 // whose it is.
 func (s *Service) listedAgent(ctx context.Context, tenant, subject, id string) (*heldChain, string) {
+	return s.chainByID(ctx, tenant, subject, id, chainClassAgent)
+}
+
+// chainByID is listedAgent for a chain of the class.
+func (s *Service) chainByID(ctx context.Context, tenant, subject, id, class string) (*heldChain, string) {
 	it, err := s.chains.Get(ctx, tenant, id)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -85,10 +90,10 @@ func (s *Service) listedAgent(ctx context.Context, tenant, subject, id string) (
 		return nil, reasonIncomplete
 	}
 	c := it.Value
-	if c.GetClass() != chainClassAgent || !equal(c.GetSubject(), subject) {
+	if c.GetClass() != class || !equal(c.GetSubject(), subject) {
 		return nil, reasonDenied
 	}
-	return &heldChain{sessionChain: listedChain(it), rec: c}, ""
+	return &heldChain{sessionChain: listedChain(it), session: c.GetBrowserSession(), rec: c}, ""
 }
 
 // endAgentChains ends the listed agent sessions under the grant, as endChains does for the chains of a sign-in: each end is

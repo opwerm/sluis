@@ -68,8 +68,8 @@ type Boundary struct {
 	// letters, digits, `.`, `-` and `_`, such as "prod.example.com". Empty is a boundary that names no workload.
 	TrustDomain string `protobuf:"bytes,13,opt,name=trust_domain,json=trustDomain,proto3" json:"trust_domain,omitempty"`
 	// The client that operators sign in to the console with (0111): a public client whose redirects are all on the console's own
-	// host, which is not the issuer's. `session` gives this client no token, only the cookie of the console, and asks more of its
-	// operators than of any other client's. Empty, which is the default: there is no console.
+	// host, which is not the issuer's and has no address of another client. `session` gives this client no token, only the cookie of
+	// the console, and asks more of its operators than of any other client's. Empty, which is the default: there is no console.
 	ConsoleClient string `protobuf:"bytes,14,opt,name=console_client,json=consoleClient,proto3" json:"console_client,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

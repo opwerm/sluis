@@ -11,10 +11,18 @@
 // blocks or releases a sign-in of at most 15 minutes ago. Policy can ask for more, and never for less. The ending calls of the
 // two services are refused to the console: it ends something in two steps.
 //
-// The two steps. Prepare says what would end and what stays, and seals exactly that into a handle, with the operator, their
-// sign-in, the person and an end after five minutes. Confirm takes the handle and does what it holds. A handle works once. What
-// began after Prepare is not in the handle, so it does not end: the answer counts it as left, and the operator prepares again.
-// Both steps check the token, the age of the sign-in, policy and the person anew.
+// These rules belong to the sign-in and not to the configuration of the moment: a token of a sign-in that ConsoleSignIn began
+// keeps them until it ends, and is refused once the boundary names no console or another one.
+//
+// The two steps. Prepare says what would end and what stays, and seals that into a handle, with the operator, their sign-in, the
+// person and an end after five minutes. Confirm takes the handle and does what it holds. A handle works once. Both steps check
+// the token, the age of the sign-in, policy and the person anew.
+//
+// A browser sign-in ends whole: with every application under it, also one that began after Prepare and one that Prepare did not
+// read. Nothing outlives its sign-in, and an application that somebody starts between the two steps must not save it. The answer
+// says how many of those had not been shown. What stands by itself and began after Prepare does not end: another browser sign-in,
+// an agent session, or an application under no sign-in that was shown. The answer counts it as left, and the operator prepares
+// again.
 syntax = "proto3";
 
 package sluis.session.v2alpha1;
@@ -66,14 +74,20 @@ message PrepareEndRequest {
 message PrepareEndResponse {
   string handle = 1;                                             // for ConfirmEnd; it works once, and for its operator only
   google.protobuf.Timestamp expires_at = 2;                      // when the handle stops working
-  repeated sluis.sessions.v2alpha1.SignIn sign_ins = 3;          // the browser sign-ins that end, with every application under them
+  repeated EndingSignIn sign_ins = 3;                            // the browser sign-ins that end, each with everything under it
   repeated sluis.sessions.v2alpha1.AgentSession agents = 4;      // the agent sessions that end
   repeated sluis.sessions.v2alpha1.Application applications = 5;  // the applications and devices that end and are under no sign-in shown here
   uint32 applications_end = 6;                                   // how many sessions of applications and devices end, those under a sign-in included
   uint32 sign_ins_stay = 7;                                      // how many live sign-ins stay
   uint32 agents_stay = 8;                                        // how many agent sessions stay
   uint32 applications_stay = 9;                                  // how many sessions of applications and devices stay
-  bool more = 10;                                                // the person has more than was read: more stays than is counted
+  bool more = 10;                                                // the person has more than was read: each number here is "at least"
+}
+
+// EndingSignIn is a browser sign-in that ends. A page says that it ends with everything under it.
+message EndingSignIn {
+  sluis.sessions.v2alpha1.SignIn sign_in = 1;  // as a list shows it: its applications are one entry for each client
+  uint32 applications = 2;                     // how many sessions of applications and devices are under it; "at least" with `more`
 }
 
 message ConfirmEndRequest {
@@ -85,11 +99,16 @@ message ConfirmEndResponse {
   uint32 sign_ins_ended = 1;        // browser sign-ins that this call ended
   uint32 applications_ended = 2;    // sessions of applications and devices that this call ended
   uint32 agent_sessions_ended = 3;  // agent sessions that this call ended
-  // What still works of what the operator meant to end. After `all` it is every sign-in, agent session and application that the
-  // person has now, such as one that began after PrepareEnd. For one sign-in it is 1 when an application was signed in under it
-  // after PrepareEnd: then the sign-in stays whole. The two steps again end it.
+  // What is left of what the operator meant to end. After `all` it is every sign-in, agent session and application that the person
+  // has now, such as one that began after PrepareEnd. For one entry of a list it is 1 when that entry has not ended with all that
+  // is under it. Only 0 without `incomplete` says that nothing is left.
   uint32 left = 4;
-  bool incomplete = 5;  // not everything that was shown has ended, or it is not known: the two steps again go on
+  // Not everything that was shown has ended, or it is not known: the time of the call ran out, or an item could not be read. The
+  // two steps again go on. A sign-in ends before the applications under it, so what is left of them gets no new token.
+  bool incomplete = 5;
+  // How many of applications_ended PrepareEnd had not shown: they began after it under a sign-in that ended, or it did not read
+  // them.
+  uint32 applications_not_shown = 6;
 }
 
 message PrepareHoldRequest {
@@ -163,12 +182,13 @@ message Confirmation {
   repeated string agents = 10;               // the sids of the shown agent sessions
   string reason = 11;                        // the reason of a hold
   string passkey = 12;                       // the id of the passkey to remove
+  google.protobuf.Timestamp shown_at = 13;   // when Prepare had read what it shows: an application that began later was not shown
 }
 
-// ConfirmedSignIn is a browser sign-in as it was shown.
+// ConfirmedSignIn is a browser sign-in as it was shown. Confirm ends it whole, so it names no application.
 message ConfirmedSignIn {
-  string id = 1;               // the BrowserSession
-  repeated string chains = 2;  // the sids of the applications under it
+  string id = 1;            // the BrowserSession
+  uint32 applications = 2;  // how many chains Prepare read under it; one more that is as old was not shown either
 }
 
 // ConfirmationUse is the kind ConfirmationUse: a handle that was used. The id is the hash of the handle's own id, so a second

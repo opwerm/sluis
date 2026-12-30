@@ -6,9 +6,13 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +22,7 @@ import (
 
 	"sluis.id/actors/session/internal/sessiond"
 	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
+	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
 	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 )
 
@@ -106,7 +111,7 @@ func TestTheConsoleShowsWhatEndsAndThenEndsIt(t *testing.T) {
 	if got := shown.GetExpiresAt().AsTime().Sub(c.clk.now()); got != 5*time.Minute {
 		t.Errorf("the handle works for %v", got)
 	}
-	if s := shown.GetSignIns()[0]; len(s.GetApplications()) != 1 || s.GetApplications()[0].GetClient() != testClient {
+	if s := shown.GetSignIns()[0]; s.GetApplications() != 1 || len(s.GetSignIn().GetApplications()) != 1 || s.GetSignIn().GetApplications()[0].GetClient() != testClient {
 		t.Errorf("%v", s)
 	}
 	if a := shown.GetAgents()[0]; a.GetClient() != agentApp || a.GetResourceClient() != mailServer {
@@ -127,7 +132,8 @@ func TestTheConsoleShowsWhatEndsAndThenEndsIt(t *testing.T) {
 	}
 
 	done := c.mustConfirmEnd(shown.GetHandle())
-	if done.GetSignInsEnded() != 2 || done.GetApplicationsEnded() != 2 || done.GetAgentSessionsEnded() != 1 || done.GetLeft() != 0 || done.GetIncomplete() {
+	if done.GetSignInsEnded() != 2 || done.GetApplicationsEnded() != 2 || done.GetAgentSessionsEnded() != 1 || done.GetLeft() != 0 || done.GetIncomplete() ||
+		done.GetApplicationsNotShown() != 0 {
 		t.Errorf("%v", done)
 	}
 	if c.has(first.id()) || c.has(second.id()) || c.hasChain(agent) || c.hasChain(sidOf(rt1)) || c.hasChain(sidOf(rt2)) {
@@ -135,7 +141,7 @@ func TestTheConsoleShowsWhatEndsAndThenEndsIt(t *testing.T) {
 	}
 	r := c.lastRecord(sessiond.ActionSessionEnd)
 	if f := factsOf(r); f["all"] != true || f["sessions_ended"] != float64(2) || f["chains_ended"] != float64(2) || f["agent_sessions_ended"] != float64(1) ||
-		f["client"] != consoleClient || r["status_id"] != float64(1) || userOf(r) == "" {
+		f["chains_not_shown"] != float64(0) || f["client"] != consoleClient || r["status_id"] != float64(1) || userOf(r) == "" {
 		t.Errorf("record = %s", c.text(sessiond.ActionSessionEnd))
 	}
 	if s := c.text(sessiond.ActionSessionEnd); strings.Contains(s, otherWho) || strings.Contains(s, shown.GetHandle()) {
@@ -192,61 +198,394 @@ func TestTheConsoleEndsOneEntryOfAList(t *testing.T) {
 	wantRefusal(t, "no list", err, connect.CodeFailedPrecondition, "list")
 }
 
-// What began after the first step does not end: a new sign-in, a new agent session, and a shown sign-in under which an
-// application was signed in since. The answer says how much is left, and the two steps again end it.
+// mustPrepareOne prepares the end of the one sign-in, or with agent the one agent session, that a new list shows first.
+func (c *consoles) mustPrepareOne(agent bool) *sessionv2alpha1.PrepareEndResponse {
+	c.t.Helper()
+	r := &sessionv2alpha1.PrepareEndRequest{Person: otherPerson, List: c.mustList(otherPerson).GetList(), Session: 1}
+	if agent {
+		r.Session, r.Agent = 0, 1
+	}
+	res, err := c.prepareEnd(r)
+	if err != nil {
+		c.t.Fatalf("PrepareEnd: %v", err)
+	}
+	return res
+}
+
+// oneMore signs the person in at an application in a browser that is signed in, as whoever has the browser can, and gives the
+// refresh token.
+func (c *consoles) oneMore(p *sessionsTab) string {
+	c.t.Helper()
+	code, params := c.again(p.pageBrowser)
+	_, all := c.redeem(code, params)
+	return all["refresh_token"].(string)
+}
+
+// copiesOf puts n more items like the one of the id, with the same indexes, under ids that begin with prefix.
+func (e *env) copiesOf(kind, id, prefix string, n int) {
+	e.t.Helper()
+	e.store.mu.Lock()
+	defer e.store.mu.Unlock()
+	from := e.store.items[key(kind, testTenant, id)]
+	for i := range n {
+		it := *from
+		it.indexes = maps.Clone(from.indexes)
+		e.store.items[key(kind, testTenant, fmt.Sprintf("%s%0*d", prefix, len(id)-len(prefix), i))] = &it
+	}
+}
+
+// What stands by itself and began after the first step does not end: a new sign-in with its application, and a new agent session.
+// The answer says how much is left, and the two steps again end it.
 //
 // verifies: REQ-SUBJ-094
-func TestTheConsoleEndsNoMoreThanItShowed(t *testing.T) {
+func TestWhatBeganBetweenTheStepsStays(t *testing.T) {
 	c := newConsoles(t)
 	c.declareAgents("")
-	stays, rtStays := c.another(otherWho)
 	goes, _ := c.another(otherWho)
 	shown := c.mustPrepareEnd()
-
-	code, params := c.again(stays.pageBrowser)
-	_, all := c.redeem(code, params)
-	since := sidOf(all["refresh_token"].(string))
-	fresh, _ := c.another(otherWho)
+	fresh, rt := c.another(otherWho)
 	agent, _ := c.seedAgent(fresh)
 
 	done := c.mustConfirmEnd(shown.GetHandle())
-	// Left: two sign-ins, the agent session, and three applications (two under the first sign-in, one under the new one).
-	if done.GetSignInsEnded() != 1 || done.GetApplicationsEnded() != 1 || done.GetAgentSessionsEnded() != 0 || done.GetLeft() != 6 || !done.GetIncomplete() {
+	if done.GetSignInsEnded() != 1 || done.GetApplicationsEnded() != 1 || done.GetApplicationsNotShown() != 0 || done.GetAgentSessionsEnded() != 0 ||
+		done.GetLeft() != 3 || done.GetIncomplete() {
 		t.Errorf("%v", done)
 	}
-	if c.has(goes.id()) {
-		t.Error("a sign-in that was shown is left")
+	if c.has(goes.id()) || !c.has(fresh.id()) || !c.hasChain(sidOf(rt)) || !c.hasChain(agent) {
+		t.Error("not exactly what was shown ended")
 	}
-	if !c.has(stays.id()) || !c.hasChain(sidOf(rtStays)) || !c.hasChain(since) || !c.has(fresh.id()) || !c.hasChain(agent) {
-		t.Error("something that was not shown ended")
-	}
-	if c.count(sessiond.ActionSessionEnd, "incomplete") != 1 {
-		t.Errorf("record = %s", c.text(sessiond.ActionSessionEnd))
-	}
-	if done := c.mustConfirmEnd(c.mustPrepareEnd().GetHandle()); done.GetLeft() != 0 || done.GetSignInsEnded() != 2 || done.GetApplicationsEnded() != 3 || done.GetAgentSessionsEnded() != 1 {
+	if done := c.mustConfirmEnd(c.mustPrepareEnd().GetHandle()); done.GetLeft() != 0 || done.GetSignInsEnded() != 1 || done.GetApplicationsEnded() != 1 || done.GetAgentSessionsEnded() != 1 {
 		t.Errorf("the two steps again: %v", done)
 	}
 }
 
-// The same for one entry of a list: the sign-in stays whole, and the answer says so.
+// A sign-in that was shown ends whole. Whoever has the browser signs in at one more application between the two steps, and saves
+// nothing with it: not the sign-in, and not the application. The answer and the record say that it had not been shown.
 //
 // verifies: REQ-SUBJ-094
-func TestOneSignInWithANewApplicationStaysWhole(t *testing.T) {
-	c := newConsoles(t)
-	theirs, rt := c.another(otherWho)
-	list := c.mustList(otherPerson).GetList()
-	shown, err := c.prepareEnd(&sessionv2alpha1.PrepareEndRequest{Person: otherPerson, Session: 1, List: list})
-	if err != nil {
-		t.Fatal(err)
+func TestASignInEndsWithWhatBeganUnderItBetweenTheSteps(t *testing.T) {
+	for name, prepare := range map[string]func(*consoles) *sessionv2alpha1.PrepareEndResponse{
+		"everything":    (*consoles).mustPrepareEnd,
+		"one of a list": func(c *consoles) *sessionv2alpha1.PrepareEndResponse { return c.mustPrepareOne(false) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newConsoles(t)
+			theirs, rt := c.another(otherWho)
+			shown := prepare(c)
+			c.clk.advance(time.Second)
+			since := c.oneMore(theirs)
+			done := c.mustConfirmEnd(shown.GetHandle())
+			if done.GetSignInsEnded() != 1 || done.GetApplicationsEnded() != 2 || done.GetApplicationsNotShown() != 1 || done.GetLeft() != 0 || done.GetIncomplete() {
+				t.Errorf("%v", done)
+			}
+			if c.has(theirs.id()) || c.hasChain(sidOf(rt)) || c.hasChain(sidOf(since)) {
+				t.Error("something of the sign-in is left")
+			}
+			if f := factsOf(c.lastRecord(sessiond.ActionSessionEnd)); f["chains_ended"] != float64(2) || f["chains_not_shown"] != float64(1) {
+				t.Errorf("record = %v", f)
+			}
+		})
 	}
-	code, params := c.again(theirs.pageBrowser)
-	c.redeem(code, params)
-	if done := c.mustConfirmEnd(shown.GetHandle()); done.GetLeft() != 1 || !done.GetIncomplete() || done.GetSignInsEnded()+done.GetApplicationsEnded() != 0 {
+}
+
+// An agent session is not under a sign-in, also when its chain names the browser session it was approved in: it is ended by its
+// own entry, and the first step says that it stays.
+//
+// verifies: REQ-SUBJ-094
+func TestAnAgentSessionDoesNotEndWithASignIn(t *testing.T) {
+	c := newConsoles(t)
+	c.declareAgents("")
+	theirs, _ := c.another(otherWho)
+	agent, _ := c.seedAgent(theirs)
+	c.editChain(agent, func(s *sessionv2alpha1.SessionChain) { s.BrowserSession = theirs.id() })
+	shown := c.mustPrepareOne(false)
+	if shown.GetAgentsStay() != 1 || shown.GetSignIns()[0].GetApplications() != 1 {
+		t.Errorf("%v", shown)
+	}
+	if done := c.mustConfirmEnd(shown.GetHandle()); done.GetSignInsEnded() != 1 || done.GetApplicationsEnded() != 1 || done.GetAgentSessionsEnded() != 0 || done.GetIncomplete() {
 		t.Errorf("%v", done)
 	}
-	if !c.has(theirs.id()) || !c.hasChain(sidOf(rt)) {
-		t.Error("it ended")
+	if c.has(theirs.id()) || !c.hasChain(agent) {
+		t.Error("the agent session ended, or the sign-in did not")
 	}
+}
+
+// How many had not been shown is right also when a shown one ended or renewed meanwhile, when one began at the very moment of the
+// first step, and when one that is past its limits, which nobody was told of, goes with the sign-in.
+//
+// verifies: REQ-SUBJ-094
+func TestTheConsoleCountsWhatWasNotShown(t *testing.T) {
+	for name, x := range map[string]struct {
+		between         func(c *consoles, theirs *sessionsTab, rt string)
+		ended, notShown uint32
+	}{
+		"nothing happened": {func(*consoles, *sessionsTab, string) {}, 2, 0},
+		"one ended by itself and one began": {func(c *consoles, theirs *sessionsTab, rt string) {
+			c.store.remove("session-chain", testTenant, sidOf(rt))
+			c.clk.advance(time.Second)
+			c.oneMore(theirs)
+		}, 2, 1},
+		"one renewed": {func(c *consoles, _ *sessionsTab, rt string) {
+			c.clk.advance(time.Second)
+			c.refreshed(rt)
+		}, 2, 0},
+		"one began and renewed": {func(c *consoles, theirs *sessionsTab, _ string) {
+			c.clk.advance(time.Second)
+			c.refreshed(c.oneMore(theirs))
+		}, 3, 1},
+		"one began at the same moment": {func(c *consoles, theirs *sessionsTab, _ string) { c.oneMore(theirs) }, 3, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newConsoles(t)
+			theirs, rt := c.another(otherWho)
+			over := c.oneMore(theirs)
+			c.editChain(sidOf(over), func(s *sessionv2alpha1.SessionChain) { s.EndsAt = timestamppb.New(c.clk.now()) })
+			shown := c.mustPrepareEnd()
+			if s := shown.GetSignIns()[0]; s.GetApplications() != 1 || shown.GetApplicationsEnd() != 1 {
+				t.Fatalf("%v", shown)
+			}
+			x.between(c, theirs, rt)
+			if done := c.mustConfirmEnd(shown.GetHandle()); done.GetApplicationsEnded() != x.ended || done.GetApplicationsNotShown() != x.notShown || done.GetLeft() != 0 {
+				t.Errorf("%v", done)
+			}
+		})
+	}
+}
+
+// A sign-in with more applications than one reading takes, 5000, is shown with "at least", and ends whole all the same. The handle
+// does not grow with them.
+//
+// verifies: REQ-SUBJ-094
+func TestASignInWithMoreApplicationsThanAReadingEnds(t *testing.T) {
+	c := newConsoles(t)
+	c.declareAgents("")
+	theirs, rt := c.another(otherWho)
+	agent, _ := c.seedAgent(theirs)
+	c.copiesOf("session-chain", sidOf(rt), "0", 501)
+	shown := c.mustPrepareOne(false)
+	if s := shown.GetSignIns(); len(s) != 1 || s[0].GetApplications() != 502 || len(s[0].GetSignIn().GetApplications()) != 1 || shown.GetApplicationsEnd() != 502 || shown.GetMore() {
+		t.Fatalf("%v", shown)
+	}
+	if n := len(shown.GetHandle()); n > 1000 {
+		t.Errorf("the handle has %d characters", n)
+	}
+
+	c.copiesOf("session-chain", sidOf(rt), "1", 4700)
+	shown = c.mustPrepareOne(false)
+	if s := shown.GetSignIns(); len(s) != 1 || s[0].GetApplications() != 5000 || !shown.GetMore() {
+		t.Fatalf("%d sign-ins, more %v", len(shown.GetSignIns()), shown.GetMore())
+	}
+	done := c.mustConfirmEnd(shown.GetHandle())
+	if done.GetSignInsEnded() != 1 || done.GetApplicationsEnded() != 5202 || done.GetApplicationsNotShown() != 202 || done.GetLeft() != 0 || done.GetIncomplete() {
+		t.Errorf("%v", done)
+	}
+	if ids := c.store.ids("session-chain", testTenant); len(ids) != 2 || !slices.Contains(ids, agent) || !slices.Contains(ids, c.sid()) || c.has(theirs.id()) {
+		t.Errorf("%d chains are left", len(ids))
+	}
+}
+
+// Every reading of the two steps sees what was written before it: a listing that is behind would show or end too little.
+//
+// verifies: REQ-SUBJ-094
+func TestTheTwoStepsReadWhatIsThere(t *testing.T) {
+	c := newConsoles(t)
+	c.another(otherWho)
+	c.store.mu.Lock()
+	c.store.lists = nil
+	c.store.mu.Unlock()
+	c.mustConfirmEnd(c.mustPrepareEnd().GetHandle())
+	c.store.mu.Lock()
+	defer c.store.mu.Unlock()
+	kinds := map[string]int{}
+	for _, l := range c.store.lists {
+		if kinds[l.GetKind()]++; l.GetConsistency() != storev2alpha1.Consistency_LINEARIZABLE {
+			t.Errorf("a listing of %s is %v", l.GetKind(), l.GetConsistency())
+		}
+	}
+	if kinds["session-chain"] < 3 || kinds["browser-session"] < 2 {
+		t.Errorf("%v", kinds)
+	}
+}
+
+// restarted is session with another configuration, called without a socket.
+func (c *consoles) restarted() *sessiond.Service {
+	c.t.Helper()
+	cfg, err := sessiond.NewConfig(c.opts.Store)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	opts := c.opts
+	opts.Config = cfg
+	s, err := sessiond.New(opts)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return s
+}
+
+// hurried is a context whose deadline moves close while a call runs.
+type hurried struct {
+	context.Context
+	at atomic.Pointer[time.Time]
+}
+
+func (h *hurried) Deadline() (time.Time, bool) { return *h.at.Load(), true }
+
+func (h *hurried) in(d time.Duration) {
+	t := time.Now().Add(d)
+	h.at.Store(&t)
+}
+
+// When the time of the call runs out, the sign-in is over already, so what is left under it is dead, and the answer says that not
+// all has ended. The two steps for everything end the rest.
+//
+// verifies: REQ-SUBJ-094
+func TestTheConsoleSaysWhenTheTimeRanOut(t *testing.T) {
+	c := newConsoles(t)
+	theirs, rt := c.another(otherWho)
+	c.copiesOf("session-chain", sidOf(rt), "0", 60)
+	confirm := func(ctx context.Context, handle string) *sessionv2alpha1.ConfirmEndResponse {
+		t.Helper()
+		res, err := c.restarted().ConfirmEnd(ctx, ask(c.token, &sessionv2alpha1.ConfirmEndRequest{Person: otherPerson, Handle: handle}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Msg
+	}
+	ctx := &hurried{Context: context.Background()}
+	ctx.in(2 * time.Second)
+	if done := confirm(ctx, c.mustPrepareOne(false).GetHandle()); !done.GetIncomplete() || done.GetLeft() != 1 || done.GetSignInsEnded()+done.GetApplicationsEnded() != 0 || !c.has(theirs.id()) {
+		t.Fatalf("no time at all: %v", done)
+	}
+
+	handle := c.mustPrepareOne(false).GetHandle()
+	ctx.in(time.Minute)
+	c.store.mu.Lock()
+	c.store.beforeWrite = func(_ *fakeStore, ops []*storev2alpha1.Operation) {
+		if slices.ContainsFunc(ops, func(o *storev2alpha1.Operation) bool {
+			return o.GetVerb() == storev2alpha1.Verb_DELETE && o.GetAddress().GetKind() == "session-chain"
+		}) {
+			ctx.in(2 * time.Second)
+		}
+	}
+	c.store.mu.Unlock()
+	done := confirm(ctx, handle)
+	if !done.GetIncomplete() || done.GetLeft() != 1 || done.GetSignInsEnded() != 1 || done.GetApplicationsEnded() == 0 || done.GetApplicationsEnded() == 61 {
+		t.Fatalf("%v", done)
+	}
+	if c.lastRecord(sessiond.ActionSessionEnd)["status_code"] != "incomplete" {
+		t.Errorf("record = %s", c.text(sessiond.ActionSessionEnd))
+	}
+	if c.has(theirs.id()) || !c.hasChain(sidOf(rt)) {
+		t.Fatal("the sign-in did not end first")
+	}
+	assertOAuth(t, c.env.token(refreshRequest(rt)), http.StatusBadRequest, "invalid_grant")
+
+	c.store.mu.Lock()
+	c.store.beforeWrite = nil
+	c.store.mu.Unlock()
+	if done := c.mustConfirmEnd(c.mustPrepareEnd().GetHandle()); done.GetLeft() != 0 || done.GetIncomplete() || len(c.store.ids("session-chain", testTenant)) != 1 {
+		t.Errorf("the two steps again: %v", done)
+	}
+}
+
+// An application that is being signed in while its sign-in ends is found by another reading, wherever its id stands in the index.
+//
+// verifies: REQ-SUBJ-094
+func TestAnApplicationThatBeginsWhileItsSignInEndsIsFound(t *testing.T) {
+	c := newConsoles(t)
+	_, rt := c.another(otherWho)
+	handle := c.mustPrepareEnd().GetHandle()
+	late := strings.Repeat("0", 26)
+	c.store.mu.Lock()
+	from := *c.store.items[key("session-chain", testTenant, sidOf(rt))]
+	c.store.beforeWrite = func(s *fakeStore, ops []*storev2alpha1.Operation) {
+		for _, o := range ops {
+			if o.GetVerb() == storev2alpha1.Verb_DELETE && o.GetAddress().GetId() == sidOf(rt) {
+				s.items[key("session-chain", testTenant, late)] = &from
+			}
+		}
+	}
+	c.store.mu.Unlock()
+	if done := c.mustConfirmEnd(handle); done.GetApplicationsEnded() != 2 || done.GetLeft() != 0 || done.GetIncomplete() || c.hasChain(late) {
+		t.Errorf("%v", done)
+	}
+}
+
+// A sign-in that does not open at the second step is left alone, and is never said to have ended. The others end.
+//
+// verifies: REQ-SUBJ-094
+func TestASignInThatCannotBeReadIsNotSaidToHaveEnded(t *testing.T) {
+	c := newConsoles(t)
+	other, _ := c.another(otherWho)
+	broken, _ := c.another(otherWho)
+	one, all := c.mustPrepareOne(false), c.mustPrepareEnd()
+	c.store.change("browser-session", testTenant, broken.id(), func(b []byte) []byte {
+		b[len(b)-1] ^= 1
+		return b
+	})
+	if done := c.mustConfirmEnd(one.GetHandle()); !done.GetIncomplete() || done.GetLeft() != 1 || done.GetSignInsEnded() != 0 {
+		t.Errorf("one: %v", done)
+	}
+	if done := c.mustConfirmEnd(all.GetHandle()); !done.GetIncomplete() || done.GetSignInsEnded() != 1 || c.has(other.id()) || !c.has(broken.id()) {
+		t.Errorf("all: %v", done)
+	}
+}
+
+// One agent session, one sign-in, or an application that stands by itself is read by its own id, so a person with more than one
+// reading takes, 5000 sessions and 1000 sign-ins, hides none of them.
+//
+// verifies: REQ-SUBJ-093
+func TestOneTargetIsFoundPastTheBoundOfAReading(t *testing.T) {
+	t.Run("an agent session", func(t *testing.T) {
+		c := newConsoles(t)
+		c.declareAgents("")
+		theirs, _ := c.another(otherWho)
+		agent, _ := c.seedAgent(theirs)
+		list := c.mustList(otherPerson).GetList()
+		before := c.mustPrepareOne(true)
+		c.copiesOf("session-chain", agent, "0", 5000)
+		after, err := c.prepareEnd(&sessionv2alpha1.PrepareEndRequest{Person: otherPerson, Agent: 1, List: list})
+		if err != nil || len(after.GetAgents()) != 1 || after.GetAgentsStay() != 5000 || !after.GetMore() {
+			t.Errorf("PrepareEnd: %d of %d, %v", len(after.GetAgents()), after.GetAgentsStay(), err)
+		}
+		if done := c.mustConfirmEnd(before.GetHandle()); done.GetAgentSessionsEnded() != 1 || done.GetLeft() != 0 || done.GetIncomplete() || c.hasChain(agent) {
+			t.Errorf("%v", done)
+		}
+		if after != nil {
+			if done := c.mustConfirmEnd(after.GetHandle()); done.GetAgentSessionsEnded() != 0 || done.GetLeft() != 0 || done.GetIncomplete() {
+				t.Errorf("one that has ended: %v", done)
+			}
+		}
+		_, err = c.prepareEnd(&sessionv2alpha1.PrepareEndRequest{Person: otherPerson, Agent: 1, List: list})
+		wantRefusal(t, "one that has ended", err, connect.CodeNotFound, "session")
+	})
+	t.Run("an application by itself", func(t *testing.T) {
+		c := newConsoles(t)
+		c.declareAgents("")
+		theirs, rt := c.another(otherWho)
+		agent, _ := c.seedAgent(theirs)
+		c.store.remove("browser-session", testTenant, theirs.id())
+		handle := c.mustPrepareEnd().GetHandle()
+		c.copiesOf("session-chain", agent, "0", 5000)
+		if done := c.mustConfirmEnd(handle); done.GetApplicationsEnded() != 1 || done.GetAgentSessionsEnded() != 1 || !done.GetIncomplete() || c.hasChain(sidOf(rt)) {
+			t.Errorf("%v", done)
+		}
+	})
+	t.Run("a sign-in", func(t *testing.T) {
+		c := newConsoles(t)
+		theirs, _ := c.another(otherWho)
+		list := c.mustList(otherPerson).GetList()
+		// They do not open, because each is sealed to its id, and they fill the index before this one.
+		c.copiesOf("browser-session", theirs.id(), "!", 1000)
+		one, err := c.prepareEnd(&sessionv2alpha1.PrepareEndRequest{Person: otherPerson, Session: 1, List: list})
+		if err != nil || len(one.GetSignIns()) != 1 || one.GetApplicationsEnd() != 1 || one.GetSignInsStay() != 0 || !one.GetMore() {
+			t.Fatalf("PrepareEnd: %v %v", one, err)
+		}
+		if done := c.mustConfirmEnd(one.GetHandle()); done.GetSignInsEnded() != 1 || c.has(theirs.id()) {
+			t.Errorf("%v", done)
+		}
+	})
 }
 
 // What ended by itself between the steps is no error, and is not counted as ended by this call.
@@ -266,7 +605,7 @@ func TestWhatEndedBetweenTheStepsIsNotCounted(t *testing.T) {
 	}
 }
 
-// An application whose sign-in is over still renews: it is shown by itself, and ends.
+// An application whose sign-in is over is still there: it is shown by itself, and ends.
 //
 // verifies: REQ-SUBJ-093
 func TestAnApplicationWithNoSignInIsShownAndEnds(t *testing.T) {

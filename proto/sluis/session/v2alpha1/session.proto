@@ -459,6 +459,7 @@ message SessionChain {
   string resource = 18;                            // the declared resource the sign-in asked for, empty for none; every refresh checks it again
   string resource_client = 19;                     // the resource client that declared it at the sign-in; a refresh refuses a resource that has moved to another
   AgentConsent consent = 20;                       // what the person allowed the agent; only on a chain of the class "agent", which names no browser_session
+  bool console = 21;                               // the sign-in was made at the console (0111, ConsoleSignIn): its tokens keep the console's rules until it ends, whatever the boundary names by then. No token carries it
 }
 
 // LogoutDelivery is the kind LogoutDelivery (0060, 0108): a session of a client that ended, and whether the client was told. Its

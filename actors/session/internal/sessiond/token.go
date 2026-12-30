@@ -403,7 +403,7 @@ func (s *Service) issue(ctx context.Context, tc *tokenCtx, a redemption) (*conne
 		RefreshHash: secretHash(secret), StartedAt: a.item.GetAuthenticatedAt(), EndsAt: timestamppb.New(ends),
 		RefreshedAt: timestamppb.New(tc.now), AuthTime: a.item.GetAuthTime(), Acr: a.acr, Amr: a.item.GetAmr(),
 		AmrPresent: a.item.GetAmrPresent(), SealedFacts: chainFacts, BrowserSession: a.browserSession,
-		Resource: res.uri(), ResourceClient: res.clientID(),
+		Resource: res.uri(), ResourceClient: res.clientID(), Console: a.began != nil,
 	}
 	if err := s.spendAndBegin(ctx, a, &typev2alpha1.Address{Kind: chainKind, Tenant: tc.tenant, Id: sid}, chain, ends.Sub(tc.now), v.grant); err != nil {
 		if errors.Is(err, store.ErrVersion) || errors.Is(err, store.ErrNotFound) {

@@ -338,6 +338,17 @@ func TestASignInAtTheConsoleIsRefused(t *testing.T) {
 			"no redirect":          func(o *options) { o.extra[0].Redirects = nil },
 			"on a loopback":        func(o *options) { o.extra[0].Redirects = []string{"http://127.0.0.1/callback"} },
 			"on the issuer's host": func(o *options) { o.extra[0].Redirects = []string{testIssuer + ":8443/callback"} },
+			// A browser takes these spellings for the same host as another one, so they are compared with nothing.
+			"on the issuer's host with a dot": func(o *options) { o.extra[0].Redirects = []string{testIssuer + "./callback"} },
+			"on an address":                   func(o *options) { o.extra[0].Redirects = []string{"https://192.0.2.1/callback"} },
+			"on an address as a number":       func(o *options) { o.extra[0].Redirects = []string{"https://3221225985/callback"} },
+			"on a host in Unicode":            func(o *options) { o.extra[0].Redirects = []string{"https://b\u00fccher.example.test/callback"} },
+			"an issuer in Unicode": func(o *options) {
+				o.boundary.Issuer, o.extra[0].Redirects = "https://b\u00fccher.example.test", []string{"https://xn--bcher-kva.example.test/callback"}
+			},
+			"an issuer with a dot": func(o *options) {
+				o.boundary.Issuer, o.extra[0].Redirects = "https://console.example.test.", []string{consoleRedirect}
+			},
 		} {
 			c := consoleEnv(t, change)
 			_, err := c.redeemAtConsole("a", authorizeParams{req: &sessionv2alpha1.AuthorizeRequest{}})
@@ -482,16 +493,7 @@ func TestACookieOfAnotherClientOrHostGivesNoToken(t *testing.T) {
 func TestACookieDiesWithTheHostOfTheConsole(t *testing.T) {
 	c := newConsoles(t)
 	c.store.put("installation-client", "", consoleClient, consoleOf("https://elsewhere.example.test/callback"))
-	cfg, err := sessiond.NewConfig(c.opts.Store)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.opts.Config = cfg
-	restarted, err := sessiond.New(c.opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = restarted.OperatorToken(context.Background(), connect.NewRequest(&sessionv2alpha1.OperatorTokenRequest{Cookie: c.cookie}))
+	_, err := c.restarted().OperatorToken(context.Background(), connect.NewRequest(&sessionv2alpha1.OperatorTokenRequest{Cookie: c.cookie}))
 	wantRefusal(t, "the old host", err, connect.CodeUnauthenticated, "cookie")
 }
 
@@ -761,6 +763,72 @@ func TestTheConsoleEndsNothingInOneCall(t *testing.T) {
 	if !c.has(theirs.id()) || len(c.holds().GetHolds()) != 0 {
 		t.Error("something ended")
 	}
+}
+
+// names makes the boundary name another client for the console, or none.
+func (c *consoles) names(client string) {
+	c.store.change("boundary", "", "default", func(b []byte) []byte {
+		v := protoOf(c.t, b, &configv2alpha1.Boundary{})
+		v.ConsoleClient = client
+		out, err := proto.Marshal(v)
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		return out
+	})
+}
+
+// A token that the console was given does not become a token of the command line, with its weaker rules, when the installation
+// names no console any more, or another one: it does nothing at all, and neither does the cookie.
+//
+// verifies: REQ-SUBJ-096
+func TestATokenOfAConsoleThatIsNoMoreDoesNothing(t *testing.T) {
+	const next = "another-console"
+	for name, client := range map[string]string{"none is named": "", "another is named": next} {
+		t.Run(name, func(t *testing.T) {
+			c := consoleEnv(t, func(o *options) {
+				o.extra = append(o.extra, &configv2alpha1.InstallationClient{
+					Id: next, Kind: "public", Redirects: []string{"https://next.example.test/callback"}, Requires: []string{testGroup},
+				})
+			})
+			c.enter(operatorWho, 0)
+			theirs, _ := c.another(otherWho)
+			c.names(client)
+			s, ctx := c.restarted(), context.Background()
+			_, err := s.End(ctx, ask(c.token, &sessionsv2alpha1.EndRequest{Person: otherPerson, All: true}))
+			wantRefusal(t, "End", err, connect.CodePermissionDenied, "client")
+			_, err = s.Hold(ctx, ask(c.token, &personsv2alpha1.HoldRequest{Person: otherPerson, Reason: "a lost laptop"}))
+			wantRefusal(t, "Hold", err, connect.CodePermissionDenied, "client")
+			_, err = s.List(ctx, ask(c.token, &sessionsv2alpha1.ListRequest{Person: otherPerson}))
+			wantRefusal(t, "List", err, connect.CodePermissionDenied, "client")
+			_, err = s.PrepareEnd(ctx, ask(c.token, &sessionv2alpha1.PrepareEndRequest{Person: otherPerson, All: true}))
+			wantRefusal(t, "PrepareEnd", err, connect.CodePermissionDenied, "client")
+			if !c.has(theirs.id()) {
+				t.Error("something ended")
+			}
+			if _, err = s.OperatorToken(ctx, connect.NewRequest(&sessionv2alpha1.OperatorTokenRequest{Cookie: c.cookie})); err == nil {
+				t.Error("the cookie gives a token")
+			}
+		})
+	}
+}
+
+// That a sign-in was made at the console is said by its chain alone: by no chain of another client, and in no token. A chain that
+// does not say it gives the console no token.
+//
+// verifies: REQ-SUBJ-096
+func TestTheChainSaysThatASignInWasMadeAtTheConsole(t *testing.T) {
+	c := newConsoles(t)
+	_, rt := c.another(operatorWho)
+	if !c.chainOf(c.sid()).GetConsole() || c.chainOf(sidOf(rt)).GetConsole() {
+		t.Error("the chains do not say which sign-in was made at the console")
+	}
+	if v, ok := tokenClaimsOf(t, c.token)["console"]; ok {
+		t.Errorf("the token says it as well: %v", v)
+	}
+	c.editChain(c.sid(), func(s *sessionv2alpha1.SessionChain) { s.Console = false })
+	_, err := c.tokenOf(c.cookie)
+	wantRefusal(t, "a chain that does not say it", err, connect.CodeUnauthenticated, "cookie")
 }
 
 // The command line keeps its rules: a token of another client ends something in one call, a long time after its sign-in and with

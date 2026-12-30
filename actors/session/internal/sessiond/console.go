@@ -29,7 +29,8 @@ import (
 // token alone. The contract is console.proto. The two steps of an ending are in console_confirm.go.
 //
 // The console's client gets no token at the token endpoint (tokenContextFor), so the only token of an operator at the console
-// is the one of OperatorToken. It names the console's client, and that is how the owner's calls know it (operatorCall).
+// is the one of OperatorToken. It names the console's client, and its chain says that the sign-in was made here: the owner's calls
+// know it by both (operatorCall), so that a change of the configuration does not turn it into a token of the command line.
 
 const (
 	// consoleAddr is the address kind of the sealed cookie of the console.
@@ -93,7 +94,8 @@ func (s *Service) theConsole(ctx context.Context) (*console, error) {
 		return nil, unavailable("client", err)
 	}
 	host := consoleHost(cl)
-	if cl.GetKind() != kindPublic || !humanSessions(cl) || host == "" || host == hostname(b.GetIssuer()) {
+	issuer := hostname(b.GetIssuer())
+	if cl.GetKind() != kindPublic || !humanSessions(cl) || !hostName(host) || !asciiHost(issuer) || host == issuer {
 		return nil, none
 	}
 	tenant, err := tenantOf(b, cl)
@@ -123,6 +125,28 @@ func hostname(address string) string {
 		return ""
 	}
 	return strings.ToLower(u.Hostname())
+}
+
+// One host has several spellings for a browser: a name in Unicode is its xn-- form, a dot at the end changes nothing, and a
+// number is an address. So two hosts are compared only when each has the one spelling that a comparison needs: the console's is a
+// name (hostName), and the issuer's is at least ASCII with no dot at its end (asciiHost).
+
+// hostName says whether h, in lower case, is a name of letters, digits and hyphens whose last label begins with a letter, which no
+// address does.
+func hostName(h string) bool {
+	labels := strings.Split(h, ".")
+	for _, l := range labels {
+		if l == "" || strings.Trim(l, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
+			return false
+		}
+	}
+	last := labels[len(labels)-1][0]
+	return 'a' <= last && last <= 'z'
+}
+
+// asciiHost says whether h, in lower case, is a name or an address in ASCII with no dot at its end.
+func asciiHost(h string) bool {
+	return h != "" && !strings.HasSuffix(h, ".") && strings.Trim(h, "abcdefghijklmnopqrstuvwxyz0123456789-.:") == ""
 }
 
 // setConsoleCookie is the value of the Set-Cookie of the console: Secure, HttpOnly, Path=/ and no Domain, as __Host- needs, and
@@ -239,7 +263,7 @@ func (s *Service) OperatorToken(ctx context.Context, req *connect.Request[sessio
 	if err != nil {
 		return nil, err
 	}
-	if live != liveYes || !equal(chain.GetSubject(), subject) || chain.GetBrowserSession() == "" {
+	if live != liveYes || !chain.GetConsole() || !equal(chain.GetSubject(), subject) || chain.GetBrowserSession() == "" {
 		return refuse(connect.CodeUnauthenticated, "cookie", reasonSessionEnded, nil)
 	}
 	alive, err := s.sessionAlive(ctx, con.tenant, chain.GetBrowserSession())

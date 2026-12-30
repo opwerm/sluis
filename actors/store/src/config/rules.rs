@@ -2575,7 +2575,13 @@ fn device_verification_client(b: &pb::Boundary, v: &dyn View) -> Result<(), Stri
 
 /// The client of the console (ADR 0111) is a public client that signs people in with the code flow alone, and all its
 /// redirects are on one `https` host, the host that the console's cookie is for. That host is not the issuer's, where the
-/// cookies of `session` live. `session` answers the console with a refusal for any other client.
+/// cookies of `session` live, and no other client has an address on it: whoever answers there is sent the console's cookie.
+/// `session` answers the console with a refusal for a client that is none of this, but for the addresses of the other clients,
+/// which it does not read.
+///
+/// A browser takes several spellings for one host: a name in Unicode is its `xn--` form, a dot at the end changes nothing, and
+/// a number is an address. So the console's host is a name in the one form that is compared, and with a console the issuer's
+/// is held to ASCII without the dot. The addresses of the clients are ASCII already (`authority_is_an_origin`).
 fn console_client(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
     if b.console_client.is_empty() {
         return Ok(());
@@ -2591,23 +2597,59 @@ fn console_client(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
     if c.device_authorization {
         return refuse("is a client with the device authorization grant");
     }
-    let hosts: Option<BTreeSet<String>> = c
-        .redirects
-        .iter()
-        .map(|r| r.strip_prefix("https://").map(host_of))
-        .collect();
-    let Some(hosts) = hosts.filter(|h| h.len() == 1) else {
-        return refuse("is a client whose redirects are not all on one https host");
+    let hosts: BTreeSet<String> = c.redirects.iter().map(|r| host_of(r)).collect();
+    let host = match hosts.first() {
+        Some(h) if hosts.len() == 1 && c.redirects.iter().all(|r| r.starts_with("https://")) => h,
+        _ => return refuse("is a client whose redirects are not all on one https host"),
     };
-    let issuer = b.issuer.split_once("://").map_or("", |(_, rest)| rest);
-    if hosts.contains(&host_of(issuer)) {
+    let ends_in_a_name = host
+        .rsplit('.')
+        .next()
+        .is_some_and(|l| l.starts_with(|c: char| c.is_ascii_lowercase()));
+    if !host_name(host) || !ends_in_a_name {
+        return refuse(
+            "is a client whose host is not a name of ASCII letters, digits and '-' without a dot at its end",
+        );
+    }
+    let issuer = host_of(&b.issuer);
+    if !authority_is_an_origin(&b.issuer) || issuer.ends_with('.') {
+        return refuse(
+            "cannot be compared with the host of the issuer, which must be ASCII (write an internationalized name in its xn-- form) without a dot at its end",
+        );
+    }
+    if *host == issuer {
         return refuse("is a client on the host of the issuer");
+    }
+    for (id, other) in clients.iter().filter(|(id, _)| *id != b.console_client) {
+        let lists = [
+            ("redirects", &other.redirects),
+            ("post_logout_redirects", &other.post_logout_redirects),
+        ];
+        let on_it = |url: &str| host_of(url).trim_end_matches('.') == host;
+        let taken = lists
+            .iter()
+            .find_map(|(field, urls)| {
+                let i = urls.iter().position(|u| on_it(u))?;
+                Some(format!("{field}[{i}]"))
+            })
+            .or_else(|| {
+                on_it(&other.backchannel_logout_uri).then(|| "backchannel_logout_uri".to_owned())
+            });
+        if let Some(path) = taken {
+            return Err(at(
+                "InstallationClient",
+                id,
+                &path,
+                "is on the host of the console, which is for the console alone",
+            ));
+        }
     }
     Ok(())
 }
 
-/// The host of a URL without its scheme, in lower case and without the port: a cookie knows no port.
-fn host_of(after_scheme: &str) -> String {
+/// The host of a URL, in lower case and without the port: a cookie knows no port.
+fn host_of(url: &str) -> String {
+    let after_scheme = url.split_once("://").map_or("", |(_, rest)| rest);
     let end = after_scheme
         .find(['/', '?', '#'])
         .unwrap_or(after_scheme.len());
@@ -5816,7 +5858,12 @@ mod tests {
         };
         let as_is = |_: &mut pb::InstallationClient| {};
         passes(&set("", &as_is));
-        passes(&set("oidf-suite", &as_is));
+        // As it is, another client has an address on its host.
+        refused(
+            &set("oidf-suite", &as_is),
+            "InstallationClient oidf-confidential: redirects[0]: ",
+            "is on the host of the console, which is for the console alone",
+        );
         passes(&set("oidf-suite", &|c| {
             c.redirects = vec![
                 "https://console.example.test/a".into(),
@@ -5871,6 +5918,107 @@ mod tests {
                 "is a client on the host of the issuer",
             );
         }
+        // A spelling that a browser reads as another host: a dot at the end, and an address in any form.
+        for host in [
+            "console.example.test.",
+            "127.0.0.1",
+            "[::1]",
+            "0x7f000001",
+            "2130706433",
+            "a..example.test",
+        ] {
+            refused(
+                &set("oidf-suite", &|c| {
+                    c.redirects = vec![format!("https://{host}:8443/")];
+                }),
+                HEAD,
+                "is a client whose host is not a name of ASCII letters",
+            );
+        }
+    }
+
+    /// The issuer's host in a spelling that is not the one that is compared: the console's client is on its `xn--` form or on
+    /// the name without the dot, and would share the issuer's host.
+    ///
+    /// verifies: REQ-SUBJ-097
+    #[test]
+    fn a_console_needs_an_issuer_whose_host_can_be_compared() {
+        for (issuer, console) in [
+            (
+                "https://b\u{fc}cher.example.test",
+                "xn--bcher-kva.example.test",
+            ),
+            ("https://sluis.example.test.", "sluis.example.test"),
+            ("https://Sluis.Example.Test.:8443/", "sluis.example.test"),
+            // A full-width letter, which a browser reads as the plain one.
+            ("https://\u{ff53}luis.example.test", "sluis.example.test"),
+            ("https://%73luis.example.test", "sluis.example.test"),
+        ] {
+            let on = |client: &str| {
+                let mut s = other_client(|c| c.redirects = vec![format!("https://{console}/")]);
+                edit(&mut s, "Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+                    b.issuer = issuer.into();
+                    b.console_client = client.into();
+                });
+                s
+            };
+            passes(&on(""));
+            refused(
+                &on("oidf-suite"),
+                "Boundary default: console_client: ",
+                "cannot be compared with the host of the issuer",
+            );
+        }
+    }
+
+    /// No other client has an address on the console's host, in any spelling that a client may use.
+    ///
+    /// verifies: REQ-SUBJ-097
+    #[test]
+    fn no_other_client_is_on_the_host_of_the_console() {
+        const RULE: &str = "is on the host of the console";
+        let set = |f: &dyn Fn(&mut pb::InstallationClient)| {
+            let mut s = other_client(|c| {
+                c.redirects = vec!["https://console.example.test/callback".into()];
+                c.post_logout_redirects = vec!["https://console.example.test/".into()];
+            });
+            edit(&mut s, "Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+                b.console_client = "oidf-suite".into();
+            });
+            edit(&mut s, "InstallationClient", "example-app", f);
+            s
+        };
+        passes(&set(&|_| ()));
+        passes(&set(&|c| {
+            c.redirects.push("https://a.console.example.test/".into());
+        }));
+        for url in [
+            "https://console.example.test/other",
+            "https://CONSOLE.example.test:8443/",
+            "https://console.example.test.",
+        ] {
+            refused(
+                &set(&|c| c.redirects = vec!["https://app.example.test/".into(), url.into()]),
+                "InstallationClient example-app: redirects[1]: ",
+                RULE,
+            );
+            refused(
+                &set(&|c| c.post_logout_redirects = vec![url.into()]),
+                "InstallationClient example-app: post_logout_redirects[0]: ",
+                RULE,
+            );
+            refused(
+                &set(&|c| c.backchannel_logout_uri = url.into()),
+                "InstallationClient example-app: backchannel_logout_uri: ",
+                RULE,
+            );
+        }
+        // Without a console the host is one like any other.
+        let mut s = set(&|c| c.redirects.push("https://console.example.test/".into()));
+        edit(&mut s, "Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+            b.console_client.clear();
+        });
+        passes(&s);
     }
 
     // ---- Policy and GrantVocabulary ----------------------------------------------------------------------------------
