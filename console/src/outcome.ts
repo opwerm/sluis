@@ -1,3 +1,4 @@
+import type { Duration } from '@bufbuild/protobuf/wkt';
 import type { Refusal } from './api.ts';
 import {
   type ConfirmEndResponse,
@@ -8,6 +9,7 @@ import {
 } from './gen/sluis/console/v2alpha1/console_pb.js';
 import { sayingOf } from './reasons.ts';
 import { capital, count, counts, plain } from './text.ts';
+import { after, sentence } from './time.ts';
 
 // What a page says after something was done. It never says more than the answer: only `left` 0 without `incomplete` means that
 // nothing is left.
@@ -36,7 +38,8 @@ export function unsureOutcome(refusal: Refusal, step = 'this step'): Outcome {
   };
 }
 
-export function endedOutcome(target: Target, r: ConfirmEndResponse): Outcome {
+/** `tokens` is how long a token that is out still works, as the first step said it. */
+export function endedOutcome(target: Target, r: ConfirmEndResponse, tokens: Duration | undefined, now = new Date()): Outcome {
   const complete = !r.incomplete && r.left === 0;
   const lines: string[] = [];
   const list = counts([r.signInsEnded, 'sign-in'], [r.agentsEnded, 'agent'], [r.sessionsEnded, 'session of a program', 'sessions of programs']);
@@ -64,7 +67,17 @@ export function endedOutcome(target: Target, r: ConfirmEndResponse): Outcome {
     );
   }
   if (target === 'all' && complete && list) lines.push('Nothing is left that sluis knows of.');
+  if (list) lines.push(...stillWorks(r, tokens, now));
   return { complete, lines };
+}
+
+/** What goes on after an ending: the tokens that are out, and the programs that have a sign-in of their own. */
+function stillWorks(r: ConfirmEndResponse, tokens: Duration | undefined, now: Date): string[] {
+  const lines: string[] = [];
+  if (!tokens) lines.push('It is not known how long tokens that are out already go on working.');
+  else if (tokens.seconds > 0n || tokens.nanos > 0) lines.push(`Tokens that are out already work until ${sentence(after(now, tokens), now)} at the latest.`);
+  if (r.sessionsEnded > 0) lines.push('Look at "Were the programs told?" too: a program that was not told can go on with a sign-in of its own.');
+  return lines;
 }
 
 export function heldOutcome(r: ConfirmHoldResponse): Outcome {

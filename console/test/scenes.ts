@@ -108,6 +108,15 @@ export const SCENES: Scene[] = [
   { name: '19-end-one-agent', show: (s) => open(s, BOB, /^End this agent/) },
   { name: '20-end-everything', show: (s) => open(s, BOB, 'End everything') },
   {
+    name: '20b-end-more-than-one-round',
+    show: async (s) => {
+      s.fake.takes = 1;
+      const bob = s.fake.person('corp/1042');
+      bob.agents = [...bob.agents, ...bob.agents];
+      await open(s, BOB, 'End everything');
+    },
+  },
+  {
     name: '21-ended-with-something-left',
     show: async (s) => {
       s.fake.afterEnd = { left: 1, sessionsNotShown: 1 };
@@ -144,7 +153,7 @@ export const SCENES: Scene[] = [
       await open(s, BOB, 'Block Bob Example');
       await s.page.getByLabel('Why? Other operators see this.').fill('Laptop stolen');
       await s.page.getByRole('dialog').getByRole('button', { name: 'Block Bob Example' }).click();
-      await s.page.getByRole('heading', { level: 1, name: 'Bob Example is blocked' }).waitFor();
+      await s.page.locator('.title').getByText('Blocked', { exact: true }).waitFor();
       await s.settled();
     },
   },
@@ -160,6 +169,15 @@ export const SCENES: Scene[] = [
     },
   },
   { name: '27-lift-the-block', show: (s) => open(s, CAROL, 'Lift the block') },
+  {
+    name: '27b-lift-another-block',
+    show: async (s) => {
+      await s.goto(CAROL);
+      Object.assign(s.fake.person('corp/1043'), { hold: { reason: 'Phone stolen too, do not lift', heldBy: ['corp/1080'], heldByName: 'Ivan Example' } });
+      await s.button('Lift the block').click();
+      await s.settled();
+    },
+  },
   {
     name: '28-block-lifted',
     show: async (s) => {

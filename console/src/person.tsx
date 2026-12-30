@@ -1,4 +1,5 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { Timestamp } from '@bufbuild/protobuf/wkt';
+import { type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type Ask, Asked } from './actions.tsx';
 import { useConsole } from './console.ts';
 import { AgentFacts, HoldLine, PasskeyFacts } from './facts.tsx';
@@ -13,7 +14,7 @@ import {
   Told,
 } from './gen/sluis/console/v2alpha1/console_pb.js';
 import type { Outcome } from './outcome.ts';
-import { ActionCard, Link, Part, RefusalNote, Value, When } from './parts.tsx';
+import { ActionCard, AsOf, Link, Part, RefusalNote, stateOf, useKeepFocus, Value, When } from './parts.tsx';
 import { useReading } from './reading.ts';
 import { sayingOf } from './reasons.ts';
 import { called, capital, count, plain, program } from './text.ts';
@@ -30,6 +31,7 @@ export function PersonPage({ account }: { account: string }) {
 
   const [ask, setAsk] = useState<Ask>();
   const [outcome, setOutcome] = useState<(Outcome & { again?: Ask | undefined }) | undefined>();
+  const heading = useRef<HTMLHeadingElement>(null);
   const note = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (outcome) note.current?.focus();
@@ -66,10 +68,17 @@ export function PersonPage({ account }: { account: string }) {
   const programs = <Programs key="told" reading={logouts} name={name} />;
   return (
     <main className="wide" id="main">
-      <h1 tabIndex={-1}>
-        <bdi>{name}</bdi>
-        {blocked && ' is blocked'}
-      </h1>
+      {/* Whether somebody is blocked is never said in the line of the name: a name can say it too. */}
+      <div className="title">
+        <h1 ref={heading} tabIndex={-1} aria-describedby={blocked ? 'state' : undefined}>
+          <bdi>{name}</bdi>
+        </h1>
+        {blocked && (
+          <span id="state" className="badge held">
+            Blocked
+          </span>
+        )}
+      </div>
       <nav aria-label="Back">
         <Link to="/">All people</Link>
       </nav>
@@ -79,7 +88,7 @@ export function PersonPage({ account }: { account: string }) {
         <>
           {(blocked || outcome) && (
             <div ref={note} tabIndex={-1} role="status" className={`note ${!blocked && outcome?.complete ? 'done' : ''}`} data-note="outcome">
-              {blocked && <p>{unread ? `${name} is blocked since a moment ago.` : <HoldLine hold={who?.hold} />}</p>}
+              {blocked && <p>{unread ? 'Blocked since a moment ago.' : <HoldLine hold={who?.hold} />}</p>}
               {outcome?.lines.map((line) => (
                 <p key={line}>{line}</p>
               ))}
@@ -90,13 +99,13 @@ export function PersonPage({ account }: { account: string }) {
               )}
             </div>
           )}
-          <Who reading={person} account={account} />
+          <Who reading={person} account={account} heading={heading} />
           {blocked ? (
             <>
               {programs}
               <Next
                 name={name}
-                onRelease={() => setAsk({ kind: 'release', hold: who?.hold })}
+                onRelease={() => setAsk({ kind: 'release', shown: unread ? undefined : who?.hold })}
                 onEndAll={quiet ? undefined : () => setAsk({ kind: 'end-all' })}
               />
             </>
@@ -133,10 +142,18 @@ export function PersonPage({ account }: { account: string }) {
 }
 
 /** The address and the account, with where they are from. The account is always there: a person can choose the name. */
-function Who({ reading, account }: { reading: ReturnType<typeof useReading<{ person?: Person | undefined }>>; account: string }) {
+function Who(props: {
+  reading: ReturnType<typeof useReading<{ person?: Person | undefined; asOf?: Timestamp }>>;
+  account: string;
+  heading: RefObject<HTMLElement | null>;
+}) {
+  const { reading, account } = props;
+  const { now } = useConsole();
+  const box = useRef<HTMLDivElement>(null);
+  useKeepFocus(box, props.heading, reading.data);
   const p = reading.data?.person;
   return (
-    <div className="lead who" data-part="person" data-state={p ? 'ok' : reading.busy ? 'waiting' : 'unknown'}>
+    <div ref={box} className="lead who" data-part="person" data-state={p ? stateOf(reading, now) : reading.busy ? 'waiting' : 'unknown'}>
       {p && plain(p.email) && (
         <p>
           <Value text={p.email} max={80} where="middle" />
@@ -156,6 +173,7 @@ function Who({ reading, account }: { reading: ReturnType<typeof useReading<{ per
           Name and address as the identity provider gave them at the last sign-in there, <When at={p.seenAt} />.
         </p>
       )}
+      {p && <AsOf reading={reading} what="Blocked or not, as of" />}
       {!p && reading.busy && <p role="status">Reading…</p>}
       {reading.refusal && !reading.busy && (
         <RefusalNote
@@ -308,7 +326,7 @@ function Cut({ when, what }: { when: boolean; what: string }) {
   if (!when) return null;
   return (
     <p className="note" data-note="more">
-      Not every one is listed here. "End everything" ends the {what} that are not listed too.
+      Not every one is listed here. "End everything" ends the {what} that are not listed too, and can take more than one round.
     </p>
   );
 }

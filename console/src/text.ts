@@ -6,9 +6,8 @@
 const MARK = '\uFFFD';
 
 // Controls (a line break too), format characters (direction, joiners, tags, the soft hyphen), private use, half surrogates, the
-// line and paragraph separators, and the letters that are drawn as nothing.
-// biome-ignore lint/suspicious/noMisleadingCharacterClass: each of these is looked for by itself
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\u2028\u2029\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u2800\u3164\uFE00-\uFE0F\uFFA0\u{E0100}-\u{E01EF}]/gu;
+// line and paragraph separators, everything that Unicode says to draw as nothing, and the empty Braille cell.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Default_Ignorable_Code_Point}\u2028\u2029\u2800]/gu;
 const SPACES = /\p{Zs}+/gu;
 const PILED = /(\p{M}{3})\p{M}+/gu;
 

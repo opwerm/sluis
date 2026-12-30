@@ -188,13 +188,12 @@ function isOld(reading: Reading<{ asOf?: Timestamp }>, now: Date): boolean {
   return at !== undefined && now.getTime() - at.getTime() > OLD_MS;
 }
 
-function stateOf(reading: Reading<{ asOf?: Timestamp }>, now: Date): State {
+export function stateOf(reading: Reading<{ asOf?: Timestamp }>, now: Date): State {
   if (reading.data) return reading.refusal || isOld(reading, now) ? 'stale' : 'ok';
   return reading.busy || !reading.refusal ? 'waiting' : sayingOf(reading.refusal).state;
 }
 
 export function PartBody<T extends { asOf?: Timestamp }>({ reading, children }: { reading: Reading<T>; children: (data: T) => ReactNode }) {
-  const { now } = useConsole();
   const { data, refusal, busy, again } = reading;
   if (!data) {
     if (busy || !refusal) return <Waiting>Reading…</Waiting>;
@@ -204,24 +203,33 @@ export function PartBody<T extends { asOf?: Timestamp }>({ reading, children }: 
     <>
       {refusal && !busy && <RefusalNote refusal={refusal} again={again} title="This could not be read again" text="What you see here is from before." />}
       {children(data)}
-      <p className="help asof">
-        {!refusal && !busy && isOld(reading, now) && (
-          <>
-            <StateBadge state="stale" />{' '}
-          </>
-        )}
-        {busy ? (
-          <span role="status">Reading again…</span>
-        ) : (
-          <>
-            As of <When at={data.asOf} absent="a time that is not known" />.{' '}
-            <button type="button" className="quiet" onClick={again}>
-              Read again
-            </button>
-          </>
-        )}
-      </p>
+      <AsOf reading={reading} />
     </>
+  );
+}
+
+/** How old a reading is, and the button that reads it again. */
+export function AsOf({ reading, what = 'As of' }: { reading: Reading<{ asOf?: Timestamp }>; what?: string }) {
+  const { now } = useConsole();
+  const { data, refusal, busy, again } = reading;
+  return (
+    <p className="help asof">
+      {!refusal && !busy && isOld(reading, now) && (
+        <>
+          <StateBadge state="stale" />{' '}
+        </>
+      )}
+      {busy ? (
+        <span role="status">Reading again…</span>
+      ) : (
+        <>
+          {what} <When at={data?.asOf} absent="a time that is not known" />.{' '}
+          <button type="button" className="quiet" onClick={again}>
+            Read again
+          </button>
+        </>
+      )}
+    </p>
   );
 }
 
@@ -234,7 +242,7 @@ export function Waiting({ children }: { children: ReactNode }) {
 }
 
 /** When the thing that had the focus is gone after a new reading, the focus goes to the heading of its part and not to nowhere. */
-function useKeepFocus(box: RefObject<HTMLElement | null>, heading: RefObject<HTMLElement | null>, data: unknown) {
+export function useKeepFocus(box: RefObject<HTMLElement | null>, heading: RefObject<HTMLElement | null>, data: unknown) {
   const had = useRef(false);
   useEffect(() => {
     const inside = (e: FocusEvent) => {
