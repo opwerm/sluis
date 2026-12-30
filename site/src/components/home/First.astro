@@ -2,12 +2,16 @@
 // The first screen of the home page: the state, what sluis is, the two questions a visitor asks first, and where to go
 // next. The state is said here and nowhere else on the screen, so the page shows no status badge (docs/index.mdx).
 // The pains follow it (PainBand.astro), then the stages (HomeStatus.astro). The long form of the pains is /why/.
+import { HOME_STATE, STATE_DATE } from '../../home-state.mjs';
+
+// The date does not break across lines.
+const state = HOME_STATE.replace(STATE_DATE, STATE_DATE.replaceAll(' ', '\u00a0'));
 ---
 
 <div class="mission first">
   <div>
     <p class="first-state">
-      <b>Version 1 in service. Version 2 in test, with test data only (31&nbsp;December&nbsp;2026).</b> This site describes version 2.
+      <b>{state}</b> This site describes version 2.
       Version 1 has <a href="/v1/">its own documentation</a>.
     </p>
     <p class="mission-text">
@@ -28,7 +32,7 @@
     <p>
       <b>And a login in front of web pages?</b> sluis checks who somebody is and decides which systems they may use. A website
       still needs something that keeps the person signed in: that is the work of a sign-in client such
-      as <a href="https://github.com/truvity/session">session</a>, a sibling project developed at Truvity. sluis can be its issuer.
+      as <a href="https://github.com/truvity/session">session</a>, a sibling project developed at Truvity. sluis can be its issuer: tested with version 1, not yet with version 2.
     </p>
     <p>
       <b>No passwords of its own.</b> Version 2 stores none. People use their existing account or a passkey. Programs and CI jobs

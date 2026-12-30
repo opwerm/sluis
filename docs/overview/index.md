@@ -38,7 +38,7 @@ State of 26 December 2026. "In service" means that it does real work today. "In 
 | Membership of Slack channels, from groups | in service | planned, before version 2 replaces version 1 |
 | Microsoft Entra | no | no plan yet |
 | KV: a store for secrets, with versions, rules by path and a record of every read | no | in test for people; reading by Kubernetes planned, stage 6 |
-| Keys for other programs: a program locks its data with a key that never leaves sluis | no | planned, no stage yet |
+| Keys for other programs: a program locks its data with a key that never leaves sluis | no | in test, with test keys; no stage of its own |
 
 sluis is not one program. The part that holds a key is small and parses no internet input, the part that decides is separate from the part that signs, and only the parts for storage and for keys hold a credential ([Families](/architecture/components/#the-three-families)).
 

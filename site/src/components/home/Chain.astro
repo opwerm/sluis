@@ -29,7 +29,7 @@ const systems = [
       <h3>ritueel</h3>
       <p class="role">Keeps the root keys</p>
       <p>
-        In test, with no release yet. The design: a root key is made on a card or in a key service, kept offline, and used
+        In test. The design: a root key is made on a card or in a key service, kept offline, and used
         only in a ceremony that a person attends. It signs sluis's intermediates. sluis never makes a root.
       </p>
       <p class="link-more"><a href="https://ritueel.id">Start at ritueel.id</a></p>
@@ -41,7 +41,7 @@ const systems = [
 
     <div class="link link-sluis">
       <h3>sluis</h3>
-      <p class="role">Identity, tokens, audit, and later certificates</p>
+      <p class="role">Sign-in, access, keys and the audit log; certificates later</p>
       <p>Never holds a root key. It is designed so that these stay true:</p>
       <ul class="secure">
         {secure.map((s) => <li><a href={s.href}>{s.name}</a></li>)}

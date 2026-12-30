@@ -8,6 +8,7 @@
 // (the equivalent of a remark plugin); a factory is called once per document.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { HOME_STATE } from './home-state.mjs';
 
 export const STATUS_TEXT = {
   target: 'Status: target state. This page describes the design of sluis v2; it is not built yet.',
@@ -35,7 +36,9 @@ export function statusPlugin({ fileURL, source, data }) {
       return null;
     }
   }
-  const text = STATUS_TEXT[status];
+  // The home page (the one splash page) says the state of both versions instead.
+  const home = /^template:[ \t]*splash[ \t]*$/m.test(source) || data.astro?.frontmatter?.template === 'splash';
+  const text = home ? HOME_STATE : STATUS_TEXT[status];
   if (!text) return null;
   return {
     name: 'sluis-status',
