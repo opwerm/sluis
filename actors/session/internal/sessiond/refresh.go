@@ -271,10 +271,11 @@ func hashEqual(a, b []byte) bool { return subtle.ConstantTimeCompare(a, b) == 1 
 // deleteChain ends a chain at once, under the grant of the decision in hand, and records the end once. Many
 // presentations of one spent token can arrive together: each deletes at the version it read, only one succeeds, and
 // only that one records the end, so a replay storm adds one record of an end and not one for each request. A chain
-// that is gone already was ended, and recorded, by whoever ended it. Of the reasons that come here only a reuse tells the
-// client (ADR 0060): an expiry ends at the client by the same limit, and a chain that a refresh finds dead is learnt there.
+// that is gone already was ended, and recorded, by whoever ended it. A reuse tells the client (ADR 0060), and so does a sign-out
+// that did not reach the chain, which is then told what the other sessions of the sign-in were told. An expiry does not: it ends
+// at the client by the same limit.
 func (s *Service) deleteChain(ctx context.Context, tc *tokenCtx, sid string, grant []byte, reason string) error {
-	_, err := s.endedChain(ctx, tc, sid, grant, 0, reason, reason == reasonReuse, nil)
+	_, err := s.endedChain(ctx, tc, sid, grant, 0, reason, reason == reasonReuse || reason == reasonSignedOut, nil)
 	return err
 }
 

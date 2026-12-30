@@ -443,7 +443,8 @@ func (x *PrepareEndResponse) GetMore() bool {
 	return false
 }
 
-// EndingSignIn is a browser sign-in that ends. A page says that it ends with everything under it.
+// EndingSignIn is a browser sign-in that ends. A page says that it ends with everything under it. One that is `ended` has ended
+// already, and what is left under it ends.
 type EndingSignIn struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SignIn        *v2alpha1.SignIn       `protobuf:"bytes,1,opt,name=sign_in,json=signIn,proto3" json:"sign_in,omitempty"` // as a list shows it: its applications are one entry for each client
@@ -558,10 +559,12 @@ type ConfirmEndResponse struct {
 	// is under it. Only 0 without `incomplete` says that nothing is left.
 	Left uint32 `protobuf:"varint,4,opt,name=left,proto3" json:"left,omitempty"`
 	// Not everything that was shown has ended, or it is not known: the time of the call ran out, or an item could not be read. The
-	// two steps again go on. A sign-in ends before the applications under it, so what is left of them gets no new token.
+	// two steps again go on, for everything or for the entry of a new list: a sign-in that ended with applications left under it is
+	// listed as `ended`. A sign-in ends before the applications under it, so what is left of them renews no more. A token that is
+	// out works until it ends, and can be exchanged while its application is left.
 	Incomplete bool `protobuf:"varint,5,opt,name=incomplete,proto3" json:"incomplete,omitempty"`
-	// How many of applications_ended PrepareEnd had not shown: they began after it under a sign-in that ended, or it did not read
-	// them.
+	// How many of applications_ended PrepareEnd had not shown, at least: they began after it under a sign-in that ended, or it did
+	// not read them. The items do not always say when an application began, and one that is not known to be new is not counted.
 	ApplicationsNotShown uint32 `protobuf:"varint,6,opt,name=applications_not_shown,json=applicationsNotShown,proto3" json:"applications_not_shown,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache

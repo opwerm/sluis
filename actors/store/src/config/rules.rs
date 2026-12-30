@@ -2634,6 +2634,10 @@ fn console_client(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
             })
             .or_else(|| {
                 on_it(&other.backchannel_logout_uri).then(|| "backchannel_logout_uri".to_owned())
+            })
+            .or_else(|| {
+                let i = other.resources.iter().position(|r| on_it(&r.uri))?;
+                Some(format!("resources[{i}].uri"))
             });
         if let Some(path) = taken {
             return Err(at(
@@ -6012,6 +6016,19 @@ mod tests {
                 "InstallationClient example-app: backchannel_logout_uri: ",
                 RULE,
             );
+            let mut s = set(&|_| ());
+            edit(
+                &mut s,
+                "InstallationClient",
+                "ci",
+                |c: &mut pb::InstallationClient| {
+                    c.id = "ci".into();
+                    c.kind = "exchange".into();
+                    c.requires = strings(&["dev:example-app:user"]);
+                    c.resources = vec![resource("https://ci.example.test/"), resource(url)];
+                },
+            );
+            refused(&s, "InstallationClient ci: resources[1].uri: ", RULE);
         }
         // Without a console the host is one like any other.
         let mut s = set(&|c| c.redirects.push("https://console.example.test/".into()));

@@ -87,7 +87,9 @@ type fakeStore struct {
 	beforeWrite func(s *fakeStore, ops []*storev2alpha1.Operation)
 	// beforeGet, when set, runs before a get is answered, with the lock held: a test makes a writer that commits
 	// between two reads.
-	beforeGet  func(s *fakeStore, a *typev2alpha1.Address)
+	beforeGet func(s *fakeStore, a *typev2alpha1.Address)
+	// afterList, when set, runs after each listing, with the lock held: a test makes a writer that commits between two of them.
+	afterList  func(s *fakeStore)
 	writes     [][]*storev2alpha1.Operation // every accepted write
 	ttls       map[string]time.Duration     // the ttl each key was last written with
 	failWrites error
@@ -291,6 +293,9 @@ func (f *fakeStore) List(_ context.Context, req *connect.Request[storev2alpha1.L
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lists = append(f.lists, req.Msg)
+	if f.afterList != nil {
+		defer f.afterList(f)
+	}
 	if f.failLists != nil {
 		return nil, f.failLists
 	}

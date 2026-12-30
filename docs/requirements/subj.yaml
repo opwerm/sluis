@@ -1362,4 +1362,18 @@ requirements:
     issues: [960]
     tests: [actors/store/src/config/rules.rs]
     verification:
-      - {kind: integration-test, ref: "refused: a redirect, a post-logout and a logout address of another client on the host, an address as the host, and an issuer in Unicode or with a dot at its end"}
+      - {kind: integration-test, ref: "refused: a redirect, a post-logout, a logout or a resource address of another client on the host, an address as the host, and an issuer in Unicode or with a dot at its end"}
+  - id: REQ-SUBJ-098
+    area: SUBJ
+    statement: "session MUST list to an operator, with a number that ends the rest, a browser sign-in that is gone while applications under it still work, and mark it as ended."
+    rationale: "The sign-in ends before its applications, so an ending that is cut off would leave what no list shows and no number reaches (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [960]
+    tests: [actors/session/internal/sessiond/ended_signin_test.go]
+    verification:
+      - {kind: integration-test, ref: "an ending cut off with some 680 applications left is finished by a new list, the old one and the command line; a live sign-in is never shown as ended"}
