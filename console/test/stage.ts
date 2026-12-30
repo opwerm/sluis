@@ -121,6 +121,11 @@ export class Stage {
     await this.page.waitForFunction(() => !/Reading…|Reading again…|One moment…|Reading the|Reading what/.test(document.body.textContent));
   }
 
+  /** Until the button of an open question can be pressed: before that it has other colours. */
+  async awake(): Promise<void> {
+    await this.page.waitForFunction(() => !document.querySelector('dialog button[aria-disabled="true"]'));
+  }
+
   button(name: string | RegExp) {
     return this.page.getByRole('button', { name, exact: typeof name === 'string' });
   }

@@ -46,10 +46,13 @@ async function nothingIsKept(s: Stage) {
 
 const names = (s: Stage) => s.fake.calls.map((c) => c.name);
 const dialog = (s: Stage) => s.page.getByRole('dialog');
-const press = (s: Stage, name: string | RegExp) =>
-  dialog(s)
-    .getByRole('button', { name, exact: typeof name === 'string' })
-    .click();
+/** Presses a button of the question. One that waits until it was seen gets its time from the clock of the page, and not from ours. */
+const press = async (s: Stage, name: string | RegExp) => {
+  const button = dialog(s).getByRole('button', { name, exact: typeof name === 'string' });
+  await button.waitFor();
+  for (let i = 0; i < 4 && (await button.getAttribute('aria-disabled')) === 'true'; i++) await s.page.clock.runFor(250);
+  await button.click();
+};
 const outcome = (s: Stage) => s.page.locator('[data-note="outcome"]').innerText();
 const focused = (s: Stage) => s.page.evaluate(() => `${document.activeElement?.tagName} ${document.activeElement?.textContent}`);
 const heading = (s: Stage, name: string | RegExp) => s.page.getByRole('heading', { level: 1, name }).waitFor();
@@ -516,6 +519,58 @@ flow('a list that is too old sends back to the page, which is read again', async
   assert.equal(await dialog(s).count(), 0);
   assert.equal(names(s).filter((n) => n === 'listSignIns').length, 2);
 });
+
+// The question opens where the finger is, and its button can be under it: at 390 pixels it was, for each of these.
+const taps = [
+  { call: 'release', at: CAROL, button: 'Lift the block', does: 'Lift the block' },
+  { call: 'confirmEnd', at: BOB, button: 'End everything', does: 'End everything' },
+  { call: 'confirmEnd', at: BOB, button: /^End this sign-in/, does: 'End this sign-in' },
+  { call: 'confirmEnd', at: BOB, button: /^End this agent/, does: 'End this agent', key: true },
+  { call: 'confirmRemovePasskey', at: BOB, button: /^Remove this passkey/, does: 'Remove this passkey' },
+  { call: 'confirmHold', at: BOB, button: 'Block Bob Example', does: 'Block Bob Example' },
+] as const;
+for (const tap of taps)
+  flow(`the second tap of a double tap is no answer to "${tap.button}"`, async (s) => {
+    // The time stands still but for what the test lets pass, so a slow machine changes nothing.
+    await s.page.clock.install({ time: s.fake.now() });
+    await s.goto(tap.at);
+    await s.page.clock.pauseAt(new Date(s.fake.now().getTime() + 1000));
+    await s.button(tap.button).first().click();
+    await s.settled();
+    // The reason stands there already, so that nothing else stops the block.
+    if (tap.call === 'confirmHold') await s.page.getByLabel('Why? Other operators see this.').fill('Laptop stolen');
+    const act = dialog(s).getByRole('button', { name: tap.does, exact: true });
+    await act.scrollIntoViewIfNeeded();
+    const box = await act.boundingBox();
+    assert.ok(box);
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    const steps = () => names(s).filter((n) => /^(confirm|release|prepareHold)/.test(n));
+    for (const wait of [1, 119, 180, 390]) {
+      await s.page.clock.runFor(wait);
+      await s.page.mouse.click(x, y);
+      await s.page.keyboard.press('Enter');
+    }
+    assert.equal(await act.getAttribute('aria-disabled'), 'true');
+    assert.match(await focused(s), new RegExp(`^BUTTON ${tap.does}`));
+    await s.page.clock.runFor(100);
+    assert.equal(await act.getAttribute('aria-disabled'), 'false');
+    assert.match(await focused(s), new RegExp(`^BUTTON ${tap.does}`));
+    // The later clicks of a row.
+    await s.page.mouse.move(x, y);
+    for (const clickCount of [2, 3]) {
+      await s.page.mouse.down({ clickCount });
+      await s.page.mouse.up({ clickCount });
+    }
+    await s.page.waitForTimeout(50);
+    assert.deepEqual(steps(), []);
+    assert.equal(await dialog(s).count(), 1);
+    // And now an answer.
+    if ('key' in tap) await s.page.keyboard.press('Enter');
+    else await s.page.mouse.click(x, y);
+    await s.page.locator('[data-note="outcome"]').waitFor();
+    await s.settled();
+    assert.equal(steps().filter((n) => n === tap.call).length, 1);
+  });
 
 // ---- a block ----------------------------------------------------------------------------------------------------------------
 
