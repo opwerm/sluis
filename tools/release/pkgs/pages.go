@@ -26,8 +26,8 @@ const (
 	pagesDir = "/usr/share/sluis/console/"
 	// pagesFront is the unit that serves them. It is in the package of its program, `sluis`, and reads them once, at its start.
 	pagesFront = "sluis-entry-console@.service"
-	// licencesOfPages has the licence texts of the packages that are linked into the pages.
-	licencesOfPages = "third-party-licences.txt"
+	// LicencesOfPages has the licence texts of the packages that are linked into the pages.
+	LicencesOfPages = "third-party-licences.txt"
 )
 
 // What `entry` takes at the most (actors/entry/src/bundle.rs): more stops the start of the front.
@@ -62,9 +62,14 @@ func PagesProblems(pages map[string][]byte) []string {
 		}
 	}
 	page := string(pages["index.html"])
-	for _, want := range []string{"index.html", licencesOfPages} {
+	for _, want := range []string{"index.html", LicencesOfPages} {
 		if len(pages[want]) == 0 {
 			bad("does not hold %s%s", pagesPrefix, want)
+		}
+	}
+	if len(pages[LicencesOfPages]) > 0 {
+		if _, err := LinkedPackages(string(pages[LicencesOfPages])); err != nil {
+			bad("%v", err)
 		}
 	}
 	for _, name := range pageNames(pages) {
@@ -82,6 +87,35 @@ func PagesProblems(pages map[string][]byte) []string {
 	}
 	sort.Strings(problems)
 	return problems
+}
+
+// Linked is an npm package that is linked into the script of the pages.
+type Linked struct{ Name, Version, Licence string }
+
+// Purl is the package URL of it. The @ of a scope and a + are written as the specification of package URLs has them.
+func (l Linked) Purl() string {
+	return "pkg:npm/" + strings.Replace(l.Name, "@", "%40", 1) + "@" + strings.ReplaceAll(l.Version, "+", "%2B")
+}
+
+// linkedHead is the line above each licence text, which the build of the pages writes (console/scripts/build.mjs).
+var linkedHead = regexp.MustCompile(`^((?:@[a-z0-9._-]+/)?[a-z0-9._-]+) ([0-9][0-9A-Za-z.+-]*) \(([^\t]+)\)$`)
+
+// LinkedPackages reads the packages out of the licence texts of the pages. The build puts a line of 80 equals signs between two of them.
+func LinkedPackages(licences string) ([]Linked, error) {
+	var res []Linked
+	for _, part := range strings.Split(licences, "\n"+strings.Repeat("=", 80)+"\n") {
+		head, _, _ := strings.Cut(strings.TrimLeft(part, "\n"), "\n")
+		m := linkedHead.FindStringSubmatch(head)
+		if m == nil {
+			return nil, fmt.Errorf("%s%s has a text that begins with %q and not with a name, a version and a licence", pagesPrefix, LicencesOfPages, head)
+		}
+		licence := m[3]
+		if strings.HasPrefix(licence, "(") && strings.HasSuffix(licence, ")") {
+			licence = licence[1 : len(licence)-1]
+		}
+		res = append(res, Linked{m[1], m[2], licence})
+	}
+	return res, nil
 }
 
 // PageFiles are the pages of an archive as files of the package, in the order of their names.

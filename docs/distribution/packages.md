@@ -259,7 +259,7 @@ GoReleaser does not build the images. `tools/release publish-images` builds each
 
 ### SBOMs
 
-Each archive has an SPDX 2.3 JSON SBOM beside it, `<archive>.sbom.spdx.json`, and each image has one made from the registry by digest. syft makes them: Go modules from the build information, Rust crates from the list that `cargo auditable` records in the executable. `tools/release check-sboms` validates each document structurally and requires at least one crate or Go module, so a build that recorded nothing fails.
+Each archive has an SPDX 2.3 JSON SBOM beside it, `<archive>.sbom.spdx.json`, and each image has one made from the registry by digest. syft makes them: Go modules from the build information, Rust crates from the list that `cargo auditable` records in the executable. The pages of the console are one minified script, in which syft finds nothing, so `tools/release/sbom-archive.sh` adds the npm packages that are linked into it, with version and licence, from the licence texts beside the pages. `tools/release check-sboms` validates each document structurally and requires at least one crate or Go module, so a build that recorded nothing fails. It also fails when an npm package of the licence texts is missing in the document of `sluis-actor-console`, or has another version or licence.
 
 ## Helm charts
 

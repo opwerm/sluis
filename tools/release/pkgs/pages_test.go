@@ -17,7 +17,7 @@ func hashed(name, ext, body string) (path, content string) {
 func goodPages() map[string][]byte {
 	js, jsBody := hashed("console", "js", "export {};")
 	css, cssBody := hashed("style", "css", "p{}")
-	return map[string][]byte{js: []byte(jsBody), css: []byte(cssBody), "third-party-licences.txt": []byte("MIT"),
+	return map[string][]byte{js: []byte(jsBody), css: []byte(cssBody), "third-party-licences.txt": []byte("a-library 1.2.3 (MIT)\n\nMIT\n"),
 		"index.html": []byte(`<link rel="stylesheet" href="/` + css + `"><script type="module" src="/` + js + `"></script>`)}
 }
 
@@ -33,6 +33,7 @@ func TestThePagesOfAReleaseAreWhatTheirBuildMakes(t *testing.T) {
 		"nothing at all":           {func(m map[string][]byte) { clear(m) }, "does not hold pages/index.html"},
 		"no licence texts":         {func(m map[string][]byte) { delete(m, "third-party-licences.txt") }, "does not hold pages/third-party-licences.txt"},
 		"empty licence texts":      {func(m map[string][]byte) { m["third-party-licences.txt"] = nil }, "third-party-licences.txt"},
+		"licences of nobody":       {func(m map[string][]byte) { m["third-party-licences.txt"] = []byte("MIT") }, "not with a name, a version and a licence"},
 		"another content":          {func(m map[string][]byte) { m[js] = []byte("alert(1)") }, "does not have the hash of its name"},
 		"a script that is missing": {func(m map[string][]byte) { delete(m, js) }, "names /assets/console-"},
 		"a script nobody loads":    {func(m map[string][]byte) { p, b := hashed("more", "js", "1"); m[p] = []byte(b) }, "is not named by the page"},

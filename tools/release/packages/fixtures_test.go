@@ -64,7 +64,7 @@ func fakePages() []member {
 	sum := sha256.Sum256(script)
 	name := fmt.Sprintf("assets/console-%x.js", sum[:8])
 	return []member{{"pages/index.html", 0o644, []byte(`<!doctype html><script type="module" src="/` + name + `"></script>`)},
-		{"pages/" + name, 0o644, script}, {"pages/third-party-licences.txt", 0o644, []byte("MIT\n")}}
+		{"pages/" + name, 0o644, script}, {"pages/third-party-licences.txt", 0o644, []byte("a-library 1.2.3 (MIT)\n\nMIT\n")}}
 }
 
 // writeArchive writes an archive as GoReleaser does: the executable and LICENSE, mode 0755 and 0644, the commit's time.

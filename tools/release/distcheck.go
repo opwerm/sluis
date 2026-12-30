@@ -209,8 +209,8 @@ func readSums(path string) (map[string]string, error) {
 	return res, nil
 }
 
-// checkArchive reads one .tar.gz: the executable bin and LICENSE, in the console's its pages too (pkgs.PagesProblems), and nothing else; the executable is an ELF of the machine that holds the
-// version, static or, with native, linked as a native one may be.
+// checkArchive reads one .tar.gz: the executable bin and LICENSE, in the console's its pages too (pkgs.PagesProblems), and nothing
+// else; the executable is an ELF of the machine that holds the version, static or, with native, linked as a native one may be.
 func checkArchive(name string, body []byte, bin string, machine elf.Machine, version string, forbidden []string, native bool) []string {
 	var problems []string
 	bad := func(format string, a ...any) { problems = append(problems, name+": "+fmt.Sprintf(format, a...)) }
