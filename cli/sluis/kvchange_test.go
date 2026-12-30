@@ -192,7 +192,12 @@ func TestKVRewrapGoesThroughAllPagesAndSaysWhenOneIsOld(t *testing.T) {
 		words string
 	}{
 		"all new":              {[]uint32{2, 2, 0}, []string{"--generation", "2"}, 0, "store dev: 4 versions seen, 2 rewrapped, generation 2"},
-		"newer than asked for": {[]uint32{3}, []string{"--generation", "2"}, 0, "generation 3"},
+		"newer than asked for": {[]uint32{3}, []string{"--generation", "2"}, 1, "sealed under generation 3, and 2 was asked for"},
+		"one page is newer":    {[]uint32{2, 3}, []string{"--generation", "2"}, 1, "Set least_generations to 3"},
+		"one step newer":       {[]uint32{1026}, []string{"--generation", "2"}, 1, "Set least_generations to 1026 in the KeyPlan on every board, then rotate again directly after, and run this"},
+		"too far to copy":      {[]uint32{2, 1027}, []string{"--generation", "2"}, 1, "Do NOT copy that number into least_generations. Run sluis key rotate --store dev --generation 2 on every board"},
+		"above the plan":       {[]uint32{4294901760}, []string{"--generation", "4294901759"}, 1, "do not put it into the KeyPlan: rotate again until the new generation is above 4294901760"},
+		"the highest entry":    {[]uint32{4294901759}, []string{"--generation", "4294901758"}, 1, "Set least_generations to 4294901759 in the KeyPlan"},
 		"not asked for":        {[]uint32{1, 1}, nil, 0, "generation 1"},
 		"one page is old":      {[]uint32{2, 1, 2}, []string{"--generation", "2"}, 1, "sealed under generation 1, which is older than 2"},
 		"old and not asked":    {[]uint32{1, 2}, nil, 1, "sealed under generation 1, which is older than 2"},

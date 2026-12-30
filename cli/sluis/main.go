@@ -36,6 +36,8 @@ type app struct {
 	sleep func(ctx context.Context, d time.Duration) error
 	// stdin is where a PIN is read from when no descriptor is named.
 	stdin io.Reader
+	// terminal says whether stdin is a terminal; nil looks at it.
+	terminal func() bool
 	// secretFd opens the descriptor named by --secret-fd (cli.md, "Conventions").
 	secretFd func(fd int) io.Reader
 	// boundary is the --boundary flag of the running command.
@@ -128,7 +130,8 @@ commands:
                            for a notice (60 days), an alert (30) or a critical alert (14 days or expired)
   key revoke               write a key revocation declaration (--kid, --reason), or deliver a signed one to key@
                            on this node (--declaration FILE), then check that the keys left the key
-                           sets (--issuer, --entry-socket, --wait; exit 5 when not confirmed); --check only looks again
+                           sets (--issuer, --entry-socket, --wait; exit 5 when not confirmed); --check only looks again.
+                           --node NODE withdraws a stolen or lost board from a board that is left: its keys and its pair
   key rotate               give a KV store a new data key from key@ on this node (--store NAME, --generation N); the older
                            values stay readable
   version                  print the version

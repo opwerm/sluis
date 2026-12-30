@@ -306,6 +306,29 @@ func TestKeyRevokeStepsRefuseABrokenRevocation(t *testing.T) {
 }
 
 // verifies: REQ-TEST-018
+func TestRevokeOfANodeThatIsNotThere(t *testing.T) {
+	answer := func(code int, outcome, reason string, more map[string]any) ran {
+		m := obj("key revoke", code, outcome, more)
+		m["reasons"] = []string{reason, "node"}
+		return js(t, code, m)
+	}
+	if err := checkNodeUnknown(answer(3, "refused", "unknown-node", nil)); err != nil {
+		t.Fatalf("a good refusal: %v", err)
+	}
+	for name, r := range map[string]ran{
+		"another reason":           answer(3, "refused", "this-node", nil),
+		"exit 0":                   answer(0, "done", "unknown-node", nil),
+		"exit 1":                   answer(1, "failed", "unknown-node", nil),
+		"something was withdrawn":  answer(3, "refused", "unknown-node", map[string]any{"revoke": map[string]any{"audited": true}}),
+		"no object: a usage error": {code: 2, stderr: "sluis: usage"},
+	} {
+		if checkNodeUnknown(r) == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// verifies: REQ-TEST-018
 func TestRevokeWrittenDeclaration(t *testing.T) {
 	const kid = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
 	path := filepath.Join(t.TempDir(), "revoke.yaml")

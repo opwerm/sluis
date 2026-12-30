@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +32,8 @@ import (
 //     that makes it trusted) and then checks that the key left both key sets a verifier can be given: the public one that
 //     the issuer's discovery document names, and the live one of entry's socket.
 //  3. `--check` looks again, delivering nothing.
+//  4. `--node` withdraws a board. The installation has none to lose, so the step names a node that the KeyPlan does not have:
+//     key@ answers `unknown-node`, and nothing is delivered. The withdrawal itself is tested against key@ with three nodes.
 //
 // The key it revokes is a drill: 32 random bytes as a thumbprint that no component holds, delivered with `allow_unknown`.
 // key@ writes a KeyRevocation for it, audits it and refuses nothing, and no component's key is touched, so every other step
@@ -218,6 +221,21 @@ func checkStillListed(r ran, kid string) error {
 	return nil
 }
 
+// checkNodeUnknown judges `--node` for a node that the KeyPlan does not have: exit 3 with the reason of key@, and nothing delivered.
+func checkNodeUnknown(r ran) error {
+	o, err := decode(r, "key revoke")
+	if err != nil {
+		return err
+	}
+	if r.code != 3 || o.Outcome != "refused" || !slices.Contains(o.Reasons, "unknown-node") {
+		return fmt.Errorf("exit %d, outcome %s, reasons %v, want 3, refused and unknown-node: %s", r.code, o.Outcome, o.Reasons, cut(r.stdout+r.stderr))
+	}
+	if o.Revoke != nil {
+		return errors.New("a node that is not there was withdrawn")
+	}
+	return nil
+}
+
 // randomKid is a thumbprint-shaped id that no key has: 32 random bytes, base64url without padding.
 func randomKid() (string, error) {
 	b := make([]byte, 32)
@@ -319,6 +337,15 @@ func keyRevokeSmoke(e *env) error {
 		return fmt.Errorf("--check on a key the installation publishes: %w", err)
 	}
 	fmt.Printf("%-44s exit 5  still listed in both key sets\n", "key revoke --check --kid (a published key)")
+
+	// 4. A board that the KeyPlan does not have.
+	if r, err = rig.run(rootUser, "key", "revoke", "--boundary", boundary, "--node", "no-such-node", "--confirm-node", "no-such-node", "--reason", "drill", "--output", "json"); err != nil {
+		return err
+	}
+	if err := checkNodeUnknown(r); err != nil {
+		return fmt.Errorf("--node: %w", err)
+	}
+	fmt.Printf("%-44s exit 3  unknown-node, nothing delivered\n", "key revoke --node (no such node)")
 	return nil
 }
 

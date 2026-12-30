@@ -55,7 +55,7 @@ func (f *fakeKeyAdmin) Revoke(_ context.Context, req *connect.Request[keyv2alpha
 	return connect.NewResponse(&keyv2alpha1.RevokeResponse{Audited: f.audited, Keys: keys}), nil
 }
 
-func serveKeyAdmin(t *testing.T, f *fakeKeyAdmin) string {
+func serveKeyAdmin(t *testing.T, f keyv2alpha1connect.KeyAdminServiceHandler) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "k")
 	if err != nil {

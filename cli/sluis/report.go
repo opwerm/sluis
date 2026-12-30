@@ -93,6 +93,9 @@ func (e findingExit) Error() string { return "finding with exit code " + strconv
 // exitNotConfirmed is exit code 5 of cli.md: `sluis key revoke` delivered the declaration and could not confirm it.
 const exitNotConfirmed = 5
 
+// exitNotFinished is exit code 6 of cli.md: `sluis key rotate` made a generation, and one above it can take its place.
+const exitNotFinished = 6
+
 // finish maps the error of a command to its exit code and prints the end of it.
 func (a *app) finish(res *result, err error, jsonOut bool) int {
 	res.Output = 1
@@ -112,6 +115,8 @@ func (a *app) finish(res *result, err error, jsonOut bool) int {
 	case errors.As(err, new(notConfirmedError)):
 		// Exit 5 is not a refusal: the declaration was taken, and the check could not find the keys gone.
 		res.ExitCode, res.Outcome, res.Error = exitNotConfirmed, "failed", err.Error()
+	case errors.As(err, new(notFinishedError)):
+		res.ExitCode, res.Outcome, res.Error = exitNotFinished, "failed", err.Error()
 	case errors.As(err, new(*keyRefusedError)):
 		// Exit 4: key@ or the card refused (cli.md).
 		res.ExitCode, res.Outcome, res.Error = exitKeyRefused, "refused", err.Error()
