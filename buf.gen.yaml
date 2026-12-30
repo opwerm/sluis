@@ -24,3 +24,4 @@ inputs:
     exclude_paths:
       - third_party/atoom/proto/atoom
       - site
+      - console

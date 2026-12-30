@@ -1,5 +1,5 @@
 # The quick set, which every pull request runs: the website (lint, strict build, links), the v1 build under /v1/, the
-# Worker build, the workflows themselves, the repository rules and, for the jobs that the change can affect
+# Worker build, the pages of the console, the workflows themselves, the repository rules and, for the jobs that the change can affect
 # (tools/ci/changed-jobs.sh), the code gate. A pull request that changes dependencies runs the advisory check too
 # (advisories.yaml), and one that can affect keys, storage or backup runs the backup, restore and lost-node smokes on
 # the local installation (the job `restore-smokes`), about 20 minutes. One name to require: the job `light`, the
@@ -133,6 +133,23 @@ jobs:
         with:
           devbox-config: .github/devbox/site
       - run: devbox run -c .github/devbox/site -- just site-workers
+
+  # The pages of the console (console/): the generated types, the linter, the licences, two builds that must be equal, and every
+  # screen and action in Chromium against a fake server. The browser and its fonts are of the job's devbox, as for the site.
+  console:
+    name: console (types, lint, build, browser tests)
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
+        with:
+          devbox-config: .github/devbox/console
+      - run: devbox run -c .github/devbox/console -- just console-check
+        env:
+          CHROME: chromium
 
   workflows:
     name: workflows (actionlint, shellcheck, tests of the board scripts)
@@ -537,14 +554,14 @@ jobs:
   # `always()`, not `!cancelled()`: in a run that somebody cancels the job would be skipped, and GitHub takes a skipped
   # required check for a passed one.
   light:
-    needs: [site, v1, workers, workflows, rules, changes, code-go-checks, code-go-tests, code-tools, code-rust, restore-smokes, advisories, conformance]
+    needs: [site, v1, workers, console, workflows, rules, changes, code-go-checks, code-go-tests, code-tools, code-rust, restore-smokes, advisories, conformance]
     if: ${{ always() }}
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - name: Every light check succeeded
         env:
-          RESULTS: ${{ needs.site.result }} ${{ needs.v1.result }} ${{ needs.workers.result }} ${{ needs.workflows.result }} ${{ needs.rules.result }} ${{ needs.changes.result }} ${{ needs.conformance.result }}
+          RESULTS: ${{ needs.site.result }} ${{ needs.v1.result }} ${{ needs.workers.result }} ${{ needs.console.result }} ${{ needs.workflows.result }} ${{ needs.rules.result }} ${{ needs.changes.result }} ${{ needs.conformance.result }}
           # For each code job what `changes` said of it, and how it ended.
           GO_CHECKS: ${{ needs.changes.outputs.go }} ${{ needs.code-go-checks.result }}
           # One result for the two parts of the matrix: success only when both succeeded.
@@ -556,7 +573,7 @@ jobs:
           ADVISORIES: ${{ needs.changes.outputs.deps }} ${{ needs.advisories.result }}
           RESTORE: ${{ needs.changes.outputs.restore }} ${{ needs.restore-smokes.result }}
         run: |
-          echo "site v1 workers workflows rules changes conformance: $RESULTS"
+          echo "site v1 workers console workflows rules changes conformance: $RESULTS"
           echo "has to run, result: code-go-checks $GO_CHECKS; code-go-tests $GO_TESTS; code-tools $TOOLS; code-rust $RUST"
           echo "on $EVENT, dependencies changed, result: advisories $ADVISORIES"
           case "$EVENT $ADVISORIES" in

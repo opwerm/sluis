@@ -40,7 +40,7 @@ type gateWorkflow struct {
 func gateResults(t *testing.T, env map[string]string, script, conformance string) bool {
 	t.Helper()
 	results := env["RESULTS"]
-	for _, job := range []string{"site", "v1", "workers", "workflows", "rules", "changes", "conformance"} {
+	for _, job := range []string{"site", "v1", "workers", "console", "workflows", "rules", "changes", "conformance"} {
 		end := "success"
 		if job == "conformance" {
 			end = conformance

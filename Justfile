@@ -331,7 +331,56 @@ check-selftest: site-install
 check-rules: check-selftest check-decisions check-requirements check-actors check-registries check-glossary-page check-shared-terms check-audit-fixture check-kinds-page check-rules-page check-keys-page check-terms check-examples check-installations check-public check-yaml-ext check-devbox-envs check-conflict-markers check-mdx-pages check-agent-links atoom-check
 
 # Everything a pull request must pass.
-check: check-rules site-check site-workers
+check: check-rules site-check site-workers console-check
+
+# The pages of the console: a static bundle (React, TypeScript), source in console/ (console/README.md).
+
+# Install the packages exactly as console/yarn.lock says. No install script of a package runs (console/.yarnrc.yml).
+console-install:
+    cd console && yarn install --immutable
+
+# Generate the types of the operator API from proto/sluis/console into console/src/gen.
+console-gen: console-install
+    cd console && yarn gen
+
+# console-gen must leave no difference: the committed types are what the generator makes.
+console-gen-check: console-gen
+    git diff --exit-code -- console/src/gen
+    @test -z "$(git ls-files --others --exclude-standard -- console/src/gen)" || { echo "console-gen-check: untracked generated files" >&2; exit 1; }
+
+# The formatter, the linter, the types and the licences of the packages (`yarn format` in console/ repairs the first).
+console-lint: console-install
+    cd console && yarn lint
+    cd console && yarn types
+    cd console && yarn licences
+
+# The bundle into console/dist, built twice into different folders: both must hold the same bytes.
+console-build: console-install
+    #!/usr/bin/env bash
+    set -euo pipefail
+    second=$(mktemp -d)
+    trap 'rm -rf "$second"' EXIT
+    cd console
+    yarn build
+    yarn build "$second/dist" >/dev/null
+    diff -r dist "$second/dist" || { echo "console-build: two builds differ" >&2; exit 1; }
+
+# The unit tests, and every screen and action in a headless Chromium against the fake server (console/fake), at 390 and 1440
+# pixels, with the check for accessibility. The browser is $CHROME, or the one that Playwright keeps in ~/.cache.
+console-test: console-build
+    cd console && yarn test
+    cd console && yarn test:browser
+
+# The built pages on http://localhost:24680, with the fake server and made-up people behind them.
+console-dev: console-build
+    cd console && yarn fake
+
+# A picture of every screen, light and dark, 390 and 1440 pixels wide: `just console-shots /tmp/shots`.
+console-shots dir: console-build
+    cd console && yarn shots "$(realpath -m '{{ dir }}')"
+
+# Everything about the pages of the console.
+console-check: console-gen-check console-lint console-test
 
 # Code: the Go module (go.mod) and the Cargo workspace (Cargo.toml). CI runs `check-code`.
 
@@ -609,7 +658,7 @@ check-code-rust: rust-toolchain rqlite-fetch
 
 # The advisory gate (REQ-SUPPLY-030), as the job of advisories.yaml runs it: govulncheck over every Go module
 # (the default build, and the card driver with the tag atoom_card), cargo audit over every Cargo.lock and osv-scanner over
-# the lock files (go.mod, Cargo.lock, site/yarn.lock). It fails on a known advisory that affects us, unless
+# the lock files (go.mod, Cargo.lock, site/yarn.lock, console/yarn.lock). It fails on a known advisory that affects us, unless
 # tools/advisories/ignore.yaml lists it with a reason and an expiry date. Needs the network (vuln.go.dev, api.osv.dev, the
 # RustSec database), and for the card build gcc, pkg-config and libpcsclite-dev on the host; `just check-advisories
 # -skip-card` leaves that scan out and says so. `-only go` runs one scan of go, rust, osv.

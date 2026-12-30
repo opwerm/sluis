@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
-    "Renovate moves the Go modules, the site's packages, the base images and the GitHub Actions. It is run centrally, from outside this repository.",
+    "Renovate moves the Go modules, the packages of the site and of the console, the base images and the GitHub Actions. It is run centrally, from outside this repository.",
     "Crates and the OCSF schema compiler stay with Dependabot (.github/dependabot.yaml): the central run has no cargo to rewrite Cargo.lock and no tool to rewrite the hash in requirements.txt.",
     "Security fixes come at once; everything else on Monday, one pull request per ecosystem, and only versions that have been public for a week. A person merges."
   ],
@@ -37,6 +37,12 @@
       "description": "The packages of the site together",
       "matchManagers": ["npm"],
       "groupName": "site"
+    },
+    {
+      "description": "The packages of the console together, apart from the site: they are in a bundle that is shipped",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["console/**"],
+      "groupName": "console"
     },
     {
       "description": "Base images together. A registry gives no date for a digest, so there is no waiting time to apply",

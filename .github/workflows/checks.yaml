@@ -1,4 +1,4 @@
-# The full set: the website (lint, strict build, links, the v1 build under /v1/, the Worker build), the workflows
+# The full set: the website (lint, strict build, links, the v1 build under /v1/, the Worker build), the pages of the console, the workflows
 # themselves, the repository rules (`just check-rules`), the code gate, the boards' builds, the OS containers, the deny
 # matrix, the smokes of the local installation, the advisories, the release rehearsal and the candidate rehearsal. It
 # runs on every push to main, on every push to a release/** branch (the branch of a release's pull request, so that the
@@ -122,6 +122,23 @@ jobs:
           persist-credentials: false
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       - run: devbox run -- just site-workers
+
+  # The pages of the console (console/): the generated types, the linter, the licences, two builds that must be equal, and every
+  # screen and action in Chromium against a fake server. The browser and its fonts are of the job's devbox, as for the site.
+  console:
+    name: console (types, lint, build, browser tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
+        with:
+          devbox-config: .github/devbox/console
+      - run: devbox run -c .github/devbox/console -- just console-check
+        env:
+          CHROME: chromium
 
   workflows:
     name: workflows (actionlint)
@@ -789,16 +806,16 @@ jobs:
 
   # One name to require. A job that was skipped or cancelled is not a pass.
   checks:
-    needs: [site, v1, workers, workflows, rules, code-go, code-tools, code-rust, arm64, native-arm64, native-release, os-containers, deny, smokes, smokes-certificate, advisories, release, candidate]
+    needs: [site, v1, workers, console, workflows, rules, code-go, code-tools, code-rust, arm64, native-arm64, native-release, os-containers, deny, smokes, smokes-certificate, advisories, release, candidate]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every check succeeded
         env:
-          RESULTS: ${{ needs.site.result }} ${{ needs.v1.result }} ${{ needs.workers.result }} ${{ needs.workflows.result }} ${{ needs.rules.result }} ${{ needs.code-go.result }} ${{ needs.code-tools.result }} ${{ needs.code-rust.result }} ${{ needs.arm64.result }} ${{ needs.native-arm64.result }} ${{ needs.native-release.result }} ${{ needs.os-containers.result }} ${{ needs.deny.result }} ${{ needs.smokes.result }} ${{ needs.smokes-certificate.result }} ${{ needs.advisories.result }} ${{ needs.release.result }} ${{ needs.candidate.result }}
+          RESULTS: ${{ needs.site.result }} ${{ needs.v1.result }} ${{ needs.workers.result }} ${{ needs.console.result }} ${{ needs.workflows.result }} ${{ needs.rules.result }} ${{ needs.code-go.result }} ${{ needs.code-tools.result }} ${{ needs.code-rust.result }} ${{ needs.arm64.result }} ${{ needs.native-arm64.result }} ${{ needs.native-release.result }} ${{ needs.os-containers.result }} ${{ needs.deny.result }} ${{ needs.smokes.result }} ${{ needs.smokes-certificate.result }} ${{ needs.advisories.result }} ${{ needs.release.result }} ${{ needs.candidate.result }}
         run: |
-          echo "site v1 workers workflows rules code-go code-tools code-rust arm64 native-arm64 native-release os-containers deny smokes smokes-certificate advisories release candidate: $RESULTS"
+          echo "site v1 workers console workflows rules code-go code-tools code-rust arm64 native-arm64 native-release os-containers deny smokes smokes-certificate advisories release candidate: $RESULTS"
           for r in $RESULTS; do
             [ "$r" = "success" ] || { echo "::error::a check did not succeed"; exit 1; }
           done
