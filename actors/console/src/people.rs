@@ -1,5 +1,5 @@
 //! The answers of `session` in the words of the contract. Nothing is decided and nothing is left out in silence here: what `session` does
-//! not say is "unknown" in the answer ([`crate::pending`]).
+//! not say is "unknown" in the answer.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -12,8 +12,97 @@ use sluis_proto::sluis::persons::v2alpha1 as persons;
 use sluis_proto::sluis::session::v2alpha1 as session;
 use sluis_proto::sluis::sessions::v2alpha1 as sessions;
 
-use crate::pending;
 use crate::refuse::refuse;
+
+/// Who the operator is, and the installation that they are signed in at.
+#[must_use]
+pub fn who_am_i(me: session::OperatorResponse, installation: &str) -> api::WhoAmIResponse {
+    api::WhoAmIResponse {
+        accounts: me.accounts,
+        name: me.name,
+        email: me.email,
+        proved_at: me.proved_at,
+        fresh_until: me.fresh_until,
+        ends_at: me.ends_at,
+        installation: installation.to_owned(),
+        ..api::WhoAmIResponse::default()
+    }
+}
+
+/// Whether an account is one of the operator's own. `session` refuses to block it, and a page offers no such action.
+fn is_operator(me: &session::OperatorResponse, account: &str) -> bool {
+    me.accounts.iter().any(|a| a == account)
+}
+
+/// A block, with the name of the operator who set it: the first of their accounts that `name_of` knows.
+fn hold(
+    h: persons::HeldPerson,
+    me: &session::OperatorResponse,
+    name_of: impl Fn(&str) -> Option<String>,
+) -> api::Hold {
+    let held_by_name = h
+        .held_by
+        .iter()
+        .find_map(|a| {
+            name_of(a)
+                .or_else(|| is_operator(me, a).then(|| me.name.clone()))
+                .filter(|n| !n.is_empty())
+        })
+        .unwrap_or_default();
+    api::Hold {
+        held_at: h.held_at,
+        reason: h.reason,
+        held_by: h.held_by,
+        held_by_name,
+        held_by_node: h.held_by_node,
+        ..api::Hold::default()
+    }
+}
+
+/// Somebody who has signed in. `hold` is absent when they are not blocked, and when by whom and why is unknown.
+fn person(
+    p: persons::KnownPerson,
+    hold: Option<api::Hold>,
+    me: &session::OperatorResponse,
+) -> api::Person {
+    api::Person {
+        you: is_operator(me, &p.person),
+        blocked: if p.held {
+            api::Blocked::BLOCKED_YES
+        } else {
+            api::Blocked::BLOCKED_NO
+        }
+        .into(),
+        hold: hold.filter(|_| p.held).into(),
+        account: p.person,
+        name: p.name,
+        email: p.email,
+        seen_at: p.seen_at,
+        ..api::Person::default()
+    }
+}
+
+/// One person, with the block when it could be read. Who set it is named when it was the operator who asks: another name would be a
+/// look at another person, with a record of its own, for each reading of this page.
+#[must_use]
+pub fn one_person(
+    p: persons::KnownPerson,
+    holds: Option<persons::ListHoldsResponse>,
+    me: &session::OperatorResponse,
+    as_of: Timestamp,
+) -> api::GetPersonResponse {
+    let hold = holds
+        .unwrap_or_default()
+        .holds
+        .into_iter()
+        .find(|h| h.person == p.person)
+        .map(|h| hold(h, me, |_| None));
+    api::GetPersonResponse {
+        person: person(p, hold, me).into(),
+        as_of: as_of.into(),
+        ..api::GetPersonResponse::default()
+    }
+}
 
 /// The people of a list, with the blocks when they could be read. `holds` is `None` when the operator may not read them, or they could
 /// not be read: by whom and why somebody is blocked is unknown then, and that they are is not.
@@ -21,11 +110,13 @@ use crate::refuse::refuse;
 pub fn people(
     list: persons::ListPeopleResponse,
     holds: Option<persons::ListHoldsResponse>,
+    me: &session::OperatorResponse,
     as_of: Timestamp,
 ) -> api::ListPeopleResponse {
     let names: HashMap<String, String> = list
         .people
         .iter()
+        .filter(|p| !p.name.is_empty())
         .map(|p| (p.person.clone(), p.name.clone()))
         .collect();
     let mut holds: HashMap<String, api::Hold> = holds
@@ -33,45 +124,18 @@ pub fn people(
         .holds
         .into_iter()
         .map(|h| {
-            // The first account of the operator that the list has a name for.
-            let held_by_name = h
-                .held_by
-                .iter()
-                .find_map(|a| names.get(a).filter(|n| !n.is_empty()))
-                .cloned()
-                .unwrap_or_default();
-            let hold = api::Hold {
-                held_at: h.held_at,
-                reason: h.reason,
-                held_by: h.held_by,
-                held_by_name,
-                held_by_node: h.held_by_node,
-                ..api::Hold::default()
-            };
-            (h.person, hold)
+            (
+                h.person.clone(),
+                hold(h, me, |account| names.get(account).cloned()),
+            )
         })
         .collect();
     let people = list
         .people
         .into_iter()
-        .map(|p| api::Person {
-            you: pending::is_operator(&p.person),
-            blocked: if p.held {
-                api::Blocked::BLOCKED_YES
-            } else {
-                api::Blocked::BLOCKED_NO
-            }
-            .into(),
-            hold: if p.held {
-                holds.remove(&p.person).into()
-            } else {
-                None.into()
-            },
-            account: p.person,
-            name: p.name,
-            email: p.email,
-            seen_at: p.seen_at,
-            ..api::Person::default()
+        .map(|p| {
+            let hold = holds.remove(&p.person);
+            person(p, hold, me)
         })
         .collect();
     api::ListPeopleResponse {
@@ -88,9 +152,18 @@ fn number(i: usize) -> u32 {
     u32::try_from(i + 1).unwrap_or(u32::MAX)
 }
 
+/// A program with the name that people are shown. The name is empty when `session` has none, and a page shows the client id then.
+fn program(client: String, name: String) -> api::Program {
+    api::Program {
+        client,
+        name,
+        ..api::Program::default()
+    }
+}
+
 fn program_use(a: sessions::Application) -> api::ProgramUse {
     api::ProgramUse {
-        program: pending::program(&a.client).into(),
+        program: program(a.client, a.name).into(),
         renewed_at: a.refreshed_at,
         ..api::ProgramUse::default()
     }
@@ -120,15 +193,28 @@ fn sign_in(s: sessions::SignIn, number: u32, sessions: u32) -> api::SignIn {
 }
 
 fn agent(a: sessions::AgentSession, number: u32) -> api::Agent {
+    // The texts belong to the scopes by their place. A list of another length says of no scope which text is its own, and the text of
+    // another scope would be worse than none.
+    let mut texts = a.scope_texts;
+    if texts.len() != a.scopes.len() {
+        texts = vec![String::new(); a.scopes.len()];
+    }
+    let may = a
+        .scopes
+        .into_iter()
+        .zip(texts)
+        .map(|(scope, text)| api::Permission {
+            changes: a.changing_scopes.contains(&scope),
+            scope,
+            text,
+            ..api::Permission::default()
+        })
+        .collect();
     api::Agent {
         number,
-        program: pending::program(&a.client).into(),
-        service: pending::program(&a.resource_client).into(),
-        may: a
-            .scopes
-            .iter()
-            .map(|s| pending::permission(s, a.changing_scopes.contains(s)))
-            .collect(),
+        program: program(a.client, a.name).into(),
+        service: program(a.resource_client, a.resource_name).into(),
+        may,
         allowed_at: a.started_at,
         ends_at: a.ends_at,
         renewed_at: a.refreshed_at,
@@ -199,7 +285,7 @@ pub fn logouts(r: sessions::ListLogoutsResponse, as_of: Timestamp) -> api::ListL
             .logouts
             .into_iter()
             .map(|l| api::Logout {
-                program: pending::program(&l.client).into(),
+                program: program(l.client, l.name).into(),
                 told: match l.state.as_str() {
                     "told" => api::Told::TOLD_YES,
                     "not_reached" => api::Told::TOLD_NOT_YET,
@@ -277,6 +363,7 @@ pub fn prepared_end(r: session::PrepareEndResponse) -> api::PrepareEndResponse {
         agents_stay: r.agents_stay,
         sessions_stay: r.applications_stay,
         more: r.more,
+        tokens_work_for: r.tokens_work_for,
         ..api::PrepareEndResponse::default()
     }
 }

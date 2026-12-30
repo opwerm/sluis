@@ -1,7 +1,8 @@
 //! `session`, the actor that owns the people, their sign-ins and their passkeys, and the token with which the console acts there.
 //!
 //! The console says nothing about who the operator is. It hands over the cookie, `session` answers with a token of the operator that
-//! lives for minutes, and each call to `session` carries it. `session` checks it as the token of anybody.
+//! lives for minutes, and each call about a person carries it. `session` checks it as the token of anybody. Who the operator is, and the
+//! end of their sign-in, are the two answers that `session` gives to the cookie itself.
 
 use std::future::Future;
 use std::path::Path;
@@ -15,7 +16,8 @@ use sluis_kit::{Transport, dial};
 use sluis_proto::sluis::console::v2alpha1::Reason;
 use sluis_proto::sluis::persons::v2alpha1::PersonsServiceClient;
 use sluis_proto::sluis::session::v2alpha1::{
-    ConsoleServiceClient, ConsoleSignInRequest, OperatorTokenRequest,
+    ConsoleServiceClient, ConsoleSignInRequest, ConsoleSignOutRequest, OperatorRequest,
+    OperatorResponse, OperatorTokenRequest,
 };
 use sluis_proto::sluis::sessions::v2alpha1::SessionsServiceClient;
 
@@ -86,6 +88,46 @@ impl Session {
             .map_err(|_| refuse(Reason::REASON_FAILED))?;
         h.set_sensitive(true);
         Ok(Token(h))
+    }
+
+    /// Who the operator is whose cookie this is. No token is made for it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::token`].
+    pub async fn operator(&self, cookie: Option<String>) -> Result<OperatorResponse, ConnectError> {
+        let Some(cookie) = cookie else {
+            return Err(refuse(Reason::REASON_SIGNED_OUT));
+        };
+        let r = OperatorRequest {
+            cookie,
+            ..OperatorRequest::default()
+        };
+        self.wait(self.console.operator(r))
+            .await
+            .map(|r| r.into_owned())
+    }
+
+    /// Ends the sign-in at the console, so that a copy of its cookie works no more. Without a cookie there is none, and `session` is not
+    /// asked. A sign-in that policy gives no right to end (`not_ended`) gives no token either, and the browser loses its cookie as after
+    /// any other sign-out.
+    ///
+    /// # Errors
+    ///
+    /// When `session` did not answer. The sign-in may still be there, and then nobody may be told that it has ended.
+    pub async fn sign_out(&self, cookie: Option<String>) -> Result<(), ConnectError> {
+        let Some(cookie) = cookie else {
+            return Ok(());
+        };
+        let r = ConsoleSignOutRequest {
+            cookie,
+            ..ConsoleSignOutRequest::default()
+        };
+        let got = self.wait(self.console.console_sign_out(r)).await?;
+        if got.into_owned().not_ended {
+            tracing::warn!("policy gave no right to end a sign-in at the console");
+        }
+        Ok(())
     }
 
     /// Redeems the code of a sign-in. The value of the `Set-Cookie` header for the browser.

@@ -64,6 +64,11 @@ struct Fake {
     set_cookie: Mutex<Option<String>>,
     people: Mutex<persons::ListPeopleResponse>,
     holds: Mutex<persons::ListHoldsResponse>,
+    /// Who the operator is.
+    me: Mutex<session::OperatorResponse>,
+    /// The person of GetPerson.
+    one: Mutex<session::GetPersonResponse>,
+    not_ended: Mutex<bool>,
     client: Mutex<String>,
     store_fails: Mutex<bool>,
     store_gets: Mutex<usize>,
@@ -156,6 +161,30 @@ impl ConsoleService for FakeSession {
         }
     );
     fake!(
+        operator,
+        "Operator",
+        session::OperatorRequest,
+        session::OperatorResponse,
+        |f: &Fake| f.me.lock().unwrap().clone()
+    );
+    fake!(
+        console_sign_out,
+        "ConsoleSignOut",
+        session::ConsoleSignOutRequest,
+        session::ConsoleSignOutResponse,
+        |f: &Fake| session::ConsoleSignOutResponse {
+            not_ended: *f.not_ended.lock().unwrap(),
+            ..Default::default()
+        }
+    );
+    fake!(
+        get_person,
+        "GetPerson",
+        session::GetPersonRequest,
+        session::GetPersonResponse,
+        |f: &Fake| f.one.lock().unwrap().clone()
+    );
+    fake!(
         prepare_end,
         "PrepareEnd",
         session::PrepareEndRequest,
@@ -175,6 +204,11 @@ impl ConsoleService for FakeSession {
             agents_stay: 2,
             applications_stay: 3,
             more: true,
+            tokens_work_for: buffa_types::google::protobuf::Duration {
+                seconds: 600,
+                ..Default::default()
+            }
+            .into(),
             ..Default::default()
         }
     );
@@ -241,10 +275,23 @@ impl ConsoleService for FakeSession {
     );
 }
 
+fn the_operator() -> session::OperatorResponse {
+    session::OperatorResponse {
+        accounts: vec!["other/7".into(), "workforce/alice".into()],
+        name: "Alice".into(),
+        email: "alice@example.org".into(),
+        proved_at: at(100).into(),
+        fresh_until: at(1000).into(),
+        ends_at: at(9000).into(),
+        ..Default::default()
+    }
+}
+
 fn program(client: &str) -> sessions::Application {
     sessions::Application {
         client: client.into(),
         refreshed_at: at(30).into(),
+        name: format!("The {client}"),
         ..Default::default()
     }
 }
@@ -270,6 +317,9 @@ fn an_agent() -> sessions::AgentSession {
         ends_at: at(91).into(),
         refreshed_at: at(31).into(),
         changing_scopes: vec!["mail.send".into()],
+        name: "The helper".into(),
+        resource_name: "The mail".into(),
+        scope_texts: vec!["Read your mail".into(), "Send mail as you".into()],
         ..Default::default()
     }
 }
@@ -292,6 +342,7 @@ fn a_logout(state: &str) -> sessions::Logout {
         ended_at: at(40).into(),
         decided_at: at(41).into(),
         next_attempt: at(42).into(),
+        name: "The mail".into(),
         ..Default::default()
     }
 }
@@ -318,7 +369,16 @@ impl SessionsService for FakeSessions {
                     ..Default::default()
                 }
             ],
-            agents: vec![an_agent()],
+            agents: vec![
+                an_agent(),
+                // The configuration says nothing of this one any more, and one text is missing: whose it is cannot be known.
+                sessions::AgentSession {
+                    name: String::new(),
+                    resource_name: String::new(),
+                    scope_texts: vec!["Send mail as you".into()],
+                    ..an_agent()
+                }
+            ],
             list: "l.ist".into(),
             more: true,
             more_applications: true,
@@ -534,6 +594,11 @@ async fn up_with(limit: Duration) -> Rig {
     let at = |name: &str| -> PathBuf { dir.path().join(name) };
     let fake = Arc::new(Fake::default());
     *fake.client.lock().unwrap() = "console".into();
+    *fake.me.lock().unwrap() = the_operator();
+    *fake.one.lock().unwrap() = session::GetPersonResponse {
+        person: known(PERSON, "Bob", false).into(),
+        ..Default::default()
+    };
     let mut stop = Vec::new();
     let store = Arc::new(FakeStore(Arc::clone(&fake))).register(Router::new());
     serve(&at("store.sock"), "store", "console", store, &mut stop).await;
@@ -909,7 +974,8 @@ async fn each_call_has_a_token_of_its_own_and_the_browser_never_sees_it() {
             !all.contains(TOKEN) && !all.contains(COOKIE),
             "{method}: {all}"
         );
-        if !matches!(method, "StartSignIn" | "SignOut") {
+        // What a page asks about the operator alone needs no token.
+        if !matches!(method, "StartSignIn" | "SignOut" | "WhoAmI") {
             tokens += 1;
         }
         assert_eq!(
@@ -925,9 +991,9 @@ async fn each_call_has_a_token_of_its_own_and_the_browser_never_sees_it() {
         .collect();
     assert_eq!(asked.len(), tokens);
     for s in &seen {
-        if s.method == "OperatorToken" {
-            assert_eq!(s.authorization, None);
-            assert!(s.request.contains(COOKIE));
+        if matches!(s.method, "OperatorToken" | "Operator" | "ConsoleSignOut") {
+            assert_eq!(s.authorization, None, "{}", s.method);
+            assert!(s.request.contains(COOKIE), "{}", s.method);
         } else {
             assert_eq!(
                 s.authorization.as_deref(),
@@ -946,8 +1012,12 @@ async fn each_call_has_a_token_of_its_own_and_the_browser_never_sees_it() {
     assert_eq!(
         owner,
         [
+            "Operator",
+            "ConsoleSignOut",
+            "Operator",
             "ListPeople",
-            "ListPeople",
+            "Operator",
+            "GetPerson",
             "List",
             "ListPasskeys",
             "ListLogouts",
@@ -977,7 +1047,10 @@ async fn without_a_token_nothing_is_called() {
     ] {
         rig.fake.refuse("OperatorToken", code, word);
         for (method, r) in every(&rig, signed_in).await {
-            if matches!(method, "StartSignIn" | "SignOut" | "FinishSignIn") {
+            if matches!(
+                method,
+                "StartSignIn" | "SignOut" | "FinishSignIn" | "WhoAmI"
+            ) {
                 continue;
             }
             let e = r.unwrap_err();
@@ -985,7 +1058,37 @@ async fn without_a_token_nothing_is_called() {
             assert!(!format!("{e:?}").contains("secret.field"), "{e:?}");
         }
     }
-    assert!(rig.fake.methods().iter().all(|m| *m == "OperatorToken"));
+    let about_a_person: Vec<&str> = rig
+        .fake
+        .methods()
+        .into_iter()
+        .filter(|m| !matches!(*m, "OperatorToken" | "Operator" | "ConsoleSignOut"))
+        .collect();
+    assert_eq!(about_a_person, Vec::<&str>::new());
+}
+
+/// When `session` does not say who the operator is, nobody is, and no list says that a person is not the operator.
+#[tokio::test]
+async fn without_the_operator_nobody_is_shown() {
+    use ErrorCode as C;
+    let rig = up().await;
+    for (code, word, want) in [
+        (C::Unauthenticated, "cookie", "REASON_SIGNED_OUT"),
+        (C::PermissionDenied, "step_up", "REASON_SIGN_IN_AGAIN"),
+        (C::PermissionDenied, "rule", "REASON_NOT_ALLOWED"),
+        (C::Unavailable, "store", "REASON_UNAVAILABLE"),
+    ] {
+        rig.fake.refuse("Operator", code, word);
+        for (method, r) in every(&rig, signed_in).await {
+            if matches!(method, "WhoAmI" | "ListPeople" | "GetPerson") {
+                let e = r.unwrap_err();
+                assert_eq!(refusal_reason(&e).unwrap(), want, "{method}");
+                assert!(!format!("{e:?}").contains("secret.field"), "{e:?}");
+            }
+        }
+    }
+    let seen = rig.fake.methods();
+    assert!(!seen.contains(&"ListPeople") && !seen.contains(&"GetPerson"));
 }
 
 /// What `session` refuses with the token in hand reaches the page as a reason, and as nothing else.
@@ -1014,6 +1117,14 @@ async fn a_refusal_of_the_owner_has_its_reason() {
             "REASON_GONE",
         ),
         ("Release", C::NotFound, "person", "REASON_NOT_ALLOWED"),
+        // Nobody has signed in with this account, or the operator may not list people: a page is not told which.
+        ("GetPerson", C::NotFound, "person", "REASON_NOT_ALLOWED"),
+        (
+            "GetPerson",
+            C::PermissionDenied,
+            "rule",
+            "REASON_NOT_ALLOWED",
+        ),
         (
             "PrepareEnd",
             C::PermissionDenied,
@@ -1142,36 +1253,85 @@ async fn a_failed_sign_in_sets_no_cookie() {
     assert_eq!(reason(run().await), "REASON_FAILED");
 }
 
-/// Signing out needs no sign-in, takes both cookies away, and points at the page of sluis that ends the rest.
+/// Signing out ends the sign-in at `session`, takes both cookies away, and points at the page of sluis that ends the rest. It is the
+/// same for the browser when policy gives no right to end the sign-in, and when there is none.
 #[tokio::test]
 async fn an_operator_signs_out() {
     let rig = up().await;
-    let r = rig
+    for (options, not_ended, asked) in [
+        (signed_in(), false, vec!["ConsoleSignOut"]),
+        (signed_in(), true, vec!["ConsoleSignOut"]),
+        (page(), false, vec![]),
+    ] {
+        rig.fake.seen.lock().unwrap().clear();
+        *rig.fake.not_ended.lock().unwrap() = not_ended;
+        let r = rig
+            .operator
+            .sign_out_with_options(api::SignOutRequest::default(), options)
+            .await
+            .unwrap();
+        assert_eq!(
+            header_values(r.headers(), "set-cookie"),
+            [
+                "__Host-sluis_console=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0",
+                "__Host-sluis_console_signin=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0"
+            ]
+        );
+        assert_eq!(r.into_owned().url, "https://sluis.example.org/signout");
+        assert_eq!(rig.fake.methods(), asked);
+    }
+}
+
+/// When `session` does not end the sign-in, the page hears it, and the browser keeps the cookie with which the operator tries again.
+#[tokio::test]
+async fn a_sign_out_that_did_not_happen_is_not_said_to_have() {
+    let rig = up().await;
+    rig.fake
+        .refuse("ConsoleSignOut", ErrorCode::Unavailable, "store");
+    let e = rig
         .operator
         .sign_out_with_options(api::SignOutRequest::default(), signed_in())
         .await
-        .unwrap();
-    assert_eq!(
-        header_values(r.headers(), "set-cookie"),
-        [
-            "__Host-sluis_console=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0",
-            "__Host-sluis_console_signin=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0"
-        ]
-    );
-    assert_eq!(r.into_owned().url, "https://sluis.example.org/signout");
+        .unwrap_err();
+    assert_eq!(refusal_reason(&e).unwrap(), "REASON_UNAVAILABLE");
+    assert!(!e.response_headers().contains_key("set-cookie"));
 }
 
+/// Who the operator is comes from `session`, and the installation from its configuration.
 #[tokio::test]
-async fn who_am_i_names_the_installation() {
+async fn who_am_i_names_the_operator_and_the_installation() {
     let rig = up().await;
-    let r = rig
-        .operator
-        .who_am_i_with_options(api::WhoAmIRequest::default(), signed_in())
-        .await
-        .unwrap()
-        .into_owned();
-    assert_eq!(r.installation, "sluis.example.org");
-    // Unknown, and not "now" or empty in another way.
+    let ask = || {
+        rig.operator
+            .who_am_i_with_options(api::WhoAmIRequest::default(), signed_in())
+    };
+    let r = ask().await.unwrap().into_owned();
+    assert_eq!(
+        (
+            r.installation.as_str(),
+            r.name.as_str(),
+            r.email.as_str(),
+            r.accounts.as_slice()
+        ),
+        (
+            "sluis.example.org",
+            "Alice",
+            "alice@example.org",
+            ["other/7".to_owned(), "workforce/alice".to_owned()].as_slice()
+        )
+    );
+    assert_eq!(
+        (
+            r.proved_at.seconds,
+            r.fresh_until.seconds,
+            r.ends_at.seconds
+        ),
+        (100, 1000, 9000)
+    );
+
+    // What `session` does not know stays unknown, and is not "now" or empty in another way.
+    *rig.fake.me.lock().unwrap() = session::OperatorResponse::default();
+    let r = ask().await.unwrap().into_owned();
     assert!(
         r.accounts.is_empty()
             && r.fresh_until.is_unset()
@@ -1226,6 +1386,11 @@ async fn the_people_and_their_blocks() {
         ("workforce/alice", "Alice", "Alice@example.org")
     );
     assert_eq!(alice.blocked, api::Blocked::BLOCKED_NO);
+    assert_eq!(
+        (alice.you, r.people[1].you),
+        (true, false),
+        "a page offers the operator no block of themself"
+    );
     assert!(
         alice.sign_ins.is_none() && alice.agents.is_none(),
         "unknown, and not 0"
@@ -1235,13 +1400,19 @@ async fn the_people_and_their_blocks() {
     *rig.fake.holds.lock().unwrap() = persons::ListHoldsResponse {
         holds: vec![persons::HeldPerson {
             person: "workforce/bob".into(),
-            held_by: vec!["other/7".into(), "workforce/alice".into()],
+            held_by: vec!["nobody/7".into(), "workforce/alice".into()],
             held_at: at(50).into(),
             reason: "left the company".into(),
             ..Default::default()
         }],
         ..Default::default()
     };
+    // Held between the two readings: who is listed as not blocked has no block.
+    let late = persons::HeldPerson {
+        person: "workforce/alice".into(),
+        ..Default::default()
+    };
+    rig.fake.holds.lock().unwrap().holds.push(late);
     let r = list().await.unwrap().into_owned();
     let bob = &r.people[1];
     assert_eq!(bob.blocked, api::Blocked::BLOCKED_YES);
@@ -1262,11 +1433,10 @@ async fn the_people_and_their_blocks() {
     assert!(r.people[1].hold.is_unset());
 }
 
-/// One person: from the list, or the account alone, with the block unknown.
+/// One person is one question about that person, and never the list of everybody.
 #[tokio::test]
 async fn one_person() {
     let rig = up().await;
-    rig.fake.people.lock().unwrap().people = vec![known("workforce/bob", "Bob", false)];
     let get = |p: &str| {
         let q = api::GetPersonRequest {
             person: p.into(),
@@ -1274,15 +1444,77 @@ async fn one_person() {
         };
         rig.people.get_person_with_options(q, signed_in())
     };
-    let bob = get("workforce/bob").await.unwrap().into_owned();
-    assert_eq!(
-        (bob.person.name.as_str(), bob.as_of.is_set()),
-        ("Bob", true)
-    );
-    let eve = get("workforce/eve").await.unwrap().into_owned();
-    assert_eq!(eve.person.account, "workforce/eve");
-    assert_eq!(eve.person.blocked, api::Blocked::BLOCKED_UNSPECIFIED);
+    let is = |p: persons::KnownPerson| {
+        *rig.fake.one.lock().unwrap() = session::GetPersonResponse {
+            person: p.into(),
+            ..Default::default()
+        };
+    };
     assert_eq!(reason(get("").await), "REASON_INVALID");
+    assert_eq!(rig.fake.methods(), ["OperatorToken"]);
+
+    let bob = get(PERSON).await.unwrap().into_owned();
+    assert_eq!(
+        (
+            bob.person.account.as_str(),
+            bob.person.name.as_str(),
+            bob.person.email.as_str(),
+            bob.person.seen_at.seconds
+        ),
+        (PERSON, "Bob", "Bob@example.org", 1)
+    );
+    assert_eq!(bob.person.blocked, api::Blocked::BLOCKED_NO);
+    assert!(!bob.person.you && bob.person.hold.is_unset() && bob.as_of.is_set());
+    let seen = rig.fake.seen.lock().unwrap().clone();
+    assert!(seen.last().unwrap().request.contains(PERSON));
+    assert!(
+        !seen
+            .iter()
+            .any(|s| matches!(s.method, "ListPeople" | "ListHolds"))
+    );
+
+    is(known("workforce/alice", "Alice", false));
+    let alice = get("workforce/alice").await.unwrap().into_owned();
+    assert!(alice.person.you);
+
+    // Blocked: by whom and why, and the name of who set it only when that is the operator who asks.
+    is(known(PERSON, "Bob", true));
+    let block = |person: &str, by: &str| persons::HeldPerson {
+        person: person.into(),
+        held_by: vec![by.into()],
+        held_at: at(50).into(),
+        reason: format!("the reason of {person}"),
+        ..Default::default()
+    };
+    for (by, name) in [("workforce/alice", "Alice"), ("workforce/carol", "")] {
+        *rig.fake.holds.lock().unwrap() = persons::ListHoldsResponse {
+            holds: vec![block("workforce/mallory", by), block(PERSON, by)],
+            ..Default::default()
+        };
+        let bob = get(PERSON).await.unwrap().into_owned().person;
+        assert_eq!(bob.blocked, api::Blocked::BLOCKED_YES);
+        assert_eq!(
+            (
+                bob.hold.reason.as_str(),
+                bob.hold.held_by_name.as_str(),
+                bob.hold.held_by.as_slice()
+            ),
+            (
+                "the reason of workforce/bob",
+                name,
+                [by.to_owned()].as_slice()
+            )
+        );
+    }
+    rig.fake
+        .refuse("ListHolds", ErrorCode::PermissionDenied, "rule");
+    let bob = get(PERSON).await.unwrap().into_owned().person;
+    assert_eq!(bob.blocked, api::Blocked::BLOCKED_YES);
+    assert!(bob.hold.is_unset(), "by whom and why is unknown");
+
+    // An answer without a person is a fault, and not somebody who is not blocked.
+    *rig.fake.one.lock().unwrap() = session::GetPersonResponse::default();
+    assert_eq!(reason(get(PERSON).await), "REASON_FAILED");
 }
 
 #[tokio::test]
@@ -1332,14 +1564,17 @@ async fn the_sign_ins_agents_passkeys_and_logouts_of_a_person() {
         ),
         (2, "wiki", 30)
     );
+    assert_eq!(s.programs[1].program.name, "The wiki");
     let a = &r.agents[0];
     assert_eq!(
         (
             a.number,
             a.program.client.as_str(),
-            a.service.client.as_str()
+            a.program.name.as_str(),
+            a.service.client.as_str(),
+            a.service.name.as_str()
         ),
-        (1, "helper", "mail")
+        (1, "helper", "The helper", "mail", "The mail")
     );
     assert_eq!(
         (
@@ -1349,12 +1584,27 @@ async fn the_sign_ins_agents_passkeys_and_logouts_of_a_person() {
         ),
         (11, 91, 31)
     );
-    let may: Vec<(&str, bool)> = a
-        .may
-        .iter()
-        .map(|p| (p.scope.as_str(), p.changes))
-        .collect();
-    assert_eq!(may, [("mail.read", false), ("mail.send", true)]);
+    let may = |a: &api::Agent| -> Vec<(String, String, bool)> {
+        a.may
+            .iter()
+            .map(|p| (p.scope.clone(), p.text.clone(), p.changes))
+            .collect()
+    };
+    let one = |scope: &str, text: &str, changes| (scope.to_owned(), text.to_owned(), changes);
+    assert_eq!(
+        may(a),
+        [
+            one("mail.read", "Read your mail", false),
+            one("mail.send", "Send mail as you", true)
+        ]
+    );
+    let gone = &r.agents[1];
+    assert!(gone.program.name.is_empty() && gone.service.name.is_empty());
+    assert_eq!(
+        may(gone),
+        [one("mail.read", "", false), one("mail.send", "", true)],
+        "no text rather than that of another scope, and every scope is there"
+    );
 
     let q = api::ListPasskeysRequest {
         person: PERSON.into(),
@@ -1413,6 +1663,10 @@ async fn the_sign_ins_agents_passkeys_and_logouts_of_a_person() {
             l.attempts
         ),
         (40, 41, 42, 3)
+    );
+    assert_eq!(
+        (l.program.client.as_str(), l.program.name.as_str()),
+        ("mail", "The mail")
     );
     assert!(r.more && r.as_of.is_set());
 }
@@ -1476,7 +1730,15 @@ async fn an_ending_names_what_ends() {
         (3, 7, 2)
     );
     assert_eq!((r.sign_ins_stay, r.agents_stay, r.sessions_stay), (1, 2, 3));
-    assert!(r.tokens_work_for.is_unset(), "unknown");
+    assert_eq!(r.tokens_work_for.seconds, 600);
+    assert_eq!(
+        (
+            r.programs[0].program.name.as_str(),
+            r.agents[0].program.name.as_str(),
+            r.agents[0].may[1].text.as_str()
+        ),
+        ("The wiki", "The helper", "Send mail as you")
+    );
 
     let q = api::ConfirmEndRequest {
         person: PERSON.into(),
@@ -1590,7 +1852,7 @@ async fn a_block_and_a_passkey_take_two_steps() {
 #[tokio::test]
 async fn a_session_that_hangs_is_unavailable() {
     let rig = up_with(Duration::from_millis(200)).await;
-    for method in ["OperatorToken", "ListPeople"] {
+    for method in ["OperatorToken", "Operator", "ListPeople"] {
         *rig.fake.hangs.lock().unwrap() = Some(method);
         let r = tokio::time::timeout(
             Duration::from_secs(3),

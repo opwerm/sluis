@@ -1,5 +1,6 @@
-//! The two services of the contract. Every method is the same four steps: the checks of the call, the operator's token, one call of
-//! `session` with it, and the answer in the words of the contract.
+//! The two services of the contract. Every method about a person is the same four steps: the checks of the call, the operator's token,
+//! what `session` says to it, and the answer in the words of the contract. What is about the operator alone needs no token: `session`
+//! answers to the cookie.
 
 #![allow(refining_impl_trait)] // the generated traits return `impl Encodable`; a concrete type is fine
 
@@ -17,7 +18,6 @@ use sluis_proto::sluis::sessions::v2alpha1 as sessions;
 use crate::checks::{self, COOKIE};
 use crate::config::{Config, Console};
 use crate::owner::{Session, Token};
-use crate::pending;
 use crate::people;
 use crate::refuse::refuse;
 use crate::signin::{self, FLOW_COOKIE};
@@ -72,8 +72,66 @@ impl Service {
             .await
     }
 
+    /// Who the operator is who calls. What marks a person as the operator comes from here, so a call that needs it fails without it: a page
+    /// that does not know would offer the operator to block themself.
+    async fn me(&self, ctx: &RequestContext) -> Result<session::OperatorResponse, ConnectError> {
+        self.session
+            .operator(checks::cookie(ctx.headers(), COOKIE))
+            .await
+    }
+
+    /// Who blocked whom and why, when somebody is blocked. `None` when the operator may not see it, or it cannot be read.
+    async fn holds(&self, any: bool, token: &Token) -> Option<persons::ListHoldsResponse> {
+        if !any {
+            return None;
+        }
+        let s = &self.session;
+        s.wait(
+            s.persons
+                .list_holds_with_options(persons::ListHoldsRequest::default(), token.options()),
+        )
+        .await
+        .ok()
+        .map(|r| r.into_owned())
+    }
+
+    /// One person by account. Of an account that nobody has signed in with `session` says so, and the page hears "not allowed".
+    async fn one(
+        &self,
+        ctx: &RequestContext,
+        token: &Token,
+        account: String,
+    ) -> Result<api::GetPersonResponse, ConnectError> {
+        if account.is_empty() {
+            return Err(refuse(Reason::REASON_INVALID));
+        }
+        let me = self.me(ctx).await?;
+        let as_of = now();
+        let s = &self.session;
+        let q = session::GetPersonRequest {
+            person: account,
+            ..session::GetPersonRequest::default()
+        };
+        let got = s
+            .wait(s.console.get_person_with_options(q, token.options()))
+            .await?
+            .into_owned();
+        // An answer without a person says nothing, and above all not that nobody is blocked.
+        let person = got
+            .person
+            .into_option()
+            .ok_or_else(|| refuse(Reason::REASON_FAILED))?;
+        let holds = self.holds(person.held, token).await;
+        Ok(people::one_person(person, holds, &me, as_of))
+    }
+
     /// The people, with who blocked them and why when somebody is blocked and the operator may see it.
-    async fn list(&self, token: &Token) -> Result<api::ListPeopleResponse, ConnectError> {
+    async fn list(
+        &self,
+        ctx: &RequestContext,
+        token: &Token,
+    ) -> Result<api::ListPeopleResponse, ConnectError> {
+        let me = self.me(ctx).await?;
         // The time before the call: what is shown is at least as new as this.
         let as_of = now();
         let s = &self.session;
@@ -86,18 +144,17 @@ impl Service {
             )
             .await?
             .into_owned();
-        let holds = if list.people.iter().any(|p| p.held) {
-            s.wait(
-                s.persons
-                    .list_holds_with_options(persons::ListHoldsRequest::default(), token.options()),
-            )
-            .await
-            .ok()
-            .map(|r| r.into_owned())
-        } else {
-            None
-        };
-        Ok(people::people(list, holds, as_of))
+        let holds = self.holds(list.people.iter().any(|p| p.held), token).await;
+        Ok(people::people(list, holds, &me, as_of))
+    }
+
+    /// The end of the sign-in at the console: at `session`, and then in the browser. The console of the installation.
+    async fn end_sign_in(&self, ctx: &RequestContext) -> Result<Console, ConnectError> {
+        let console = self.page(ctx).await?;
+        self.session
+            .sign_out(checks::cookie(ctx.headers(), COOKIE))
+            .await?;
+        Ok(console)
     }
 
     async fn finish(
@@ -166,15 +223,9 @@ impl OperatorService for Service {
     ) -> ServiceResult<api::WhoAmIResponse> {
         let r = async {
             let console = self.page(&ctx).await?;
-            // The token is not used. That `session` gives one is what says that somebody is signed in and may use the console.
-            let _token = self
-                .session
-                .token(checks::cookie(ctx.headers(), COOKIE))
-                .await?;
-            Ok(api::WhoAmIResponse {
-                installation: console.installation().to_owned(),
-                ..pending::operator()
-            })
+            // `session` refuses this as it refuses a token: that it answers says that somebody is signed in and may use the console.
+            let me = self.me(&ctx).await?;
+            Ok(people::who_am_i(me, console.installation()))
         }
         .await;
         answer(told("WhoAmI", r)?)
@@ -185,7 +236,9 @@ impl OperatorService for Service {
         ctx: RequestContext,
         _: ServiceRequest<'_, api::SignOutRequest>,
     ) -> ServiceResult<api::SignOutResponse> {
-        let console = told("SignOut", self.page(&ctx).await)?;
+        // When `session` cannot end the sign-in, the browser keeps its cookie: without it nobody could try again, and the sign-in would
+        // go on for whoever has a copy.
+        let console = told("SignOut", self.end_sign_in(&ctx).await)?;
         let out = api::SignOutResponse {
             url: format!("{}/signout", console.issuer.trim_end_matches('/')),
             ..api::SignOutResponse::default()
@@ -203,7 +256,9 @@ impl PeopleService for Service {
         ctx: RequestContext,
         _: ServiceRequest<'_, api::ListPeopleRequest>,
     ) -> ServiceResult<api::ListPeopleResponse> {
-        with_token!(self, ctx, "ListPeople", |token| self.list(&token).await)
+        with_token!(self, ctx, "ListPeople", |token| self
+            .list(&ctx, &token)
+            .await)
     }
 
     async fn get_person(
@@ -212,20 +267,9 @@ impl PeopleService for Service {
         r: ServiceRequest<'_, api::GetPersonRequest>,
     ) -> ServiceResult<api::GetPersonResponse> {
         let account = r.to_owned_message().person;
-        with_token!(self, ctx, "GetPerson", |token| {
-            if account.is_empty() {
-                return Err(refuse(Reason::REASON_INVALID));
-            }
-            let list = self.list(&token).await?;
-            let found = list.people.into_iter().find(|p| p.account == account);
-            Ok(api::GetPersonResponse {
-                person: found
-                    .unwrap_or_else(|| pending::not_listed(&account))
-                    .into(),
-                as_of: list.as_of,
-                ..api::GetPersonResponse::default()
-            })
-        })
+        with_token!(self, ctx, "GetPerson", |token| self
+            .one(&ctx, &token, account)
+            .await)
     }
 
     async fn list_sign_ins(
