@@ -2,8 +2,9 @@
 //!
 //! A request that `entry` refuses before a limit has admitted it costs the sender nothing, so without a bound anybody could write as many
 //! audit records as they send requests. On the console front each kind of such a refusal has a bucket: the first [`BURST`] in a window have
-//! a record each, and the rest are counted and make one record at the end of the window, with their number (`suppressed`). No refusal is
-//! left out, and the answer to the caller is the same in both cases.
+//! a record each, and the rest are counted and make one record at the end of the window, with their number (`suppressed`). A stop
+//! writes that record too. A crash or a kill loses the numbers of the running window: they are in memory only. The answer to the caller is the
+//! same in all cases.
 //!
 //! A kind is the route, the status, the reason and the class of the method. All four are words of `entry`, so the kinds are few, whatever is
 //! sent. An address is none of them: one bucket for each would make the memory and the records grow with the addresses of a stranger.
