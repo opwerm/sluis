@@ -56,7 +56,7 @@ mutant() {
     SLUIS_VERIFY_PACKAGES=$dir "$here/run.sh" --nodes ubuntu-26.04 --arch "$arch" --out "$out/$name/out" >"$out/$name/run.log" 2>&1 || true
     local ev=$out/$name/out/evidence-$arch.json
     [ -s "$ev" ] || { echo "MUTANT $name: no evidence was written"; cat "$out/$name/run.log"; fail=1; return; }
-    local got steps="install serve remove reinstall minimal" before=1 s r
+    local got steps="install serve remove reinstall console minimal" before=1 s r
     got=$(jq -r --arg s "lifecycle/$step" '.runs[0].results[] | select(.suite == $s) | .result' "$ev")
     for s in $steps; do
         [ "$s" = "$step" ] && break
@@ -81,6 +81,8 @@ mutant unit-enabled-by-the-install sluis postinst install \
     'systemctl enable sluis-policy@dev.service'
 mutant instance-left-running-by-the-removal sluis-driver-writer-spool prerm remove '@del:systemctl stop'
 mutant instance-not-restarted-by-the-upgrade sluis-driver-writer-spool postinst upgrade '@del:try-restart'
+# The package of the pages starts the front again, which is a unit of the package sluis.
+mutant front-not-restarted-by-the-update-of-its-pages sluis-console postinst console '@del:try-restart'
 mutant postinst-fails sluis-key postinst install \
     'exit 1'
 # Decision 25-D: the store package declares the groups of the store drivers, which only store@ joins, and no package of the smallest

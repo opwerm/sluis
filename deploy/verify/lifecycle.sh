@@ -19,6 +19,9 @@
 #   remove     the packages are removed: the instances stop, the executables go, and the state, /etc/sluis and the users stay (D7);
 #              on a .deb also a purge
 #   reinstall  the packages installed again serve on the state that was kept
+#   console    the package sluis-console and the front that serves its pages, a unit of `sluis`: the front serves the pages, an update of
+#              the package gives a running front the new pages and starts no stopped one, and without the package the front stops and
+#              the rest of the node goes on
 #   (The previous release is installed with its own packages alone; the release may have new ones, which the way back removes first.
 #   From 2.0.0-alpha.1 to a 0.x release, the one step to a lower number, upgrade and downgrade take each other's command: replace.sh.)
 #   downgrade  this release is replaced by the previous one: installs and serves, or is refused with a named reason (D4: between alphas
@@ -163,6 +166,13 @@ pm_remove() { # [PACKAGE...]: default, every package of the release
     rpm) x "dnf -y remove --setopt=clean_requirements_on_remove=0 $* >/tmp/pm.out 2>&1" ;;
     esac
 }
+# pm_reinstall PACKAGE: the same version again, which runs the maintainer scripts of an update.
+pm_reinstall() {
+    case "$fam" in
+    deb) x "export DEBIAN_FRONTEND=noninteractive; apt-get install -y --reinstall $1=$pv >/tmp/pm.out 2>&1" ;;
+    rpm) x "dnf -y reinstall $1-$pv >/tmp/pm.out 2>&1" ;;
+    esac
+}
 pm_purge() { x "export DEBIAN_FRONTEND=noninteractive; apt-get purge -y ${names[*]} >/tmp/pm.out 2>&1"; }
 # The package manager's own statement of what is installed: "name=version" lines.
 installed() {
@@ -288,6 +298,13 @@ operator_config() {
 # (store, key, policy and the others) need a configuration and a store, which is the full tier's work.
 serve_units=(sluis-drv-writer-spool@dev.service sluis-drv-key-software@dev.service)
 serve_sockets=(/run/sluis/audit/dev/emit.sock /run/sluis/audit/dev/receive.sock)
+
+# The front of the console serves its pages with nothing behind it (its API needs the actors, the full tier's work).
+console_front=sluis-entry-console@dev.service
+pages_dir=/usr/share/sluis/console
+# The units that must run on both sides of an upgrade and of a downgrade: the front too, from the first previous release that has its pages.
+replace_units=("${serve_units[@]}")
+case " ${prevnames[*]} " in *" sluis-console "*) replace_units+=("$console_front") ;; esac
 
 # uid_of_unit UNIT: the uid of the unit's main process.
 uid_of_unit() { x "pid=\$(systemctl show -p MainPID --value $1); [ \"\$pid\" != 0 ] && stat -c %u /proc/\$pid"; }
@@ -479,6 +496,74 @@ step_reinstall() {
     finish reinstall "$(installed_line)"
 }
 
+# console_get PATH: the body of what the front answers to the harness's forwarder, the one user it serves; fails unless the status is 200.
+# No package makes that user, so its number is that of the uid plan.
+console_get() {
+    docker exec -i "$ct" python3 -I - "$1" <<'PY'
+import http.client, os, socket, sys
+uid = int(dict(l.strip().split("=", 1) for l in open("/etc/sluis/uids-dev.env") if "=" in l)["SLUIS_UID_HARNESS_FORWARDER"])
+os.setgroups([]); os.setgid(uid); os.setuid(uid)
+c = http.client.HTTPConnection("localhost", timeout=5)
+c.sock = socket.socket(socket.AF_UNIX); c.sock.settimeout(5); c.sock.connect("/run/sluis/entry/dev-console.sock")
+c.request("GET", sys.argv[1])
+r = c.getresponse()
+sys.stdout.buffer.write(r.read())
+sys.exit(r.status != 200)
+PY
+}
+# console_serves: the front answers with the page and the script that are on the disk now.
+console_serves() {
+    local i script
+    for i in $(seq 1 20); do console_get / >/dev/null 2>&1 && break; sleep 0.5; done
+    [ "$(console_get / | sha256sum)" = "$(x "cat $pages_dir/index.html" | sha256sum)" ] || { echo "/ is not the page on the disk"; return 1; }
+    script=$(x "cd $pages_dir && ls assets/console-*.js") || return 1
+    [ "$(console_get "/$script" | sha256sum)" = "$(x "cat $pages_dir/$script" | sha256sum)" ] || { echo "/$script is not the script on the disk"; return 1; }
+}
+front_pid() { x "systemctl show -p MainPID --value $console_front"; }
+
+# The front reads the pages once, at its start, and it is a unit of another package than they are. A page that is changed on the disk
+# stands for the pages of an older version: the update brings the packaged page back, and only a front that started again serves it.
+step_console() {
+    fails=()
+    notes=()
+    local old new spool
+    chk "the front starts" x "systemctl start $console_front"
+    chk "the front serves the page and the script of the package" console_serves
+    [ "$(uid_of_unit "$console_front")" = "$(x 'id -u sluis-entry-dev')" ] && ok "the front runs as sluis-entry-dev" || bad "the front does not run as sluis-entry-dev"
+
+    chk "another page is on the disk, and the front has read it" x "echo '<!-- of an older version -->' >>$pages_dir/index.html && systemctl restart $console_front"
+    chk "the front serves that page" console_serves
+    old=$(front_pid)
+    pm_reinstall sluis-console && ok "the update exited 0" || bad "the update of sluis-console failed: $(pm_problem)"
+    pm_log
+    new=$(front_pid)
+    [ "${old:-0}" -gt 0 ] && [ "${new:-0}" -gt 0 ] && [ "$new" != "$old" ] && ok "the update started the running front again" || bad "the update did not start the running front again (process '$old', then '$new')"
+    chk "the page on the disk is the package's again" files_verify
+    chk "the front serves the page of the package" console_serves
+
+    chk "the front is stopped" x "systemctl stop $console_front"
+    pm_reinstall sluis-console || bad "the update of sluis-console failed: $(pm_problem)"
+    pm_log
+    chk "an update does not start a front that is stopped" x "[ \"\$(systemctl is-active $console_front)\" = inactive ]"
+
+    chk "the front starts again" x "systemctl start $console_front"
+    spool=$(x 'systemctl show -p MainPID --value sluis-drv-writer-spool@dev.service')
+    pm_remove sluis-console && ok "the removal of sluis-console alone exited 0" || bad "the removal of sluis-console failed: $(pm_problem)"
+    pm_log
+    chk "the front stopped, and did not fail" x "[ \"\$(systemctl is-active $console_front)\" = inactive ]"
+    chk "the pages are gone" x "test ! -e $pages_dir"
+    chk "without the pages systemd skips the front" x "systemctl start $console_front && [ \"\$(systemctl is-active $console_front)\" = inactive ]"
+    [ "${spool:-0}" -gt 0 ] && [ "$(x 'systemctl show -p MainPID --value sluis-drv-writer-spool@dev.service')" = "$spool" ] && ok "the rest of the node goes on" || bad "the spool driver did not go on when sluis-console was removed"
+
+    pm_install "$pv" sluis-console && ok "sluis-console is installed again" || bad "sluis-console was not installed again: $(pm_problem)"
+    pm_log
+    chk "the install did not start the front" x "[ \"\$(systemctl is-active $console_front)\" = inactive ]"
+    chk "the front starts on the new pages" x "systemctl start $console_front"
+    chk "the front serves them" console_serves
+    chk "no package is half installed or half configured" consistent
+    finish console "$(installed_line)"
+}
+
 # The smallest install (decision 25-D): the base package and one module, with no driver package, and no weak dependency. Every package
 # declares the groups its units join (SupplementaryGroups=) in its own sysusers.d file, so these units start on a host that has not
 # installed the packages that own those groups; without that, systemd refuses them with status 216/GROUP. Here the groups exist
@@ -551,10 +636,10 @@ step_replace() { # id action semver packageversion [old-pids]: the packages are 
     replaced "$(installed)" "$tpv" "${prevnames[*]}" "$allowed" || { record "$id" fail "after the $id the installed packages are '$got'" ""; return 0; }
     # Serves: the units that ran are running (a new package restarted them), the others start, and they stay up.
     local u
-    for u in "${serve_units[@]}"; do x "systemctl start $u" >>"$out/$node.log" 2>&1 || nf=$((nf + 1)); done
+    for u in "${replace_units[@]}"; do x "systemctl start $u" >>"$out/$node.log" 2>&1 || nf=$((nf + 1)); done
     sleep 4
     local why=
-    for u in "${serve_units[@]}"; do
+    for u in "${replace_units[@]}"; do
         if [ "$(x "systemctl is-active $u")" != active ]; then
             nf=$((nf + 1)); why="$why$u is $(x "systemctl is-active $u"): $(x "journalctl -u $u -n 2 --no-pager -o cat 2>/dev/null | tr '\n' ' '")"
         fi
@@ -563,7 +648,7 @@ step_replace() { # id action semver packageversion [old-pids]: the packages are 
     # An instance that ran before the upgrade has a new process: the maintainer script restarted it. An old one still running is the
     # previous release's code answering under the new release's name.
     local now p
-    now=$(for u in "${serve_units[@]}"; do x "systemctl show -p MainPID --value $u"; done | tr '\n' ' ')
+    now=$(for u in "${replace_units[@]}"; do x "systemctl show -p MainPID --value $u"; done | tr '\n' ' ')
     for p in $now; do
         [ "$p" -gt 0 ] 2>/dev/null || { nf=$((nf + 1)); why="$why an instance has no main process after the $id;"; }
     done
@@ -594,9 +679,11 @@ fresh() {
     [ "$(awk -F'\t' '$1 == "remove" { print $2 }' "$out/$node.steps.tsv")" = pass ] || return 0
     step_reinstall
     [ "$(awk -F'\t' '$1 == "reinstall" { print $2 }' "$out/$node.steps.tsv")" = pass ] || return 0
+    step_console
+    [ "$(awk -F'\t' '$1 == "console" { print $2 }' "$out/$node.steps.tsv")" = pass ] || return 0
     # The instances that run now (the reinstall started them) are replaced by new processes when the packages go back.
     local u pids=""
-    for u in "${serve_units[@]}"; do pids="$pids $(x "systemctl show -p MainPID --value $u")"; done
+    for u in "${replace_units[@]}"; do pids="$pids $(x "systemctl show -p MainPID --value $u")"; done
     step_replace downgrade downgrade "$prevversion" "$pprev" "$pids"
 }
 upgrade() {
@@ -611,9 +698,9 @@ upgrade() {
     if [ "$rc" -ne 0 ]; then record upgrade fail "the previous release $prevversion did not install: $(pm_problem)" ""; return; fi
     operator_config >>"$out/$node.log" 2>&1
     local u pids=""
-    for u in "${serve_units[@]}"; do x "systemctl start $u" >>"$out/$node.log" 2>&1 || true; done
+    for u in "${replace_units[@]}"; do x "systemctl start $u" >>"$out/$node.log" 2>&1 || true; done
     sleep 3
-    for u in "${serve_units[@]}"; do pids="$pids $(x "systemctl show -p MainPID --value $u")"; done
+    for u in "${replace_units[@]}"; do pids="$pids $(x "systemctl show -p MainPID --value $u")"; done
     say "the previous release's instances run as$pids"
     step_replace upgrade upgrade "$version" "$pv" "$pids"
 }

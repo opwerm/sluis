@@ -114,7 +114,7 @@ func TestEveryPackageInstallsFromTheRepositoryAndItsUnitsVerifyAndServe(t *testi
 
 // verifies: REQ-DEPLOY-049
 func TestNoScriptOfAPackageStartsEnablesOrDeletesAnythingOnTheSystems(t *testing.T) {
-	passes(t, tier(t), "install", "remove")
+	passes(t, tier(t), "install", "remove", "console")
 }
 
 // verifies: REQ-DEPLOY-050
