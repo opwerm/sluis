@@ -2218,7 +2218,7 @@ type PrepareEndResponse struct {
 	AgentsStay    uint32                 `protobuf:"varint,9,opt,name=agents_stay,json=agentsStay,proto3" json:"agents_stay,omitempty"`            // how many agents stay
 	SessionsStay  uint32                 `protobuf:"varint,10,opt,name=sessions_stay,json=sessionsStay,proto3" json:"sessions_stay,omitempty"`     // how many sessions of programs stay
 	More          bool                   `protobuf:"varint,11,opt,name=more,proto3" json:"more,omitempty"`                                         // there is more than was read, or than one handle takes: each number here is "at least", and the two steps again may be needed
-	TokensWorkFor *durationpb.Duration   `protobuf:"bytes,12,opt,name=tokens_work_for,json=tokensWorkFor,proto3" json:"tokens_work_for,omitempty"` // for how long at most a program that only checks the signature still takes a token that is out already; absent: unknown
+	TokensWorkFor *durationpb.Duration   `protobuf:"bytes,12,opt,name=tokens_work_for,json=tokensWorkFor,proto3" json:"tokens_work_for,omitempty"` // for how long at most a program that only checks the signature still takes a token that is out already; absent: nothing ends, or unknown
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
