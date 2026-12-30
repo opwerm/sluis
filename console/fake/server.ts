@@ -115,9 +115,11 @@ export class Fake {
   provedAt: Date;
   /** Whether the operator may see by whom and why somebody is blocked. */
   holds = true;
-  /** What the next ConfirmEnd says besides what it did. */
-  /** The program does not know who the operator is, and says nothing about it (actors/console/src/pending.rs). */
+  /** WhoAmI says nothing about the operator: every field of its answer can be absent, and that means unknown. */
   operatorUnknown = false;
+  /** Who is signed in at the console. */
+  operator = { account: 'corp/1001', name: 'Alice Example' };
+  /** What the next ConfirmEnd says besides what it did. */
   afterEnd: { left?: number; incomplete?: boolean; sessionsNotShown?: number } = {};
   recordMissing = false;
   /** How many sign-ins, and how many agents, one list shows and one handle takes. */
@@ -331,9 +333,9 @@ export class Fake {
         if (this.operatorUnknown) return { installation: 'sluis.example.org' };
         const fresh = new Date(this.provedAt.getTime() + FRESH_MS);
         return {
-          accounts: ['corp/1001'],
-          name: 'Alice Example',
-          email: 'alice@example.org',
+          accounts: [this.operator.account],
+          name: this.operator.name,
+          email: this.operator.account === 'corp/1001' ? 'alice@example.org' : 'ivan@example.org',
           provedAt: timestampFromDate(this.provedAt),
           freshUntil: fresh > this.now() ? timestampFromDate(fresh) : undefined,
           endsAt: timestampFromDate(new Date(this.now().getTime() + 7 * 3_600_000)),
