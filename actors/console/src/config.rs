@@ -17,7 +17,7 @@ use crate::refuse::{no_console, refuse};
 
 /// The singleton id of a singleton config kind.
 const ID: &str = "default";
-/// How long one read may take.
+/// How long a call may wait for the declaration.
 const READ: Duration = Duration::from_secs(5);
 /// How long the declaration is kept.
 const KEEP: Duration = Duration::from_secs(5);
@@ -103,6 +103,7 @@ pub struct Config {
     boundary: Store<BoundaryKind>,
     clients: Store<ClientKind>,
     kept: Mutex<Option<(Instant, Option<Console>)>>,
+    limit: Duration,
 }
 
 impl Config {
@@ -116,7 +117,15 @@ impl Config {
             boundary: Store::new(store.clone())?,
             clients: Store::new(store.clone())?,
             kept: Mutex::new(None),
+            limit: READ,
         })
+    }
+
+    /// The same with another time limit, for a test.
+    #[must_use]
+    pub const fn with_limit(mut self, limit: Duration) -> Self {
+        self.limit = limit;
+        self
     }
 
     /// The console of the installation.
@@ -125,26 +134,32 @@ impl Config {
     ///
     /// `REASON_FAILED` with 501 when the installation declares none, and `REASON_UNAVAILABLE` when store@ does not answer.
     pub async fn console(&self) -> Result<Console, ConnectError> {
+        // The limit is of the wait for the reader before and of the read together. With a limit of the read alone, callers of a store that
+        // hangs would wait one after the other, each for as long as all before it.
+        match tokio::time::timeout(self.limit, self.kept()).await {
+            Ok(Ok(c)) => c.ok_or_else(no_console),
+            Ok(Err(e)) => {
+                tracing::warn!(error = %e, "the declaration of the console could not be read");
+                Err(refuse(Reason::REASON_UNAVAILABLE))
+            }
+            Err(_) => {
+                tracing::warn!("the declaration of the console was not read in time");
+                Err(refuse(Reason::REASON_UNAVAILABLE))
+            }
+        }
+    }
+
+    async fn kept(&self) -> Result<Option<Console>, StoreError> {
         // One reader at a time: callers that come together wait for one read, and do not each make one.
         let mut kept = self.kept.lock().await;
         if let Some((at, c)) = &*kept
             && at.elapsed() < KEEP
         {
-            return c.clone().ok_or_else(no_console);
+            return Ok(c.clone());
         }
-        let read = match tokio::time::timeout(READ, self.read()).await {
-            Ok(Ok(c)) => c,
-            Ok(Err(e)) => {
-                tracing::warn!(error = %e, "the declaration of the console could not be read");
-                return Err(refuse(Reason::REASON_UNAVAILABLE));
-            }
-            Err(_) => {
-                tracing::warn!("the declaration of the console was not read in time");
-                return Err(refuse(Reason::REASON_UNAVAILABLE));
-            }
-        };
+        let read = self.read().await?;
         *kept = Some((Instant::now(), read.clone()));
-        read.ok_or_else(no_console)
+        Ok(read)
     }
 
     async fn read(&self) -> Result<Option<Console>, StoreError> {

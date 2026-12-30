@@ -194,7 +194,17 @@ impl OperatorService for Service {
             url: started.url,
             ..api::StartSignInResponse::default()
         };
-        answer(out).map(|a| a.with_header(http::header::SET_COOKIE, started.set_cookie))
+        // A cookie of the console that is no good, or is there twice, would stay in the way of the new sign-in: the browser loses it. A good
+        // one stays, because the operator may still turn back.
+        let bad = checks::bad_cookie(ctx.headers(), COOKIE);
+        answer(out).map(|a| {
+            let a = a.with_header(http::header::SET_COOKIE, started.set_cookie);
+            if bad {
+                a.with_header(http::header::SET_COOKIE, signin::forget(COOKIE))
+            } else {
+                a
+            }
+        })
     }
 
     async fn finish_sign_in(

@@ -75,6 +75,7 @@ struct Fake {
     not_ended: Mutex<bool>,
     client: Mutex<String>,
     store_fails: Mutex<bool>,
+    store_hangs: Mutex<bool>,
     store_gets: Mutex<usize>,
 }
 
@@ -482,6 +483,10 @@ impl StoreService for FakeStore {
         r: ServiceRequest<'_, GetRequest>,
     ) -> ServiceResult<GetResponse> {
         *self.0.store_gets.lock().unwrap() += 1;
+        let hangs = *self.0.store_hangs.lock().unwrap();
+        if hangs {
+            std::future::pending::<()>().await;
+        }
         if *self.0.store_fails.lock().unwrap() {
             return Err(refusal(ErrorCode::Unavailable, "engine", ""));
         }
@@ -1951,6 +1956,78 @@ fn the_limits_of_session_console_and_entry_are_in_order() {
     assert!(margin >= 1 && console > margin, "session stops first");
     assert!(console < call, "the console gives up before entry");
     assert!(call < request, "entry answers itself");
+}
+
+/// Callers of a store@ that hangs hear so after one time limit, and not each after the limit of all before it.
+#[tokio::test]
+async fn a_store_that_hangs_holds_each_caller_for_one_limit() {
+    let rig = up().await;
+    *rig.fake.store_hangs.lock().unwrap() = true;
+    let limit = Duration::from_millis(400);
+    let config = Config::new(&dial(&rig.dir.path().join("store.sock")))
+        .unwrap()
+        .with_limit(limit);
+    let begun = std::time::Instant::now();
+    let c = &config;
+    let all = tokio::join!(
+        c.console(),
+        c.console(),
+        c.console(),
+        c.console(),
+        c.console(),
+        c.console(),
+        c.console(),
+        c.console()
+    );
+    let took = begun.elapsed();
+    let all: [_; 8] = all.into();
+    for r in all {
+        assert_eq!(reason(r), "REASON_UNAVAILABLE");
+    }
+    assert!(took >= limit && took < 3 * limit, "{took:?}");
+    // The next one reads again, and gets its answer when the store@ is back.
+    *rig.fake.store_hangs.lock().unwrap() = false;
+    assert_eq!(config.console().await.unwrap().origin, ORIGIN);
+}
+
+/// A cookie of the console that is no good does not stop a new sign-in, and the browser loses it. A good one stays where it is.
+#[tokio::test]
+async fn a_bad_cookie_is_taken_away_when_a_sign_in_begins() {
+    let rig = up().await;
+    let gone = "__Host-sluis_console=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0";
+    let bad = [
+        "__Host-sluis_console=a.b; __Host-sluis_console=a.c",
+        "__Host-sluis_console=",
+        "__Host-sluis_console=not good",
+    ];
+    for cookie in bad {
+        let o = || page().with_header("cookie", cookie);
+        assert_eq!(
+            reason(
+                rig.operator
+                    .who_am_i_with_options(api::WhoAmIRequest::default(), o())
+                    .await
+            ),
+            "REASON_SIGNED_OUT",
+            "{cookie}"
+        );
+        let started = rig
+            .operator
+            .start_sign_in_with_options(api::StartSignInRequest::default(), o())
+            .await
+            .unwrap();
+        let set = header_values(started.headers(), "set-cookie");
+        assert_eq!(set.len(), 2, "{cookie}");
+        assert!(set[0].starts_with("__Host-sluis_console_signin="));
+        assert_eq!(set[1], gone, "{cookie}");
+    }
+    let started = rig
+        .operator
+        .start_sign_in_with_options(api::StartSignInRequest::default(), signed_in())
+        .await
+        .unwrap();
+    assert_eq!(header_values(started.headers(), "set-cookie").len(), 1);
+    assert_eq!(rig.fake.methods(), Vec::<&str>::new());
 }
 
 /// An installation that declares no console has none, whoever asks. A store@ that does not answer is not that.

@@ -55,18 +55,33 @@ pub fn page(h: &HeaderMap, console: &Console) -> Result<(), ConnectError> {
 /// Two values of one name mean that something other than the console set one of them, and nobody can say which is right.
 #[must_use]
 pub fn cookie(h: &HeaderMap, name: &str) -> Option<String> {
-    let mut found = None;
-    for header in h.get_all(http::header::COOKIE) {
-        for pair in header.to_str().ok()?.split(';') {
-            let Some((n, value)) = pair.trim().split_once('=') else {
-                continue;
-            };
-            if n == name && found.replace(value).is_some() {
-                return None;
-            }
-        }
+    match values(h, name)[..] {
+        [one] => std::str::from_utf8(one)
+            .ok()
+            .filter(|v| shape(v))
+            .map(str::to_owned),
+        _ => None,
     }
-    found.filter(|v| shape(v)).map(str::to_owned)
+}
+
+/// Whether the browser sends a cookie of this name that [`cookie`] does not read. It sends it with every call until somebody takes it away,
+/// and `entry` hands on a value that no cookie of sluis has as an empty one.
+#[must_use]
+pub fn bad_cookie(h: &HeaderMap, name: &str) -> bool {
+    !values(h, name).is_empty() && cookie(h, name).is_none()
+}
+
+/// The values of the cookies of a name, as they came.
+fn values<'a>(h: &'a HeaderMap, name: &str) -> Vec<&'a [u8]> {
+    h.get_all(http::header::COOKIE)
+        .iter()
+        .flat_map(|header| header.as_bytes().split(|b| *b == b';'))
+        .filter_map(|pair| {
+            pair.trim_ascii()
+                .strip_prefix(name.as_bytes())?
+                .strip_prefix(b"=")
+        })
+        .collect()
 }
 
 fn shape(v: &str) -> bool {
@@ -189,13 +204,15 @@ mod tests {
 
     #[test]
     fn a_cookie_is_read_once_and_only_in_its_shape() {
-        let get = |lines: &[&str]| {
+        let headers = |lines: &[&str]| {
             let mut h = HeaderMap::new();
             for l in lines {
-                h.append("cookie", HeaderValue::from_str(l).unwrap());
+                h.append("cookie", HeaderValue::from_bytes(l.as_bytes()).unwrap());
             }
-            cookie(&h, COOKIE)
+            h
         };
+        let get = |lines: &[&str]| cookie(&headers(lines), COOKIE);
+        let bad_one = |lines: &[&str]| bad_cookie(&headers(lines), COOKIE);
         assert_eq!(
             get(&["__Host-sluis_console=ab.C-_9"]).as_deref(),
             Some("ab.C-_9")
@@ -204,19 +221,28 @@ mod tests {
             get(&["x=1; __Host-sluis_console=ab.c", "y=2"]).as_deref(),
             Some("ab.c")
         );
-        for bad in [
+        assert!(!bad_one(&["x=1; __Host-sluis_console=ab.c", "y=2"]));
+        // There is none.
+        for none in [
             &["x=1"][..],
-            &["__Host-sluis_console="],
             &["__Host-sluis_console"],
             &["sluis_console=ab.c"],
             &["__host-sluis_console=ab.c"],
+            &["__Host-sluis_console_signin=ab.c"],
+        ] {
+            assert_eq!((get(none), bad_one(none)), (None, false), "{none:?}");
+        }
+        // There is one, or two, and it is no good.
+        for bad in [
+            &["__Host-sluis_console="][..],
             &["__Host-sluis_console=ab.c; __Host-sluis_console=ab.c"],
             &["__Host-sluis_console=ab.c", "__Host-sluis_console=ab.d"],
             &["__Host-sluis_console=\"ab.c\""],
             &["__Host-sluis_console=a b"],
             &["__Host-sluis_console=a=b"],
+            &["__Host-sluis_console=\u{e9}"],
         ] {
-            assert_eq!(get(bad), None, "{bad:?}");
+            assert_eq!((get(bad), bad_one(bad)), (None, true), "{bad:?}");
         }
         assert!(get(&[&format!("{COOKIE}={}", "a".repeat(COOKIE_MAX))]).is_some());
         assert_eq!(
