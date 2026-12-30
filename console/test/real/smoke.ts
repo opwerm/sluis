@@ -13,6 +13,7 @@ import { addPasskey, CONSOLE, ISSUER, Program, provider, trusting } from './inst
 
 const SHOTS = process.env.SLUIS_CONSOLE_SHOTS;
 const REASON = 'Laptop stolen on the train';
+const BEHIND = 'Example server behind the database';
 
 const { env, args, home } = trusting();
 const browser = await launch({ env, args });
@@ -207,18 +208,21 @@ try {
       while (await button(/^Remove this passkey/).count()) await act(button(/^Remove this passkey/).first(), 'Remove this passkey');
     });
 
-  // ---- bob, who works at two computers, has a passkey and lets a program act for him ------------------------------------------
+  // ---- bob, who works at two computers, has a passkey and lets a program act for him twice ------------------------------------
   const [laptop, desktop] = [await open(), await open()];
-  const [onLaptop, onDesktop, agent] = [new Program('sluis-cli'), new Program('sluis-cli'), new Program('example-agent')];
-  await step('bob signs in on a laptop, adds a passkey there and allows an agent', async () => {
+  const [onLaptop, onDesktop] = [new Program('sluis-cli'), new Program('sluis-cli')];
+  const [agent, behind] = [new Program('example-agent'), new Program('example-agent')];
+  const allow = async (p: Page) => {
+    await provider(p, 'bob');
+    await p.locator('body[data-sluis-page="agent-consent"]').waitFor();
+    for (const box of await p.getByRole('checkbox').all()) await box.check();
+    await p.getByRole('button', { name: 'Allow' }).click();
+  };
+  await step('bob signs in on a laptop, adds a passkey there and allows an agent at two servers', async () => {
     await onLaptop.signIn(laptop.page, {}, (p) => provider(p, 'bob'));
     await addPasskey(laptop.context, laptop.page, 'bob');
-    await agent.signIn(laptop.page, { resource: 'https://db.example.test/', scope: 'openid example.read example.write' }, async (p) => {
-      await provider(p, 'bob');
-      await p.locator('body[data-sluis-page="agent-consent"]').waitFor();
-      for (const box of await p.getByRole('checkbox').all()) await box.check();
-      await p.getByRole('button', { name: 'Allow' }).click();
-    });
+    await agent.signIn(laptop.page, { resource: 'https://db.example.test/', scope: 'openid example.read example.write' }, allow);
+    await behind.signIn(laptop.page, { resource: 'https://behind.example.test/', scope: 'openid example.read' }, allow);
   });
   await step('bob signs in on a second computer', () => onDesktop.signIn(desktop.page, {}, (p) => provider(p, 'bob')));
 
@@ -236,15 +240,28 @@ try {
     await row.getByRole('link').click();
     await settled();
     assert.equal(await button(/^End this sign-in/, part('sign-ins')).count(), 2);
-    assert.equal(await button(/^End this agent/, part('agents')).count(), 1);
+    assert.equal(await button(/^End this agent/, part('agents')).count(), 2);
     assert.equal(await button(/^Remove this passkey/, part('passkeys')).count(), 1);
     const agents = await text(part('agents'));
-    for (const name of ['Example agent', 'Example database', 'Read the data of the example database']) assert.ok(agents.includes(name), agents);
+    for (const name of ['Example agent', 'Example database', BEHIND, 'Read the data of the example database']) assert.ok(agents.includes(name), agents);
     assert.doesNotMatch(await text(), /not known/);
   });
   await picture('person');
   if (process.env.SLUIS_CONSOLE_TEXT) console.log((await text()).replace(/^/gm, '     | '));
 
+  await step('ending one agent ends that one, and the other agent and the sign-ins go on', async () => {
+    const said = await act(button(/^End this agent/, part('agents').getByRole('listitem').filter({ hasText: BEHIND })), 'End this agent', async () => {
+      const asked = await text(dialog);
+      assert.ok(asked.includes(BEHIND), asked);
+      assert.match(asked, /2 other sign-ins and 1 other agent/);
+    });
+    assert.match(said, /The agent has ended\./);
+    const agents = await text(part('agents'));
+    assert.ok(agents.includes('Example database') && !agents.includes(BEHIND), agents);
+    assert.equal(await button(/^End this agent/, part('agents')).count(), 1);
+    assert.equal(await button(/^End this sign-in/, part('sign-ins')).count(), 2);
+    assert.deepEqual([await behind.renews(), await agent.renews(), await onLaptop.renews(), await onDesktop.renews()], [false, true, true, true]);
+  });
   await step('ending one sign-in ends that one', async () => {
     const said = await act(button(/^End this sign-in/).first(), 'End this sign-in');
     assert.match(said, /The sign-in has ended, with everything under it/);
