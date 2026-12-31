@@ -176,17 +176,30 @@ pub fn allows(
         && expiry(g).is_some_and(|e| e > now)
 }
 
-/// The actions whose grant is good for the writes of one kind alone, with the segment of that kind.
+/// The actions whose grant is good for the writes of some kinds alone, with the segments of those kinds.
 ///
 /// The removal of a passkey deletes, and `session` writes other kinds of the same tenant: holds, sign-ins, people. Its grant
-/// must not take any of those away (ADR 0106).
-const ONE_KIND: [(&str, &str); 1] = [("person.passkey_remove", "staff-passkey")];
+/// must not take any of those away (ADR 0106). The re-seal of the records of people updates, and only those records
+/// (ADR 0115).
+const BOUND_TO_KINDS: [(&str, &[&str]); 2] = [
+    ("person.passkey_remove", &["staff-passkey"]),
+    (
+        "person.rewrap",
+        &[
+            "person",
+            "person-hold",
+            "person-name",
+            "staff-passkey",
+            "upstream-link",
+        ],
+    ),
+];
 
-/// Whether an opened grant may write the kind at all: the action it was given for is not one that is bound to another kind.
+/// Whether an opened grant may write the kind at all: the action it was given for is not one that is bound to other kinds.
 /// The action is sealed in the grant, so the caller cannot change it.
 #[must_use]
 pub fn allows_kind(g: &Grant, segment: &str) -> bool {
-    ONE_KIND
+    BOUND_TO_KINDS
         .iter()
-        .all(|(action, only)| g.action != *action || segment == *only)
+        .all(|(action, only)| g.action != *action || only.contains(&segment))
 }

@@ -473,6 +473,13 @@ impl PersonsService for FakePersons {
         persons::ListPeopleResponse,
         |f: &Fake| f.people.lock().unwrap().clone()
     );
+    fake!(
+        rewrap,
+        "Rewrap",
+        persons::RewrapRequest,
+        persons::RewrapResponse,
+        |_: &Fake| persons::RewrapResponse::default()
+    );
 }
 
 struct FakeStore(Arc<Fake>);

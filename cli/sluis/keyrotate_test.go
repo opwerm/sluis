@@ -287,9 +287,9 @@ func TestKeyRotateByPurposeSaysWhatComesNext(t *testing.T) {
 		{"grant", "", "purpose grant: generation 2", "nothing more is needed: a grant lives a minute"},
 		{"cookie", "", "purpose cookie: generation 2", "nothing more is needed: what an older generation sealed lasts a day at most"},
 		{"chain", "acme", "purpose chain of tenant acme: generation 2", "runs out by itself"},
-		{"data", "acme", "purpose data of tenant acme: generation 2", "do not take an older generation away"},
+		{"data", "acme", "purpose data of tenant acme: generation 2", "sluis persons rewrap --data-generation 2, as a person of that tenant, moves the older ones"},
 		{"data", "", "purpose data of the boundary: generation 2", "do not take an older generation away"},
-		{"credential", "acme", "purpose credential of tenant acme: generation 2", "a passkey stays under an older generation"},
+		{"credential", "acme", "purpose credential of tenant acme: generation 2", "sluis persons rewrap --credential-generation 2, as a person of that tenant, moves the older ones"},
 		{"evidence", "acme", "purpose evidence of tenant acme: generation 2", "never taken away"},
 	} {
 		t.Run(c.purpose+" "+c.tenant, func(t *testing.T) {
@@ -315,7 +315,11 @@ func TestKeyRotateByPurposeSaysWhatComesNext(t *testing.T) {
 			if got := strings.Contains(out, backup); got != (c.purpose == "evidence") || !got && strings.Contains(out, "backup") {
 				t.Errorf("%q: the advice to take a backup is wrong", out)
 			}
-			for _, not := range []string{"rewrap", "key retire", "key generations"} {
+			nots := []string{"key retire", "key generations"}
+			if c.purpose != "credential" && (c.purpose != "data" || c.tenant == "") {
+				nots = append(nots, "rewrap")
+			}
+			for _, not := range nots {
 				if strings.Contains(out, not) {
 					t.Errorf("%q holds %q", out, not)
 				}

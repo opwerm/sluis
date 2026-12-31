@@ -561,6 +561,14 @@ impl PersonsService for FakePersons {
         self.0.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
         Response::ok(personspb::ListPeopleResponse::default())
     }
+    async fn rewrap(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, personspb::RewrapRequest>,
+    ) -> ServiceResult<personspb::RewrapResponse> {
+        self.0.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(personspb::RewrapResponse::default())
+    }
 }
 
 impl KvService for FakeKv {

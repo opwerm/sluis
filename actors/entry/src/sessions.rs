@@ -19,7 +19,7 @@ use crate::routes;
 
 /// What every path of the service of sign-ins begins with.
 const SESSIONS: &str = "/sluis.sessions.v2alpha1.SessionsService/";
-/// What every path of the service of holds and passkeys begins with.
+/// What every path of the service of holds, passkeys and the re-seal begins with.
 const PERSONS: &str = "/sluis.persons.v2alpha1.PersonsService/";
 
 // The routes of the two services, as the audit record names them: `entry.<route>`. The sweep of the audit catalogue reads
@@ -48,6 +48,7 @@ pub(crate) enum Method {
     ListHolds,
     ListPasskeys,
     RemovePasskey,
+    Rewrap,
 }
 
 /// The route of a path of one of the services, as the audit record names it, and the method the path names, if the service
@@ -68,6 +69,7 @@ pub(crate) fn route(path: &str) -> Option<(&'static str, Option<Method>)> {
         "ListHolds" => Some(Method::ListHolds),
         "ListPasskeys" => Some(Method::ListPasskeys),
         "RemovePasskey" => Some(Method::RemovePasskey),
+        "Rewrap" => Some(Method::Rewrap),
         _ => None,
     };
     Some((PERSONS_ROUTE, method))
@@ -84,6 +86,7 @@ impl Method {
             Self::ListHolds => routes::PERSONS_API_LIST_HOLDS,
             Self::ListPasskeys => routes::PERSONS_API_LIST_PASSKEYS,
             Self::RemovePasskey => routes::PERSONS_API_REMOVE_PASSKEY,
+            Self::Rewrap => routes::PERSONS_API_REWRAP,
         }
     }
 }
@@ -99,6 +102,7 @@ pub(crate) enum Request {
     ListHolds(persons::ListHoldsRequest),
     ListPasskeys(persons::ListPasskeysRequest),
     RemovePasskey(persons::RemovePasskeyRequest),
+    Rewrap(persons::RewrapRequest),
 }
 
 /// The request of the body.
@@ -113,6 +117,7 @@ pub(crate) fn request(method: Method, raw: &[u8]) -> Result<Request, Bad> {
         Method::ListHolds => Request::ListHolds(typed(v)?),
         Method::ListPasskeys => Request::ListPasskeys(typed(v)?),
         Method::RemovePasskey => Request::RemovePasskey(typed(v)?),
+        Method::Rewrap => Request::Rewrap(typed(v)?),
     })
 }
 
@@ -157,6 +162,9 @@ pub(crate) async fn call(
                 .remove_passkey_with_options(r, opts)
                 .await?
                 .into_owned(),
+        )),
+        Request::Rewrap(r) => json(serde_json::to_vec(
+            &persons.rewrap_with_options(r, opts).await?.into_owned(),
         )),
     }
 }

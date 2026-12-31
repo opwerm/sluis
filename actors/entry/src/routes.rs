@@ -276,12 +276,13 @@ pub(crate) const SESSIONS_API_LIST: &[&str] = &["person"];
 pub(crate) const SESSIONS_API_END: &[&str] = &["person", "all", "session", "list", "agent"];
 pub(crate) const SESSIONS_API_LIST_LOGOUTS: &[&str] = &["person"];
 
-/// The requests of `PersonsService` (ADR 0099, ADR 0106), by the proto names; `Authorization` is a header.
+/// The requests of `PersonsService` (ADR 0099, ADR 0106, ADR 0115), by the proto names; `Authorization` is a header.
 pub(crate) const PERSONS_API_HOLD: &[&str] = &["person", "reason"];
 pub(crate) const PERSONS_API_RELEASE: &[&str] = &["person"];
 pub(crate) const PERSONS_API_LIST_HOLDS: &[&str] = &[];
 pub(crate) const PERSONS_API_LIST_PASSKEYS: &[&str] = &["person"];
 pub(crate) const PERSONS_API_REMOVE_PASSKEY: &[&str] = &["person", "passkey"];
+pub(crate) const PERSONS_API_REWRAP: &[&str] = &["page_size", "page_token"];
 
 /// The requests of the console's `OperatorService` and `PeopleService` (ADR 0111), by the proto names; the cookies are headers.
 pub(crate) const CONSOLE_NONE: &[&str] = &[];
@@ -453,6 +454,7 @@ mod tests {
             ("ListHoldsRequest", PERSONS_API_LIST_HOLDS),
             ("ListPasskeysRequest", PERSONS_API_LIST_PASSKEYS),
             ("RemovePasskeyRequest", PERSONS_API_REMOVE_PASSKEY),
+            ("RewrapRequest", PERSONS_API_REWRAP),
         ] {
             assert_eq!(fields(PERSONS, name), set(list, &[]), "{name}");
         }

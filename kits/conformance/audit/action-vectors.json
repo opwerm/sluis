@@ -1921,6 +1921,49 @@
    "expected": "{\"action_id\":1,\"activity_id\":99,\"activity_name\":\"Person Release\",\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"session@dev\"}},\"authorizations\":[{\"decision\":\"Allowed\",\"policy\":{\"uid\":\"p1\"}}],\"category_uid\":3,\"class_uid\":3002,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"person.release\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"profiles\":[\"security_control\"],\"tenant_uid\":\"acme\",\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"policy\":{\"uid\":\"dec-1\",\"version\":\"v1\"},\"service\":{\"name\":\"session\"},\"severity_id\":1,\"status_id\":1,\"time\":1793750400000,\"type_uid\":300299,\"unmapped\":{\"sluis\":{\"client\":\"sluis-cli\",\"jti\":\"j-1\",\"not_held\":false,\"person\":\"p1.202610.BBBBBBBBBBBBBBBBBBBBBB\",\"person_account\":\"p1.202610.AAAAAAAAAAAAAAAAAAAAAA\"}},\"user\":{\"type_id\":1,\"uid\":\"p1.202611.AAAAAAAAAAAAAAAAAAAAAA\"}}"
   },
   {
+   "name": "person.rewrap",
+   "actor": "session",
+   "boundary": "dev",
+   "release": "0.0.0-test",
+   "uid": "01950000-0000-7000-8000-000000000001",
+   "time_ms": 1793750400000,
+   "correlation": "req-7f3a_01",
+   "pseudonym": "p1.202611.AAAAAAAAAAAAAAAAAAAAAA",
+   "event": {
+    "action": {
+     "name": "person.rewrap",
+     "class_uid": 3002,
+     "activity_id": 99,
+     "activity_name": "Person Rewrap"
+    },
+    "subject": {
+     "tenant": "acme",
+     "kind": "person",
+     "value": "person-1"
+    },
+    "status": 1,
+    "tenant": "acme",
+    "sluis": {
+     "changed": 1,
+     "client": "sluis-cli",
+     "data_generation": 2,
+     "jti": "j-1",
+     "rewrapped": 49,
+     "seen": 50,
+     "unreadable": 0
+    },
+    "policy": {
+     "decision_id": "dec-1",
+     "digest": "v1",
+     "policy_ids": [
+      "p1"
+     ],
+     "decision": 1
+    }
+   },
+   "expected": "{\"action_id\":1,\"activity_id\":99,\"activity_name\":\"Person Rewrap\",\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"session@dev\"}},\"authorizations\":[{\"decision\":\"Allowed\",\"policy\":{\"uid\":\"p1\"}}],\"category_uid\":3,\"class_uid\":3002,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"person.rewrap\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"profiles\":[\"security_control\"],\"tenant_uid\":\"acme\",\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"policy\":{\"uid\":\"dec-1\",\"version\":\"v1\"},\"service\":{\"name\":\"session\"},\"severity_id\":1,\"status_id\":1,\"time\":1793750400000,\"type_uid\":300299,\"unmapped\":{\"sluis\":{\"changed\":1,\"client\":\"sluis-cli\",\"data_generation\":2,\"jti\":\"j-1\",\"rewrapped\":49,\"seen\":50,\"unreadable\":0}},\"user\":{\"type_id\":1,\"uid\":\"p1.202611.AAAAAAAAAAAAAAAAAAAAAA\"}}"
+  },
+  {
    "name": "policy.decide",
    "actor": "policy",
    "boundary": "dev",

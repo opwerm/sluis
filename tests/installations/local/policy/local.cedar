@@ -219,6 +219,11 @@ when { principal has grants && principal.grants.contains(Grant::"dev:persons:hol
 permit (principal is Person, action == Action::"person.list", resource is Boundary)
 when { principal has grants && principal.grants.contains(Grant::"dev:persons:operator") };
 
+// The role `operator` also has the records of people sealed again after a new generation of a data key (ADR 0115).
+@id("person-rewrap")
+permit (principal is Person, action == Action::"person.rewrap", resource is Boundary)
+when { principal has grants && principal.grants.contains(Grant::"dev:persons:operator") };
+
 // Whoever may hold can hold every other operator. Keep at least one account that nobody can hold, by name. This one is
 // an example: nobody of the local installation has it.
 @id("never-hold-the-spare-operator")

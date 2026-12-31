@@ -56,6 +56,8 @@ type personsOut struct {
 	Unreadable uint32    `json:"unreadable,omitempty"`
 	// The member of `passkeys`: a list also when the person has none.
 	Passkeys []passkeyOut `json:"passkeys,omitzero"`
+	// The member of `rewrap`, which names no person.
+	Rewrap *personsRewrapOut `json:"rewrap,omitempty"`
 	// The members of `remove-passkey`. Removed is true only when the passkey is gone.
 	Passkey      string  `json:"passkey,omitempty"`
 	Removed      bool    `json:"removed,omitempty"`

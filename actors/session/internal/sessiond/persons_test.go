@@ -396,6 +396,7 @@ func TestAHeldOperatorDoesNothing(t *testing.T) {
 		"person.list":           func() error { _, err := o.people(); return err },
 		"person.passkeys":       func() error { _, err := o.passkeys(otherPerson); return err },
 		"person.passkey_remove": func() error { _, err := o.removePasskey(otherPerson, "abcdefgh"); return err },
+		"person.rewrap":         func() error { _, err := o.rewrap(0, ""); return err },
 	}
 	for name, call := range calls {
 		action, _, _ := strings.Cut(name, " ")

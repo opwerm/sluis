@@ -11,6 +11,7 @@ import (
 	"atoom.id/common/refusal"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
 	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 )
 
@@ -241,6 +242,50 @@ func (k keys) open(ctx context.Context, purpose string, a *typev2alpha1.Address,
 		return errNotOurs
 	}
 	return nil
+}
+
+// openBytes opens the values of the items as they were sealed, at most openBatch of them: the plaintext of one that does not
+// open is nil. key@ opens all or none, so a batch that it refuses is opened one by one. The caller clears the plaintexts.
+func (k keys) openBytes(ctx context.Context, purpose string, at func(id string) *typev2alpha1.Address, grant []byte, items []*storev2alpha1.Item) ([][]byte, error) {
+	open := func(items []*storev2alpha1.Item) ([][]byte, error) {
+		req := &keyv2alpha1.OpenRequest{Grant: grant}
+		for _, it := range items {
+			req.Items = append(req.Items, &keyv2alpha1.OpenItem{Purpose: purpose, Address: at(it.GetAddress().GetId()), Envelope: it.GetValue()})
+		}
+		res, err := k.c.Open(ctx, connect.NewRequest(req))
+		if err != nil {
+			return nil, openError(err)
+		}
+		if len(res.Msg.GetPlaintexts()) != len(items) {
+			return nil, errNotOurs
+		}
+		return res.Msg.GetPlaintexts(), nil
+	}
+	out, err := open(items)
+	if err == nil {
+		for i := range out {
+			if out[i] == nil {
+				out[i] = []byte{}
+			}
+		}
+		return out, nil
+	}
+	if !errors.Is(err, errNotOurs) {
+		return nil, err
+	}
+	out = make([][]byte, len(items))
+	for i := range items {
+		one, err := open(items[i : i+1])
+		switch {
+		case errors.Is(err, errNotOurs):
+		case err != nil:
+			return nil, err
+		default:
+			// A record of no bytes is opened all the same.
+			out[i] = append([]byte{}, one[0]...)
+		}
+	}
+	return out, nil
 }
 
 // sealData seals the message under the tenant's data key. key@ requires the sealed grant of the decision that allows

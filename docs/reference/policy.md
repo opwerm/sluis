@@ -200,6 +200,14 @@ action "person.list" appliesTo {
   context: Authentication,
 };
 
+// An operator asks to seal the records of people again after a new generation of a data key (ADR 0115). It works on the
+// records of everybody, so the resource is the boundary. Without a rule nobody may.
+action "person.rewrap" appliesTo {
+  principal: Person,
+  resource: Boundary,
+  context: Authentication,
+};
+
 // An operator asks for the passkeys of another person, or to remove one of them (ADR 0106). The resource is the other
 // person, named as above; no rule can name one passkey. Without a rule nobody may do either.
 action "person.passkeys", "person.passkey_remove" appliesTo {
@@ -358,6 +366,7 @@ Each of these is added by the record or pull request that first asks about it, a
 | `person.hold`, `person.release` | `Person` (the one who asks) | `Account` | `session` | Whether this person may hold, or release, the person behind this account ([0099](/decisions/0099-an-operator-holds-and-releases-a-person-with-the-command-line/)). The context says how old the asker's sign-in is. A rule can give the right to hold to more people than the right to release, and can forbid holding a named account. The grant of a hold is handed out even when its audit record cannot be written; every other action is then refused |
 | `person.holds` | `Person` (the one who asks) | `Boundary` | `session` | Whether this person may read who is held, by whom and why. The list is about everybody, so no rule can narrow it to some persons |
 | `person.list` | `Person` (the one who asks) | `Boundary` | `session` | Whether this person may read who has signed in, with names and e-mail addresses ([0111](/decisions/0111-a-small-console-shows-the-people-and-ends-access/)). The list is about everybody, as that of `person.holds`, and neither action gives the other. The console's look at one person by account is the same question, and `policy` is not told whom it is about |
+| `person.rewrap` | `Person` (the one who asks) | `Boundary` | `session` | Whether this person may have the records of people sealed again under the newest generation of their data keys ([0115](/decisions/0115-every-data-key-that-seals-gets-new-generations-and-an-operator-retires-the-old-ones/#who-re-seals)). It shows nobody anything. The grant lists and updates, and `store@` takes it for the kinds of those records alone |
 | `person.passkeys`, `person.passkey_remove` | `Person` (the one who asks) | `Account` | `session` | Whether this person may list the passkeys of the person behind this account, or remove one ([0106](/decisions/0106-an-operator-takes-one-passkey-of-a-person-away/)). No rule can name one passkey. The grant of a removal deletes passkeys and nothing else: `store@` refuses it for any other kind. Nobody can remove their own with a token, whatever a rule says. The end of the sign-ins that follows a removal is `session.end`, a question of its own |
 | `policy.link` | `Person` (the one who asks) | `Boundary` | `exchange`, for a write that `console` routed | Whether this person may link this template, with these slot values, in this boundary |
 
@@ -853,6 +862,11 @@ when { principal has grants && principal.grants.contains(Grant::"dev:persons:hol
 // The role `operator` also sees who has signed in, with names and e-mail addresses (ADR 0111). It is a right of its own.
 @id("person-list")
 permit (principal is Person, action == Action::"person.list", resource is Boundary)
+when { principal has grants && principal.grants.contains(Grant::"dev:persons:operator") };
+
+// The role `operator` also has the records of people sealed again after a new generation of a data key (ADR 0115).
+@id("person-rewrap")
+permit (principal is Person, action == Action::"person.rewrap", resource is Boundary)
 when { principal has grants && principal.grants.contains(Grant::"dev:persons:operator") };
 
 // Whoever may hold can hold every other operator. Keep at least one account that nobody can hold, by name. This one is

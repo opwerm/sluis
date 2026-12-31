@@ -71,12 +71,12 @@ func (o *rotateOut) flagsOfKey() string {
 // olderByPurpose says, of each purpose that --purpose takes, what becomes of what the older generations sealed. It promises no command
 // that there is not.
 var olderByPurpose = map[string]string{
-	"grant":      "nothing more is needed: a grant lives a minute",
-	"cookie":     "nothing more is needed: what an older generation sealed lasts a day at most",
-	"chain":      "nothing more is needed: a session chain that exists runs out by itself, after 90 days at most",
-	"data":       "what an older generation sealed stays under it until it is written again, and no command seals all of it again yet, so do not take an older generation away",
-	"credential": "a passkey stays under an older generation until it is written again, and no command seals them all again yet, so do not take an older generation away",
-	"evidence":   "what is recorded stays under the generation that sealed it, and an older generation of this key is never taken away",
+	"grant":  "nothing more is needed: a grant lives a minute",
+	"cookie": "nothing more is needed: what an older generation sealed lasts a day at most",
+	"chain":  "nothing more is needed: a session chain that exists runs out by itself, after 90 days at most",
+	// Of the boundary's `data` key alone: a tenant's `data` and `credential` keys have `sluis persons rewrap` (next).
+	"data":     "what an older generation sealed stays under it until it is written again, and no command seals all of it again yet, so do not take an older generation away",
+	"evidence": "what is recorded stays under the generation that sealed it, and an older generation of this key is never taken away",
 }
 
 // backupNow opens what comes next after a rotation of an evidence key: what is recorded from then on is sealed under a key that an
@@ -95,6 +95,11 @@ func (o *rotateOut) whatNext() string {
 func (o *rotateOut) next() string {
 	name, older := "store "+o.Store, fmt.Sprintf("sluis kv rewrap %s --generation %d moves the older ones", o.Store, o.Generation)
 	switch {
+	// The records of people and the passkeys of a tenant are sealed again by one command; the boundary's `data` key by none.
+	case o.Purpose == "data" && o.Tenant != "":
+		name, older = "purpose data of tenant "+o.Tenant, fmt.Sprintf("sluis persons rewrap --data-generation %d, as a person of that tenant, moves the older ones", o.Generation)
+	case o.Purpose == "credential":
+		name, older = "purpose credential of tenant "+o.Tenant, fmt.Sprintf("sluis persons rewrap --credential-generation %d, as a person of that tenant, moves the older ones", o.Generation)
 	case o.ProgramKey != "":
 		name, older = "program key "+o.ProgramKey, "the program moves the older ones when it opens and seals them again"
 	case o.Purpose != "":
