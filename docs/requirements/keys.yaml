@@ -5252,7 +5252,7 @@ requirements:
       - {kind: test-vectors, ref: "tests/testdata/signed-config/plan-pair-cases.json: which entries of least_generations are read and which are refused, by both judges with the same words"}
   - id: REQ-KEYS-381
     area: KEYS
-    statement: "key@ MUST refuse to retire a generation of a data key unless it is the lowest one, a higher one opens, least_generations is above it and the wait of its purpose has passed since a higher one was made."
+    statement: "key@ MUST refuse to retire a generation of a data key unless it is the lowest one, a higher one opens, least_generations is above it, every node of the KeyPlan has made itself a wrap of a higher one, the clock is synchronised and the wait of its purpose, at least 2 hours, has passed since a higher one was made."
     rationale: "A retired generation cannot be brought back without an archive (ADR 0115)."
     level: MUST
     source: design-decision
@@ -5269,7 +5269,7 @@ requirements:
       - {kind: integration-test, ref: "each condition alone refuses, an item without the time of its making included"}
   - id: REQ-KEYS-382
     area: KEYS
-    statement: "key@ MUST skip the wait of a retirement only when root marks a generation of the grant, cookie or chain data key as compromised."
+    statement: "key@ MUST skip the wait of a retirement, and the wraps of the other nodes and the clock that it rests on, only when root marks a generation of the grant, cookie or chain data key as compromised."
     rationale: "For these keys a forged value is the threat, and for the others an early retirement loses data (ADR 0041, ADR 0115)."
     level: MUST
     source: design-decision

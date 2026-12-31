@@ -162,6 +162,8 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 	} else {
 		out.Above, out.Far = standAbove(items, of, newest)
 		out.Finished = out.Above == 0 // said in words of its own: an answer of a release that does not look says nothing
+		_, retirable := retirementOf(of)
+		out.Undated = retirable && undated(items, of, newest)
 	}
 	fields := map[string]any{"generation": int64(newest), "already": already, "node": s.cfg.Node, "peer_uid": int64(peer)}
 	if out.Far != 0 {
@@ -180,6 +182,12 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 	out.Audited = s.auditBlocking(wctx, Event{Action: ActionStoreKeyRotate, Tenant: of.tenant, BestEffort: true, Fields: withScope(fields, of)}) == nil
 	slog.Warn("a data key was rotated", "purpose", of.purpose, "tenant", of.tenant, "key", of.scope(), "generation", newest, "already", already, "peer_uid", peer, "audited", out.Audited)
 	return connect.NewResponse(out), nil
+}
+
+// undated says that the item of the key of the generation is there and has no time of making.
+func undated(items []wrapItem, of owner, generation uint32) bool {
+	id := keyItemID(keyRef{purpose: of.purpose, generation: generation, store: of.store, program: of.program})
+	return slices.ContainsFunc(items, func(it wrapItem) bool { return it.ID == id && it.Wrap.GetMadeAt() == nil })
 }
 
 // standAbove says what has anything in the store above the newest generation, 0 when there is nothing.

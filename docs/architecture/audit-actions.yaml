@@ -462,6 +462,8 @@ actions:
       kv_store: {type: ident}
       # The key's own name, <program>.<key>, when the purpose is program.
       program_key: {type: ident}
+      # Compromised only: the nodes of the KeyPlan that had no wrap of a higher generation by themselves, separated by spaces.
+      nodes_behind: {type: text}
     example:
       entity: {name: cookie, version: "1"}
       sluis: {purpose: cookie, generation: 1, compromised: false, values_moved: false, node: node1, peer_uid: 0}

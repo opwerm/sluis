@@ -4,6 +4,7 @@ package keyd
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"sluis.id/actors/key/internal/wrap"
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
@@ -63,7 +65,7 @@ func retirable(t *testing.T) map[sealingKey]time.Duration {
 		case k.purpose == "data" && k.tenant == "":
 			out[k] = 30*24*time.Hour + time.Hour
 		default:
-			out[k] = time.Hour
+			out[k] = 2 * time.Hour
 		}
 	}
 	return out
@@ -365,7 +367,7 @@ func TestANodeThatWasAwayMakesNothingOfARetiredGeneration(t *testing.T) {
 func TestARetirementThatStoppedIsFinishedByTheSameCall(t *testing.T) {
 	k := sealingKey{purpose: "data", tenant: "acme", kind: "person", actor: "session"}
 	e, a, b, first := twoGenerations(t, k)
-	e.clock.advance(time.Hour)
+	e.clock.advance(2 * time.Hour)
 	before := e.items(k.ref(1))
 	e.store.mu.Lock()
 	e.store.writesLeft = 1
@@ -439,7 +441,7 @@ func TestARetirementTakesOneKey(t *testing.T) {
 	for _, o := range others {
 		sealed[o] = o.sealsAt(t, "another key", 1, a)
 	}
-	e.clock.advance(time.Hour)
+	e.clock.advance(2 * time.Hour)
 	if _, err := a.retire(k.retirement(1)); err != nil {
 		t.Fatal(err)
 	}
@@ -479,7 +481,7 @@ func TestTheKeyOfAStoreAndOfAProgramIsRetired(t *testing.T) {
 			plan.Recipients, plan.NodeKeys = e.plan.GetRecipients(), e.plan.GetNodeKeys()
 			plan.LeastGenerations = []*configv2alpha1.LeastGeneration{c.least}
 			e.putPlan(plan)
-			e.clock.advance(time.Hour)
+			e.clock.advance(2 * time.Hour)
 			wantNotRetired(t, e, a, "without the word", m, connect.CodeFailedPrecondition, reasonValues)
 			list := a.generations(t, &keyv2alpha1.ListKeyGenerationsRequest{Store: m.Store, ProgramKey: m.ProgramKey})
 			if !list.GetNeedsValuesMoved() || list.GetMayBeCompromised() || !strings.Contains(list.GetBeforeRetiring(), c.says) || !strings.Contains(list.GetBeforeRetiring(), "cannot see") {
@@ -534,5 +536,269 @@ func TestTheListOfGenerations(t *testing.T) {
 	}
 	if len(a.facts(ActionDataKeyRetire)) != 0 {
 		t.Error("a list made a fact of a retirement")
+	}
+}
+
+// behindTwo is two nodes and a key of which node-2 cannot open the second generation: it has no wrap of it, and its plan does not name it,
+// so it keeps sealing under the first. It returns what node-2 sealed there, after the second generation was made.
+func behindTwo(t *testing.T, k sealingKey, break2 func(*testing.T, *testEnv, keyRef, *node)) (e *testEnv, a, b *node, sealed []byte) {
+	t.Helper()
+	e = newTestEnv(t, "development")
+	a, b = e.startedNode(nodeOpts{name: "node-1"}), e.startedNode(nodeOpts{name: "node-2"})
+	k.sealsAt(t, "the first generation", 1, a, b)
+	for range 3 {
+		runPass(t, a)
+		runPass(t, b)
+	}
+	if _, err := k.rotate(a, 0); err != nil {
+		t.Fatal(err)
+	}
+	break2(t, e, k.ref(2), b)
+	// A pass of node-2 changes nothing: it has nothing to open the generation with. A wrap that does not open is an error of the pass.
+	if err := b.srv.Rewrap(context.Background()); err != nil {
+		t.Log(err)
+	}
+	sealed = k.sealsAt(t, "node-2 is behind", 1, b)
+	leastOfPurpose(e, k, 2)
+	e.clock.advance(91 * 24 * time.Hour)
+	return e, a, b, sealed
+}
+
+// noWrapFor takes away the wraps of the generation for one node.
+func noWrapFor(_ *testing.T, e *testEnv, ref keyRef, n *node) {
+	e.eachItem(ref, func(at, id string, _ *storev2alpha1.Item) {
+		if _, w, ok := parseWrapID(id); ok && w.recipient == n.srv.pairLabel {
+			delete(e.store.items, at)
+		}
+	})
+}
+
+// closedWrapFor changes the wraps of the generation for one node, so that none opens there.
+func closedWrapFor(t *testing.T, e *testEnv, ref keyRef, n *node) {
+	var ids []string
+	e.eachItem(ref, func(_, id string, _ *storev2alpha1.Item) {
+		if _, w, ok := parseWrapID(id); ok && w.recipient == n.srv.pairLabel {
+			ids = append(ids, id)
+		}
+	})
+	for _, id := range ids {
+		e.change(t, ref, id, func(w *keyv2alpha1.DataKeyWrap) { w.WrappedKey[0] ^= 1 })
+	}
+}
+
+// unlistNode takes a node out of the KeyPlan.
+func (e *testEnv) unlistNode(n *node) {
+	plan := proto.Clone(e.plan).(*configv2alpha1.KeyPlan)
+	i := slices.Index(plan.Recipients, n.srv.pairLabel)
+	plan.Recipients = slices.Delete(plan.Recipients, i, i+1)
+	plan.NodeKeys = slices.DeleteFunc(plan.NodeKeys, func(public []byte) bool {
+		p, err := wrap.ParsePairPublic(public)
+		return err == nil && p.Label() == n.srv.pairLabel
+	})
+	e.putPlan(plan)
+}
+
+// behindNodes are the names that the detail of a refusal "nodes" gives.
+func behindNodes(t *testing.T, err error) []string {
+	t.Helper()
+	var ce *connect.Error
+	if errors.As(err, &ce) {
+		for _, d := range ce.Details() {
+			if v, err := d.Value(); err == nil {
+				if m, ok := v.(*keyv2alpha1.NodesBehind); ok {
+					return m.GetNodes()
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// A node that has no wrap of a higher generation by itself holds the retirement back: it may still seal under the old one, and what it
+// seals would open nowhere. The refusal and the list name it. It goes when the node has caught up, or has left the KeyPlan.
+//
+// verifies: REQ-KEYS-381
+func TestARetirementWaitsForEveryNode(t *testing.T) {
+	for _, k := range []sealingKey{
+		{purpose: "data", tenant: "acme", kind: "person", actor: "session"},
+		{purpose: "chain", tenant: "acme", kind: "session-chain", actor: "session"},
+	} {
+		if _, known := retirable(t)[k]; !known {
+			t.Fatalf("%s is no sealing key of the tests", k)
+		}
+		for what, break2 := range map[string]func(*testing.T, *testEnv, keyRef, *node){
+			"no wrap":                   noWrapFor,
+			"a wrap that does not open": closedWrapFor,
+		} {
+			t.Run(k.String()+"/"+what, func(t *testing.T) {
+				_, a, b, sealed := behindTwo(t, k, break2)
+				m := k.retirement(1)
+				_, err := a.retire(m)
+				wantRefusalNamed(t, "node-2 is behind", err, connect.CodeFailedPrecondition, reasonNodes)
+				if got := behindNodes(t, err); !slices.Equal(got, []string{b.srv.pairLabel}) {
+					t.Errorf("the refusal names %v, want %s", got, b.srv.pairLabel)
+				}
+				row := a.generations(t, &keyv2alpha1.ListKeyGenerationsRequest{Purpose: k.purpose, Tenant: k.tenant}).GetGenerations()[0]
+				if row.GetRefused() != reasonNodes || !slices.Equal(row.GetNodesBehind(), []string{b.srv.pairLabel}) {
+					t.Errorf("the list says %v", row)
+				}
+				if err := k.open(t, b, sealed); err != nil {
+					t.Fatalf("what node-2 sealed does not open any more: %v", err)
+				}
+			})
+		}
+		t.Run(k.String()+"/its own wrap is not one", func(t *testing.T) {
+			e, a, b, _ := behindTwo(t, k, noWrapFor)
+			for range 3 {
+				runPass(t, a)
+				runPass(t, b)
+			}
+			closedWrapFor(t, e, k.ref(2), b)
+			_, err := a.retire(k.retirement(1))
+			wantRefusalNamed(t, "an own wrap with another content", err, connect.CodeFailedPrecondition, reasonNodes)
+		})
+		t.Run(k.String()+"/it catches up", func(t *testing.T) {
+			_, a, b, sealed := behindTwo(t, k, noWrapFor)
+			_, err := a.retire(k.retirement(1))
+			wantRefusalNamed(t, "behind", err, connect.CodeFailedPrecondition, reasonNodes)
+			// The next pass of node-1 gives node-2 its wrap, and that of node-2 makes its own.
+			for range 3 {
+				runPass(t, a)
+				runPass(t, b)
+			}
+			if _, err := a.retire(k.retirement(1)); err != nil {
+				t.Fatal(err)
+			}
+			if k.open(t, a, sealed) == nil {
+				t.Error("a value of the retired generation opens")
+			}
+			k.sealsAt(t, "after it", 2, a, b)
+		})
+		t.Run(k.String()+"/it leaves the plan", func(t *testing.T) {
+			e, a, b, _ := behindTwo(t, k, noWrapFor)
+			_, err := a.retire(k.retirement(1))
+			wantRefusalNamed(t, "behind", err, connect.CodeFailedPrecondition, reasonNodes)
+			e.unlistNode(b)
+			if _, err := a.retire(k.retirement(1)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// With compromised an emergency does not wait for a node that is behind, for a synchronised clock or for the wait, and the answer and
+// the fact name the node.
+//
+// verifies: REQ-KEYS-382
+func TestACompromisedRetirementNamesTheNodesBehind(t *testing.T) {
+	k := sealingKey{purpose: "chain", tenant: "acme", kind: "session-chain", actor: "session"}
+	_, a, b, _ := behindTwo(t, k, noWrapFor)
+	a.unsynced.Store(true)
+	m := k.retirement(1)
+	m.Compromised = true
+	got, err := a.retire(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.GetNodesBehind(), []string{b.srv.pairLabel}) || !got.GetAudited() {
+		t.Errorf("the answer is %v", got)
+	}
+	facts := a.facts(ActionDataKeyRetire)
+	if len(facts) != 1 || facts[0].Fields["nodes_behind"] != b.srv.pairLabel || !facts[0].BestEffort || !facts[0].Blocking {
+		t.Fatalf("the facts: %+v", facts)
+	}
+	wantRecord(t, facts[0])
+}
+
+// A full spool holds an ordinary retirement back and not a compromised one, whose answer says that the fact is not durable.
+//
+// verifies: REQ-KEYS-382
+func TestAFullSpoolDoesNotHoldACompromisedRetirement(t *testing.T) {
+	k := sealingKey{purpose: "cookie", kind: "cookie", actor: "session"}
+	e, a, _, _ := twoGenerations(t, k)
+	e.clock.advance(25 * time.Hour)
+	a.audit.fail(true)
+	wantNotRetired(t, e, a, "an ordinary one", k.retirement(1), connect.CodeUnavailable, reasonAudit)
+	m := k.retirement(1)
+	m.Compromised = true
+	got, err := a.retire(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.GetAudited() || e.items(k.ref(1)) != 0 {
+		t.Errorf("the answer is %v, %d items are left", got, e.items(k.ref(1)))
+	}
+}
+
+// The boards have no clock that runs without power. A node whose clock is not synchronised writes no time of making, the rotation says so,
+// and it retires nothing: with a clock that runs ahead a wait would be over at once.
+//
+// verifies: REQ-KEYS-381
+func TestARetirementNeedsASynchronisedClock(t *testing.T) {
+	k := sealingKey{purpose: "cookie", kind: "cookie", actor: "session"}
+	e := newTestEnv(t, "development")
+	a := e.startedNode(nodeOpts{})
+	k.sealsAt(t, "the first generation", 1, a)
+	a.unsynced.Store(true)
+	// The clock is behind.
+	e.clock.advance(-48 * time.Hour)
+	got, err := k.rotate(a, 0)
+	if err != nil || !got.GetUndated() {
+		t.Fatalf("a rotation with an unsynchronised clock: %v, %v", got, err)
+	}
+	if again, err := k.rotate(a, 2); err != nil || !again.GetUndated() {
+		t.Errorf("the same number again: %v, %v", again, err)
+	}
+	leastOfPurpose(e, k, 2)
+	// The clock runs ahead.
+	e.clock.advance(1000 * time.Hour)
+	wantNotRetired(t, e, a, "the clock is not synchronised", k.retirement(1), connect.CodeFailedPrecondition, reasonClock)
+	row := a.generations(t, &keyv2alpha1.ListKeyGenerationsRequest{Purpose: "cookie"}).GetGenerations()[0]
+	if row.GetRefused() != reasonClock || row.GetRetirableFrom() != nil {
+		t.Errorf("the list says %v", row)
+	}
+	a.unsynced.Store(false)
+	wantNotRetired(t, e, a, "no time of making", k.retirement(1), connect.CodeFailedPrecondition, reasonMadeAt)
+	got, err = k.rotate(a, 0)
+	if err != nil || got.GetUndated() || got.GetGeneration() != 3 {
+		t.Fatalf("a rotation with a synchronised clock: %v, %v", got, err)
+	}
+	wantNotRetired(t, e, a, "the wait from the dated generation", k.retirement(1), connect.CodeFailedPrecondition, reasonWait)
+	e.clock.advance(25 * time.Hour)
+	if _, err := a.retire(k.retirement(1)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The wait counts from the lowest higher generation that says when it was made: a later rotation does not start it anew.
+//
+// verifies: REQ-KEYS-381
+func TestTheWaitCountsFromTheLowestHigherGeneration(t *testing.T) {
+	k := sealingKey{purpose: "cookie", kind: "cookie", actor: "session"}
+	e, a, b, _ := twoGenerations(t, k)
+	e.clock.advance(25 * time.Hour)
+	if _, err := k.rotate(a, 0); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		runPass(t, a)
+		runPass(t, b)
+	}
+	if _, err := a.retire(k.retirement(1)); err != nil {
+		t.Fatalf("the wait from the second generation is over: %v", err)
+	}
+}
+
+// A node whose own pair the KeyPlan does not list retires nothing.
+//
+// verifies: REQ-KEYS-381
+func TestANodeThatIsNotARecipientRetiresNothing(t *testing.T) {
+	k := sealingKey{purpose: "cookie", kind: "cookie", actor: "session"}
+	e, a, b, _ := twoGenerations(t, k)
+	e.clock.advance(25 * time.Hour)
+	e.unlistNode(b)
+	wantNotRetired(t, e, b, "it is not listed", k.retirement(1), connect.CodeFailedPrecondition, reasonRecipient)
+	if _, err := a.retire(k.retirement(1)); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -372,12 +372,13 @@ type KeyAdminServiceClient interface {
 	// No declaration is needed: it takes nothing away.
 	RotateStoreKey(context.Context, *connect.Request[v2alpha1.RotateStoreKeyRequest]) (*connect.Response[v2alpha1.RotateStoreKeyResponse], error)
 	// ListKeyGenerations says which generations one data key has and what stands in the way of the retirement of each (ADR 0115). It
-	// changes nothing.
+	// writes and deletes nothing of a generation. It opens the newest one as a seal does, and the node holds to it from then on.
 	ListKeyGenerations(context.Context, *connect.Request[v2alpha1.ListKeyGenerationsRequest]) (*connect.Response[v2alpha1.ListKeyGenerationsResponse], error)
 	// RetireKeyGeneration deletes one generation of a data key: the item of the key, then its wraps (ADR 0115). What is still sealed
 	// under it cannot be opened any more, and only a restore from an archive brings the key back. key@ refuses unless it is the lowest
-	// generation there is, a higher one opens on this node, least_generations of the KeyPlan is above it and the wait of its purpose has
-	// passed since a higher one was made.
+	// generation there is, a higher one opens on this node, least_generations of the KeyPlan is above it, every node of the KeyPlan has
+	// made itself a wrap of a higher one, the clock of this node is synchronised and the wait of its purpose has passed since a higher one
+	// was made. With compromised the last three are not asked.
 	RetireKeyGeneration(context.Context, *connect.Request[v2alpha1.RetireKeyGenerationRequest]) (*connect.Response[v2alpha1.RetireKeyGenerationResponse], error)
 }
 
@@ -471,12 +472,13 @@ type KeyAdminServiceHandler interface {
 	// No declaration is needed: it takes nothing away.
 	RotateStoreKey(context.Context, *connect.Request[v2alpha1.RotateStoreKeyRequest]) (*connect.Response[v2alpha1.RotateStoreKeyResponse], error)
 	// ListKeyGenerations says which generations one data key has and what stands in the way of the retirement of each (ADR 0115). It
-	// changes nothing.
+	// writes and deletes nothing of a generation. It opens the newest one as a seal does, and the node holds to it from then on.
 	ListKeyGenerations(context.Context, *connect.Request[v2alpha1.ListKeyGenerationsRequest]) (*connect.Response[v2alpha1.ListKeyGenerationsResponse], error)
 	// RetireKeyGeneration deletes one generation of a data key: the item of the key, then its wraps (ADR 0115). What is still sealed
 	// under it cannot be opened any more, and only a restore from an archive brings the key back. key@ refuses unless it is the lowest
-	// generation there is, a higher one opens on this node, least_generations of the KeyPlan is above it and the wait of its purpose has
-	// passed since a higher one was made.
+	// generation there is, a higher one opens on this node, least_generations of the KeyPlan is above it, every node of the KeyPlan has
+	// made itself a wrap of a higher one, the clock of this node is synchronised and the wait of its purpose has passed since a higher one
+	// was made. With compromised the last three are not asked.
 	RetireKeyGeneration(context.Context, *connect.Request[v2alpha1.RetireKeyGenerationRequest]) (*connect.Response[v2alpha1.RetireKeyGenerationResponse], error)
 }
 

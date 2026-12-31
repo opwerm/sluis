@@ -34,7 +34,7 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
-# The writer reads the state of the kernel clock (adjtimex, no mode); it has no capability to set it
+# The unit reads the state of the kernel clock (adjtimex, no mode); it has no capability to set it
 ProtectClock=no
 ProtectHostname=yes
 ProtectProc=invisible

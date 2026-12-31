@@ -584,7 +584,7 @@ requirements:
     standards:
       - {id: ST-80, section: "5905", depth: Full}
     issues: [838, 867]
-    tests: [actors/writer/internal/writerd/seal_entry_test.go, actors/writer/internal/writerd/clock_linux_test.go]
+    tests: [actors/writer/internal/writerd/seal_entry_test.go, kits/go/kernelclock/clock_linux_test.go]
     verification:
       - {kind: integration-test, ref: "seal offset per batch or observed false; kernel reading, unit and sync flags (TestASealRecordsTheClockOffsetObservedForItsBatch, TestTheKernelClockObservationReadsUnitAndSyncFlags)"}
   - id: REQ-AUDIT-018

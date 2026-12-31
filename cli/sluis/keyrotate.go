@@ -39,6 +39,8 @@ type rotateOut struct {
 	Above uint32 `json:"above,omitempty"`
 	// Far is a generation more than 1024 above this one: the node passes it over, and one that runs may still seal under it. 0 when there is none.
 	Far uint32 `json:"far,omitempty"`
+	// Undated is true when the generation does not say when it was made, so that no retirement can count its wait from it.
+	Undated bool `json:"undated,omitempty"`
 }
 
 // maxLeast is the highest number that least_generations takes: key@ and store@ refuse a KeyPlan with a higher one (signed-config.md).
@@ -138,6 +140,15 @@ func (o *rotateOut) sayFar(boundary string) string {
 		"Restart key@ on a board that refuses with \"generation\", and run it there again.", o.Far, which, o.Generation)
 }
 
+// sayUndated says what to do about a generation that does not say when it was made. It is empty when it says so.
+func (o *rotateOut) sayUndated() string {
+	if !o.Undated {
+		return ""
+	}
+	return fmt.Sprintf("Generation %d does not say when it was made: the clock of the board that made it was not synchronised, or its release is older. "+
+		"No older generation can be retired by it. Synchronise the clock of the board and rotate once more.", o.Generation)
+}
+
 // notFinishedError ends a rotation whose new generation may not stay the newest one: exit 6.
 type notFinishedError struct{ says string }
 
@@ -235,7 +246,7 @@ func (a *app) rotateStoreKey(ctx context.Context, socket string, req *keyv2alpha
 		return fmt.Errorf("key rotate: %w", keyStatusError(err, socket))
 	}
 	o := &rotateOut{Store: req.GetStore(), ProgramKey: req.GetProgramKey(), Purpose: req.GetPurpose(), Tenant: req.GetTenant(), Generation: r.Msg.GetGeneration(), Already: r.Msg.GetAlready(), Audited: r.Msg.GetAudited(),
-		Finished: r.Msg.GetFinished(), Above: r.Msg.GetAbove(), Far: r.Msg.GetFar()}
+		Finished: r.Msg.GetFinished(), Above: r.Msg.GetAbove(), Far: r.Msg.GetFar(), Undated: r.Msg.GetUndated()}
 	res.Rotate = o
 	far := o.sayFar(a.boundary)
 	state := "is made"
@@ -259,11 +270,17 @@ func (a *app) rotateStoreKey(ctx context.Context, socket string, req *keyv2alpha
 		if far != "" {
 			says += "\n" + far
 		}
+		if undated := o.sayUndated(); undated != "" {
+			says += "\n" + undated
+		}
 		return notFinishedError{says}
 	}
 	res.Text = o.whatNext()
 	if far != "" {
 		res.Text += "\n" + far
+	}
+	if undated := o.sayUndated(); undated != "" {
+		res.Text += "\n" + undated
 	}
 	if !o.Audited {
 		// The text is printed only on success; a person reads what happened on standard error here.

@@ -403,3 +403,16 @@ func TestKeyRotateOfAnEvidenceKeyThatIsNotFinishedAsksForABackup(t *testing.T) {
 		})
 	}
 }
+
+// A generation without a time of making cannot be waited from: the command says what to do, and the exit code is that of the rotation.
+func TestKeyRotateSaysThatTheGenerationHasNoTime(t *testing.T) {
+	f := &fakeRotation{resp: &keyv2alpha1.RotateStoreKeyResponse{Generation: 2, Audited: true, Finished: true, Undated: true}}
+	sock := serveRotation(t, f)
+	ta := newTestApp(t)
+	if code := ta.do("key", "rotate", "--boundary", "prod", "--store", "team", "--socket", sock); code != cli.ExitOK {
+		t.Fatalf("exit %d: %s", code, ta.err.String())
+	}
+	if out := ta.out.String(); !strings.Contains(out, "does not say when it was made") || !strings.Contains(out, "rotate once more") {
+		t.Errorf("the text: %q", out)
+	}
+}

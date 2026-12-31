@@ -43,6 +43,7 @@ import (
 	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
 	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
 	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
+	"sluis.id/kits/go/kernelclock"
 	spin "sluis.id/kits/go/pinrelease"
 	"sluis.id/kits/go/registry"
 	"sluis.id/kits/go/rpc"
@@ -908,6 +909,8 @@ type node struct {
 	who    *resolver
 	cancel context.CancelFunc
 	done   chan error
+	// unsynced says that the kernel does not hold the clock of this node to be synchronised.
+	unsynced *atomic.Bool
 }
 
 // nodeOpts are the options of a node.
@@ -1005,7 +1008,12 @@ func (e *testEnv) newNode(o nodeOpts) *node {
 	if o.reloadEvery == 0 {
 		o.reloadEvery = time.Hour
 	}
+	// The clock of a node is synchronised unless a test says otherwise.
+	unsynced := &atomic.Bool{}
 	srv, err := New(Config{
+		Clock: func() kernelclock.Observation {
+			return kernelclock.Observation{Observed: true, Synced: !unsynced.Load()}
+		},
 		ReloadEvery: o.reloadEvery,
 		Boundary:    testBoundary, RunDir: runDir, StoreSocket: e.sock, DriverSocket: dsock, Node: o.name,
 		ConfigDir: e.configDir, StateDir: o.stateDir, Auditor: o.audit, Now: e.clock.now, RefusalBurst: o.refusalBurst, RefusalHourly: o.refusalHourly, RefusalTotal: o.refusalTotal, RefusalWindow: o.refusalWindow, RewrapEvery: o.rewrapEvery, TransportSocket: o.transport,
@@ -1015,7 +1023,7 @@ func (e *testEnv) newNode(o nodeOpts) *node {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	n := &node{e: e, srv: srv, driver: o.driver, audit: rec, runDir: runDir, who: &resolver{}}
+	n := &node{e: e, srv: srv, driver: o.driver, audit: rec, runDir: runDir, who: &resolver{}, unsynced: unsynced}
 	n.who.set("policy")
 	srv.serverConfig = func(c rpc.ServerConfig) rpc.ServerConfig {
 		return rpc.WithNameResolver(c, n.who.resolve)

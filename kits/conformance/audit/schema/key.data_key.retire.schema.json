@@ -151,6 +151,9 @@
       "node": {
        "$ref": "defs.schema.json#/$defs/ident"
       },
+      "nodes_behind": {
+       "$ref": "defs.schema.json#/$defs/text"
+      },
       "peer_uid": {
        "$ref": "defs.schema.json#/$defs/uint"
       },

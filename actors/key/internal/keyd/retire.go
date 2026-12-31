@@ -1,6 +1,7 @@
 package keyd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -20,8 +21,13 @@ import (
 
 // The retirement of one generation of a data key, which root on a node starts (ADR 0115). It deletes the item of the key and then its
 // wraps, and nothing brings them back but a restore from an archive. So it is refused unless all of this holds: it is the lowest
-// generation that has an item, a higher one opens on this node, least_generations of the KeyPlan is above it, and the wait of its
-// purpose has passed since a higher one was made.
+// generation that has an item, a higher one opens on this node, least_generations of the KeyPlan is above it, every node of the plan
+// has made itself a wrap of a higher one, the clock of this node is synchronised, and the wait of its purpose has passed since a higher
+// one was made.
+//
+// A node that cannot open a higher generation keeps sealing under the old one, and what it sealed would open nowhere after the deletion.
+// The wrap that a node made for itself says that it has opened the higher one. compromised does not ask for the last three conditions:
+// what those keys seal only ends sign-ins, and an emergency does not wait for a node that is gone.
 //
 // The deletion of the item of the key comes first. No node makes a wrap of a key without it (rewrapOne; every write of a pass is guarded
 // by it), and no node opens one (openOwn). What a node has cached it drops at its next pass, or when the entry ends. The number is not
@@ -38,11 +44,13 @@ const (
 	reasonLeast       = "least"       // least_generations of the KeyPlan is not above it
 	reasonWait        = "wait"        // the wait of the purpose is not over
 	reasonMadeAt      = "made-at"     // no higher generation says when it was made
+	reasonNodes       = "nodes"       // a node of the KeyPlan has no wrap of a higher generation by itself
+	reasonClock       = "clock"       // the clock of this node is not synchronised
 )
 
 // The waits of ADR 0115: how long after a higher generation was made a value of the older one may still be in use.
 const (
-	drainShort    = time.Hour                   // what is sealed again, and grants
+	drainShort    = 2 * time.Hour               // what is sealed again, and grants: twice the longest time a key is cached
 	drainCookie   = 25 * time.Hour              // what `cookie` seals lasts a day at most
 	drainChain    = 90*24*time.Hour + time.Hour // no chain outlives 90 days
 	drainBoundary = 30*24*time.Hour + time.Hour // `data` of the boundary: the longest PendingEnrolment
@@ -173,9 +181,76 @@ func (s *Server) waitFrom(g generationItems, generation, newest uint32) (time.Ti
 	return time.Time{}, false
 }
 
+// clockSynced says whether the kernel holds the clock of this node to be synchronised.
+func (s *Server) clockSynced() bool {
+	o := s.clock()
+	return o.Observed && o.Synced
+}
+
+// reached is how far each node of the KeyPlan has come: the generations of which it made itself a wrap.
+type reached struct {
+	nodes  []recipient
+	names  map[string]string
+	newest map[string]uint32 // by label: the highest generation, at least the least one, of which the node has its own wrap
+}
+
+// behind names the nodes that have no wrap of their own of a generation above this one, sorted.
+func (r reached) behind(generation uint32) (out []string) {
+	for _, n := range r.nodes {
+		if r.newest[n.label] > generation {
+			continue
+		}
+		out = append(out, cmp.Or(r.names[n.label], n.label))
+	}
+	slices.Sort(out)
+	return out
+}
+
+// reachedBy looks at the generations from the highest one down to least, until every node of the plan is found: the wrap has to be at
+// the address of the node by itself, and to carry the check of a holder of the data key. A generation that this node does not open is
+// passed over, which leaves a node behind and never lets one through.
+func (s *Server) reachedBy(ctx context.Context, of owner, g generationItems, least uint32, set recipientSet) (reached, error) {
+	out := reached{names: set.names, newest: map[string]uint32{}}
+	for _, r := range set.wrap {
+		if r.node {
+			out.nodes = append(out.nodes, r)
+		}
+	}
+	missing := slices.Clone(out.nodes)
+	for _, h := range slices.Backward(g.sorted) {
+		if least == 0 || h < least || len(missing) == 0 { // with no least generation nothing is retired at all
+			break
+		}
+		k := g.all[h]
+		ref := keyRef{tenant: of.tenant, purpose: of.purpose, generation: h, store: of.store, program: of.program}
+		if !k.made() || !slices.ContainsFunc(missing, func(n recipient) bool { _, ok := k.of(ref, n.label, n.label); return ok }) {
+			continue
+		}
+		key, err := s.openOwn(ctx, ref)
+		switch {
+		case connect.CodeOf(err) == connect.CodeUnavailable:
+			clear(key)
+			return reached{}, err
+		case err != nil:
+			clear(key)
+			continue
+		}
+		genuine := s.genuine(ref, key, k)
+		clear(key)
+		missing = slices.DeleteFunc(missing, func(n recipient) bool {
+			_, ok := genuine.of(ref, n.label, n.label)
+			if ok {
+				out.newest[n.label] = h
+			}
+			return ok
+		})
+	}
+	return out, nil
+}
+
 // standsInTheWay says why the generation may not be retired now, "" when nothing does but what the operator has to say (values).
 // newest is the newest generation that this node opened in this call, and least the one of the KeyPlan.
-func (s *Server) standsInTheWay(r retirement, g generationItems, generation, newest, least uint32, compromised bool) (code connect.Code, reason, path string) {
+func (s *Server) standsInTheWay(r retirement, g generationItems, have reached, generation, newest, least uint32, compromised bool) (code connect.Code, reason, path string) {
 	switch {
 	case g.sorted[0] != generation:
 		return connect.CodeFailedPrecondition, reasonOrder, "generation"
@@ -188,6 +263,10 @@ func (s *Server) standsInTheWay(r retirement, g generationItems, generation, new
 		return connect.CodeUnavailable, reasonWrap, ""
 	case compromised:
 		return 0, "", ""
+	case len(have.behind(generation)) > 0:
+		return connect.CodeFailedPrecondition, reasonNodes, "keyplan.node_keys"
+	case !s.clockSynced():
+		return connect.CodeFailedPrecondition, reasonClock, ""
 	}
 	from, known := s.waitFrom(g, generation, newest)
 	switch {
@@ -207,7 +286,8 @@ func reasonOf(err error) string {
 	return reasonStore
 }
 
-// ListKeyGenerations says which generations a data key has, and what stands in the way of the retirement of each. It writes nothing.
+// ListKeyGenerations says which generations a data key has, and what stands in the way of the retirement of each. It writes and deletes
+// nothing of a generation. It opens the newest one as a seal does, and this node holds to it from then on (openNewest).
 func (s *Server) ListKeyGenerations(ctx context.Context, req *connect.Request[keyv2alpha1.ListKeyGenerationsRequest]) (*connect.Response[keyv2alpha1.ListKeyGenerationsResponse], error) {
 	of, wrong, field := rotated(req.Msg)
 	refuse := func(code connect.Code, reason, path string) error {
@@ -237,8 +317,15 @@ func (s *Server) ListKeyGenerations(ctx context.Context, req *connect.Request[ke
 		return nil, refuse(connect.CodeUnavailable, reasonOf(err), "")
 	}
 	r, retirable := retirementOf(of)
+	least := s.plannedLeast(of)
+	var nodes reached
+	if retirable {
+		if nodes, err = s.reachedBy(ctx, of, have, least, set); err != nil {
+			return nil, refuse(connect.CodeUnavailable, reasonOf(err), "")
+		}
+	}
 	out := &keyv2alpha1.ListKeyGenerationsResponse{
-		Newest: newest, LeastGeneration: s.plannedLeast(of), NeedsValuesMoved: r.values, MayBeCompromised: r.compromise, BeforeRetiring: r.before,
+		Newest: newest, LeastGeneration: least, NeedsValuesMoved: r.values, MayBeCompromised: r.compromise, BeforeRetiring: r.before,
 	}
 	if !retirable {
 		out.BeforeRetiring = "A generation of the " + of.purpose + " key is never retired."
@@ -258,7 +345,10 @@ func (s *Server) ListKeyGenerations(ctx context.Context, req *connect.Request[ke
 			if from, known := s.waitFrom(have, g, newest); known {
 				row.RetirableFrom = timestamppb.New(from.Add(r.wait))
 			}
-			_, row.Refused, row.RefusedPath = s.standsInTheWay(r, have, g, newest, out.LeastGeneration, false)
+			_, row.Refused, row.RefusedPath = s.standsInTheWay(r, have, nodes, g, newest, least, false)
+			if row.Refused == reasonNodes {
+				row.NodesBehind = nodes.behind(g)
+			}
 		}
 		out.Generations = append(out.Generations, row)
 	}
@@ -324,22 +414,38 @@ func (s *Server) RetireKeyGeneration(ctx context.Context, req *connect.Request[k
 	if err != nil {
 		return nil, refuse(connect.CodeUnavailable, reasonOf(err), "")
 	}
-	if code, reason, path := s.standsInTheWay(r, have, generation, newest, s.plannedLeast(of), m.GetCompromised()); reason != "" {
-		return nil, refuse(code, reason, path)
+	least := s.plannedLeast(of)
+	nodes, err := s.reachedBy(wctx, of, have, least, set)
+	if err != nil {
+		return nil, refuse(connect.CodeUnavailable, reasonOf(err), "")
+	}
+	if code, reason, path := s.standsInTheWay(r, have, nodes, generation, newest, least, m.GetCompromised()); reason != "" {
+		err := refuse(code, reason, path)
+		if reason == reasonNodes {
+			err = withNodes(err, nodes.behind(generation))
+		}
+		return nil, err
 	}
 	if r.values && !m.GetValuesMoved() {
 		return nil, refuse(connect.CodeFailedPrecondition, reasonValues, "values_moved")
 	}
 	peer, _ := adminPeerOf(ctx)
-	// Durable before the first deletion: what cannot be undone does not happen without its fact.
+	// Durable before the first deletion: what cannot be undone does not happen without its fact. A compromised key is the exception: it
+	// goes also while the spool of the audit transport is full, and the loss of the fact is counted, as for a rotation.
 	fields := map[string]any{
 		"purpose": of.purpose, "generation": int64(generation), "compromised": m.GetCompromised(), "values_moved": m.GetValuesMoved(),
 		"node": s.cfg.Node, "peer_uid": int64(peer),
 	}
-	if err := s.auditBlocking(wctx, Event{Action: ActionDataKeyRetire, Tenant: of.tenant, Fields: withScope(fields, of)}); err != nil {
+	if m.GetCompromised() {
+		if out.NodesBehind = nodes.behind(generation); len(out.NodesBehind) > 0 {
+			fields["nodes_behind"] = strings.Join(out.NodesBehind, " ")
+		}
+	}
+	err = s.auditBlocking(wctx, Event{Action: ActionDataKeyRetire, Tenant: of.tenant, BestEffort: m.GetCompromised(), Fields: withScope(fields, of)})
+	if err != nil && !m.GetCompromised() {
 		return nil, refuse(connect.CodeUnavailable, reasonAudit, "")
 	}
-	out.Audited = true
+	out.Audited = err == nil
 	deleted, err := s.deleteGeneration(wctx, of, generation, newest)
 	out.ItemsDeleted = uint32(deleted) //nolint:gosec // G115: at most retireRounds writes of a batch
 	s.forget(ref)
@@ -349,8 +455,19 @@ func (s *Server) RetireKeyGeneration(ctx context.Context, req *connect.Request[k
 		return nil, refuse(connect.CodeUnavailable, reasonStore, "")
 	}
 	slog.Warn("a generation of a data key was retired", "purpose", of.purpose, "tenant", of.tenant, "key", of.scope(), "generation", generation,
-		"deleted", deleted, "compromised", m.GetCompromised(), "peer_uid", peer)
+		"deleted", deleted, "compromised", m.GetCompromised(), "nodes_behind", out.NodesBehind, "peer_uid", peer, "audited", out.Audited)
 	return connect.NewResponse(out), nil
+}
+
+// withNodes adds the names of the nodes that are behind to a refusal.
+func withNodes(err error, names []string) error {
+	var ce *connect.Error
+	if errors.As(err, &ce) {
+		if detail, derr := connect.NewErrorDetail(&keyv2alpha1.NodesBehind{Nodes: names}); derr == nil {
+			ce.AddDetail(detail)
+		}
+	}
+	return err
 }
 
 // forget drops what this node holds of one generation of a data key.

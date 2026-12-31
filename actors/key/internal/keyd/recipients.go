@@ -50,6 +50,8 @@ type recipientSet struct {
 	withdrawn bool
 	// pairs is the pairs of the plan, for a look at who was withdrawn since (lookAgain).
 	pairs spin.PlanPairs
+	// names is the name in the slot map of each node that has one, by the label of its pair.
+	names map[string]string
 	// events are the audit facts of problems this process has not reported yet. The caller emits them, and not
 	// while it holds loadMu: a slow transport must not hold up the loading of keys.
 	events []Event
@@ -109,7 +111,7 @@ func (s *Server) recipients(ctx context.Context) (recipientSet, error) {
 	if err != nil {
 		return recipientSet{}, unavailable(reasonStore)
 	}
-	set := recipientSet{list: list, pairs: pairs}
+	set := recipientSet{list: list, pairs: pairs, names: slotNames(plan, pairs)}
 	if set.makers, err = s.planMakers(plan); err != nil {
 		return recipientSet{}, err
 	}
@@ -150,6 +152,19 @@ func (s *Server) recipients(ctx context.Context) (recipientSet, error) {
 	s.withdraw(&set, out)
 	slices.SortFunc(set.wrap, func(a, b recipient) int { return strings.Compare(a.label, b.label) })
 	return set, nil
+}
+
+// slotNames is the name in the slot map of each node of the plan, by the label of its pair.
+func slotNames(plan *configv2alpha1.KeyPlan, pairs spin.PlanPairs) map[string]string {
+	out := map[string]string{}
+	for _, n := range plan.GetSlotMap() {
+		for _, k := range n.GetSlots() {
+			if p, listed := pairs.NodeOf(k.GetPublicKey()); listed && k.GetPurpose() == wrappingPurpose {
+				out[p.Label] = n.GetNode()
+			}
+		}
+	}
+	return out
 }
 
 // certificate is a wrapping KeyCertificate that parses, with the thumbprint of its key.

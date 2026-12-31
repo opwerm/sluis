@@ -136,10 +136,17 @@ func (c *cache) newestOf(of owner) (uint32, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	n, ok := c.newest[of]
-	if !ok || n.generation == 0 || !c.now().Before(n.expires) {
+	if !ok || n.generation == 0 || pastOnEitherClock(c.now(), n.expires) {
 		return 0, false // 0 is a key of which the pass could take no generation
 	}
 	return n.generation, true
+}
+
+// pastOnEitherClock says whether at has come. A time.Time of this process is compared by the monotonic clock, which stands still while
+// a machine is suspended or paused, so the wall clock is asked too: what a node knows of the newest generation does not outlive the wait
+// of a retirement because the node slept.
+func pastOnEitherClock(now, at time.Time) bool {
+	return !now.Before(at) || !now.Round(0).Before(at.Round(0))
 }
 
 // openedOf is the highest generation of the key of an owner that this process has opened, 0 when none. One that was too

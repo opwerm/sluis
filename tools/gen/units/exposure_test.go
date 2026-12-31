@@ -52,6 +52,8 @@ var baseline = map[string]string{
 // baselineExceptions are the lines that one unit has with another value, with the reason in the unit's own comment (units.go, harden).
 var baselineExceptions = map[string]map[string]string{
 	"sluis-writer@.service": {"ProtectClock": "no", "SystemCallFilter": "@system-service adjtimex"},
+	"sluis-key@.service":    {"ProtectClock": "no", "SystemCallFilter": "@system-service adjtimex"},
+	CardKeyUnitFile:         {"ProtectClock": "no", "SystemCallFilter": "@system-service adjtimex"},
 }
 
 // maxExposure is the highest exposure score of a unit, in tenths as `systemd-analyze security --threshold=` takes it (6 is 0.6):
@@ -74,8 +76,8 @@ var exposureExceptions = map[string]struct {
 	"sluis-exchange@.service":                 {15, "fetches the keys of the issuers of a proof"},
 	"sluis-exporter@.service":                 {15, "has the egress class of its destinations"},
 	"sluis-indexer@.service":                  {15, "has the egress classes of a remote blob and search engine"},
-	"sluis-key@.service":                      {15, "has the egress class of a cloud key service"},
-	CardKeyUnitFile:                           {15, "is sluis-key@.service with the card driver"},
+	"sluis-key@.service":                      {17, "has the egress class of a cloud key service, and reads the state of the kernel clock (adjtimex)"},
+	CardKeyUnitFile:                           {17, "is sluis-key@.service with the card driver"},
 	"sluis-programs@.service":                 {15, "binds its own TCP port until systemd hands the port over (ADR 0110)"},
 	"sluis-reader@.service":                   {15, "has the egress classes of a remote blob and search engine"},
 	"sluis-session@.service":                  {15, "fetches the documents of clients"},
@@ -329,7 +331,7 @@ func TestTheExposureCheckSeesAWeakerUnit(t *testing.T) {
 	for name, line := range map[string]string{
 		"sluis-entry@.service":               "PrivateNetwork=yes\n",
 		"sluis-drv-key-yubikey-piv@.service": "SystemCallFilter=@system-service\n",
-		CardKeyUnitFile:                      "SystemCallFilter=@system-service\n",
+		CardKeyUnitFile:                      "SystemCallFilter=@system-service adjtimex\n",
 		"sluis-writer@.service":              "CapabilityBoundingSet=\n",
 	} {
 		weaker := strings.Replace(files[name], line, "", 1)

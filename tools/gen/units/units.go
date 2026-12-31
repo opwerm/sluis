@@ -1039,7 +1039,7 @@ func actorUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 		return "", "", "", err
 	}
 	b.blank()
-	b.harden(len(a.Egress) == 0 && !spec.Listens, noExec, a.Name == "writer")
+	b.harden(len(a.Egress) == 0 && !spec.Listens, noExec, a.Name == "writer" || a.Name == "key")
 	if spec.Listens {
 		b.line("# It binds its own port until systemd hands the port over (ADR 0110); an allowed bind wins over the denied ones")
 		b.line("SocketBindAllow=tcp")
@@ -1277,8 +1277,8 @@ func driverUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 	return header + b.String(), sys, "", nil
 }
 
-// harden is the hardening of PLAN.md section 6 and ADR 0003. readsClock is the one exception, for the unit that reads the
-// kernel clock's state (the writer). Without egress a unit has no network at all.
+// harden is the hardening of PLAN.md section 6 and ADR 0003. readsClock is the one exception, for the units that read the
+// kernel clock's state (the writer, and key@). Without egress a unit has no network at all.
 //
 // Every unit carries SocketBindDeny=any, which asks systemd to deny a bind of a TCP or UDP port (REQ-ISO-095). The Unix sockets of the
 // platform are not affected, and neither is a connection out, so an adapter with egress still connects. One actor allows itself TCP
@@ -1305,10 +1305,10 @@ func (b *unitText) harden(noNetwork bool, noExec []string, readsClock bool) {
 	b.line("ProtectKernelLogs=yes")
 	b.line("ProtectControlGroups=yes")
 	if readsClock {
-		// The writer asks the kernel how well its clock is disciplined (adjtimex with no mode, which changes nothing) for
-		// its seal entry and to know when it may trust the clock. ProtectClock=yes would deny the call; with the empty
-		// capability set above the unit still cannot set the clock.
-		b.line("# The writer reads the state of the kernel clock (adjtimex, no mode); it has no capability to set it")
+		// The unit asks the kernel how well its clock is disciplined (adjtimex with no mode, which changes nothing): the writer
+		// for its seal entry, key@ before it writes or counts from the time of making of a data key. ProtectClock=yes would deny
+		// the call; with the empty capability set above the unit still cannot set the clock.
+		b.line("# The unit reads the state of the kernel clock (adjtimex, no mode); it has no capability to set it")
 		b.line("ProtectClock=no")
 	} else {
 		b.line("ProtectClock=yes")
