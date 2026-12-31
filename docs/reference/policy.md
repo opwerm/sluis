@@ -1018,7 +1018,7 @@ The rules for KV and for the keys of programs have no vectors here; the tests of
 
 ## What `sluis config check` checks
 
-Offline, on the config documents of a boundary ([Commands](/reference/cli/#sluis-config-check-and-explain)); the snapshot validation of [Config documents](/reference/signed-config/#the-snapshot) makes the same checks when store@ loads:
+Offline, on the config documents of a boundary ([Commands](/reference/cli/#sluis-config-check-and-explain)). Two programs judge the set, each with its own code. store@'s rules, which the snapshot validation of [Config documents](/reference/signed-config/#the-snapshot) runs when store@ loads, check what the documents say about each other. `policy`'s own build compiles the rules against the schema and the vocabulary; store@ does not do that when it loads, so `config check` runs it too, in the line `policy`. A set that this line refuses would be refused by a running `policy` at its reload, which keeps the old rules, and at its next start, when it does not start. Between them they check:
 
 - every policy document parses, and the set validates against the schema;
 - every policy and template has a unique `@id`, and every `@step_up` is on a `forbid` and holds well-formed `acr_values` and `max_age`;

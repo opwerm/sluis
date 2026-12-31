@@ -11,9 +11,11 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use buffa::Message as _;
 use sluis_kit::Client;
 use sluis_proto::sluis::config::v2alpha1 as pb;
-use sluis_store::{Error, Item, Kind, Store};
+use sluis_proto::sluis::store::v2alpha1 as sv;
+use sluis_store::{Error, Item, Kind, Store, segment_of};
 
 use crate::audit;
 use crate::engine::{Engine, Inputs, LoadError, PolicyDoc};
@@ -189,36 +191,103 @@ impl StoreSource {
         let stores = all(&self.kv_stores).await?;
         // No document means that nobody gets a key, so its absence is no fault.
         let targets = all(&self.mint_targets).await?;
-        Ok(Inputs {
-            boundary: self.boundary.clone(),
-            policies: policies
-                .into_iter()
-                .map(|i| PolicyDoc {
-                    file: i.id,
-                    cedar: i.value.cedar,
-                })
-                .collect(),
-            vocabulary: vocab.value.document,
-            // planned: the links of the operator and tenant layers (PolicyLink,
-            // PredefinedPolicyLink) come with their first writer, exchange (#892).
-            links: Vec::new(),
-            stores: stores
-                .into_iter()
-                .map(|i| (i.id, i.value.groups.into_iter().collect()))
-                .collect(),
-            trust_domain: boundary.value.trust_domain,
-            programs: programs
-                .into_iter()
-                .map(|i| (i.id, program(i.value)))
-                .collect(),
-            // A target of a type that this build does not know has no adapter, and is denied as one that nobody named.
-            targets: targets
-                .into_iter()
-                .filter(|i| i.value.r2.is_set())
-                .map(|i| (i.id, R2_HOLDER))
-                .collect(),
-        })
+        Ok(inputs(
+            &self.boundary,
+            vocab.value,
+            &boundary.value,
+            by_id(programs),
+            by_id(policies),
+            by_id(stores),
+            by_id(targets),
+        ))
     }
+}
+
+fn by_id<K: Kind<Id = String>>(items: Vec<Item<K>>) -> Vec<(String, K::Value)> {
+    items.into_iter().map(|i| (i.id, i.value)).collect()
+}
+
+/// The inputs of a set, from the messages of the kinds that were read.
+fn inputs(
+    boundary: &str,
+    vocabulary: pb::GrantVocabulary,
+    boundary_document: &pb::Boundary,
+    programs: Vec<(String, pb::ProgramKeys)>,
+    policies: Vec<(String, pb::Policy)>,
+    stores: Vec<(String, pb::KvStore)>,
+    targets: Vec<(String, pb::InstallationMinterTarget)>,
+) -> Inputs {
+    Inputs {
+        boundary: boundary.to_owned(),
+        policies: policies
+            .into_iter()
+            .map(|(file, v)| PolicyDoc {
+                file,
+                cedar: v.cedar,
+            })
+            .collect(),
+        vocabulary: vocabulary.document,
+        // planned: the links of the operator and tenant layers (PolicyLink,
+        // PredefinedPolicyLink) come with their first writer, exchange (#892).
+        links: Vec::new(),
+        stores: stores
+            .into_iter()
+            .map(|(id, v)| (id, v.groups.into_iter().collect()))
+            .collect(),
+        trust_domain: boundary_document.trust_domain.clone(),
+        programs: programs
+            .into_iter()
+            .map(|(id, v)| (id, program(v)))
+            .collect(),
+        // A target of a type that this build does not know has no adapter, and is denied as one that nobody named.
+        targets: targets
+            .into_iter()
+            .filter(|(_, v)| v.r2.is_set())
+            .map(|(id, _)| (id, R2_HOLDER))
+            .collect(),
+    }
+}
+
+/// The items of the kind `K` among `served`, decoded as store@'s client decodes them.
+fn served_of<K: Kind>(served: &sv::ListResponse) -> Result<Vec<(String, K::Value)>, Unavailable> {
+    let segment = segment_of(K::NAME);
+    served
+        .items
+        .iter()
+        .filter_map(|i| i.address.as_option().map(|a| (a, &i.value)))
+        .filter(|(a, _)| a.kind == segment)
+        .map(|(a, value)| {
+            K::Value::decode_from_slice(value)
+                .map(|v| (a.id.clone(), v))
+                .map_err(|_| failed(K::NAME, &Error::Decode))
+        })
+        .collect()
+}
+
+/// The one item of a singleton kind among `served`, as [`StoreSource::fetch`] gets it.
+fn served_default<K: Kind>(served: &sv::ListResponse) -> Result<K::Value, Unavailable> {
+    served_of::<K>(served)?
+        .into_iter()
+        .find(|(id, _)| id == "default")
+        .map(|(_, v)| v)
+        .ok_or_else(|| failed(K::NAME, &Error::NotFound))
+}
+
+/// [`StoreSource::fetch`] over items that were handed over instead of asked for: what `policy check --items` builds from.
+///
+/// # Errors
+///
+/// [`Unavailable`] when a document that policy needs is not among them, or is not its kind's message.
+pub fn from_served(boundary: &str, served: &sv::ListResponse) -> Result<Inputs, Unavailable> {
+    Ok(inputs(
+        boundary,
+        served_default::<VocabularyKind>(served)?,
+        &served_default::<BoundaryKind>(served)?,
+        served_of::<ProgramKeysKind>(served)?,
+        served_of::<PolicyKind>(served)?,
+        served_of::<KvStoreKind>(served)?,
+        served_of::<MintTargetKind>(served)?,
+    ))
 }
 
 /// What one pass of the reload did.

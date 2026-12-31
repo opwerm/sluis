@@ -71,7 +71,8 @@ const (
 // configuration check runs store@'s own rules"). It validates the bootstrap file and the signed config documents in
 // DIR with store@'s own code: it runs the store executable as a helper, `store check --validate DIR`, so that the
 // check and store@ cannot disagree, and maps the helper's checks to the exit codes of cli.md: 0 when every check
-// passes, 3 when one fails, 1 when the helper cannot run.
+// passes, 3 when one fails, 1 when the helper cannot run. The line `policy` is policy@'s own build of the set
+// (configcheckpolicy.go).
 func (a *app) configCheckCommand() command {
 	var bootstrap, helper string
 	var runtimeKind, against optionalString
@@ -134,7 +135,7 @@ func (a *app) runStore(ctx context.Context, name, dir, bootstrap, helper string,
 	if err != nil {
 		return nil, 0, "", err
 	}
-	if err := a.sameRelease(ctx, path); err != nil {
+	if err := a.sameRelease(ctx, path, "store"); err != nil {
 		return nil, 0, "", err
 	}
 	var out, stderr bytes.Buffer
@@ -180,7 +181,11 @@ func (a *app) configCheck(ctx context.Context, dir, bootstrap, helper, runtimeKi
 	if err := json.Unmarshal(stdout, &out); err != nil || len(out.Checks) == 0 {
 		return fmt.Errorf("the store helper %s printed no checks: is it the store executable of this release?", path)
 	}
-	return a.finishChecks(out.Checks, code, res)
+	line, code, err := a.policyLine(ctx, dir, bootstrap, path, out.Checks, code)
+	if err != nil {
+		return err
+	}
+	return a.finishChecks(append(out.Checks, line), code, res)
 }
 
 // finishChecks puts the checks of the helper into the result and maps them to the outcome: nil when every check
@@ -246,25 +251,26 @@ func (a *app) findHelper(flagValue string) (string, error) {
 
 // sameRelease refuses a helper of another release: the rules are the release's, so a store of another version would
 // check another set of rules than the store@ the config is for (ADR 0013, "One version": every artifact of a release
-// carries the same version). It reads `store version --output json`.
-func (a *app) sameRelease(ctx context.Context, path string) error {
+// carries the same version). It reads `<name> version --output json`; name is store, or policy, whose build judges the
+// access rules (configcheckpolicy.go).
+func (a *app) sameRelease(ctx context.Context, path, name string) error {
 	var stdout bytes.Buffer
 	cmd := exec.CommandContext(ctx, path, "version", "--output", "json")
 	cmd.Stdout = &limited{w: &stdout, n: helperOutputMax}
 	cmd.Env = []string{}
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("the store helper %s did not print its version: %w", path, err)
+		return fmt.Errorf("the %s helper %s did not print its version: %w", name, path, err)
 	}
 	var v struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`
 	}
-	if err := json.Unmarshal(stdout.Bytes(), &v); err != nil || v.Name != "store" || v.Version == "" {
-		return fmt.Errorf("the helper %s is not the store executable: it printed no store version", path)
+	if err := json.Unmarshal(stdout.Bytes(), &v); err != nil || v.Name != name || v.Version == "" {
+		return fmt.Errorf("the helper %s is not the %s executable: it printed no %s version", path, name, name)
 	}
 	if want := a.release(); v.Version != want {
-		return fmt.Errorf("the store helper %s is version %s and this sluis is %s: config check needs the store "+
-			"executable of the same release", path, v.Version, want)
+		return fmt.Errorf("the %s helper %s is version %s and this sluis is %s: config check needs the %s "+
+			"executable of the same release", name, path, v.Version, want, name)
 	}
 	return nil
 }
