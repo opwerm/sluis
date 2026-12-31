@@ -86,6 +86,11 @@ program ── the key ──> R2
    };
    ```
 
+   **Name the action, and name the cluster.** Two rules are easy to write too wide:
+
+   - A `permit` that leaves the action open and leaves room for a workload and a target, such as `permit (principal is Workload, action, resource)` or one over `resource in Boundary::"…"`, would also give out keys. Where the installation has a target, **such a rule refuses the whole configuration.** A rule that names `Action::"credential.mint"` says that it means it, however wide it is otherwise.
+   - A rule that does not say `principal.cluster` lets in the service account of that namespace and name **of every cluster that `ExchangeTrust` trusts**, not only yours. Nothing refuses it: always write `principal has cluster && principal.cluster == "…"`.
+
 ### What the program needs
 
 A projected ServiceAccount token with the audience that `ExchangeTrust` names, and two variables:
