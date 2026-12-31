@@ -355,7 +355,7 @@ It exits 0 when the generation is retired, when it was gone already, and for a d
 | `clock` | The clock of this node is not synchronised | Synchronise it, and run the command again |
 | `wait` | The wait is not over | Wait until the time that `key generations` names |
 | `made-at` | No higher generation says when it was made, or the message names a node that does not say when it took one | Rotate once more, and wait from then. A named node writes the time at a later pass, once its clock is synchronised |
-| `values` | `--values-moved` is missing | Give it only when the values are moved |
+| `values` | `--values-moved` is missing | Give it only when the values are moved. For the `data` and `credential` keys of a tenant, [`sluis persons rewrap`](#after-a-new-generation-of-a-data-key) moves the records of its people |
 | `recipient` | The `KeyPlan` does not list this node | Run it on a node that it lists |
 
 Exit 1 is everything else, and the command says whether anything was deleted: nothing when the audit fact could not be made durable or no higher generation opens (`wrap`). With `--compromised` the deletion does not wait for the audit fact, and exit 1 then says that the generation is gone and that the fact may be lost. **When it did not finish,** some items may be deleted and some not: run the same command again, with the same flags. The same holds when it was stopped before it said how it ended.

@@ -48,7 +48,17 @@ sluis kv rewrap dev --generation 2
 store dev: 14 versions seen, 14 rewrapped, generation 2
 ```
 
-It must end without an error. Who moves the values of another key is under [The other keys](#the-other-keys).
+It must end without an error.
+
+**The `data` and `credential` keys of a tenant** hold the records of its people. As an operator of that tenant, with the generations that step 2 printed:
+
+```bash
+sluis persons rewrap --data-generation 2 --credential-generation 2
+```
+
+Give only the flag of a key that you rotated. [`sluis persons rewrap`](/reference/cli/#after-a-new-generation-of-a-data-key) seals the holds, the people, their upstream links and their names (`data`) and their passkeys (`credential`) again. **When it reports records as changed or unreadable, or ends with an error, do not retire yet.** It covers one tenant for each call, the one you signed in to, and not the kinds of record that no code writes yet.
+
+Who moves the values of another key is under [The other keys](#the-other-keys).
 
 ## 4. Name the generation in the KeyPlan
 
@@ -93,7 +103,7 @@ generation 2  made 2026-12-31T10:00:00Z
 
 A node whose clock was not synchronised then, or that ran an older release, has no time yet: the retirement is refused (`made-at`, and it names the node). It writes the time at a later pass, once its clock is synchronised, and the wait counts from there.
 
-When the wait is over, **run the rewrap of step 3 once more.** A node that had not heard of the new generation can have written under the old one in the meantime. The run must end without an error, under generation 2, with `0 rewrapped`. When it moved something, run it again until it moves nothing.
+When the wait is over, **run the rewrap of step 3 once more.** A node that had not heard of the new generation can have written under the old one in the meantime. The run must end without an error, under generation 2, with `0 rewrapped`; `sluis persons rewrap` says `0 sealed again`, with no record changed or unreadable. When it moved something, run it again until it moves nothing.
 
 ## 6. Retire
 
@@ -122,7 +132,7 @@ store dev: generation 1 is retired, 4 items deleted.
 A restore from an archive that is older than this brings it back: retire it again then.
 ```
 
-**`--values-moved` is your statement, and nothing checks it.** For a store it rests on the last run of step 5: no error, the newest generation, nothing rewrapped.
+**`--values-moved` is your statement, and nothing checks it.** For a store, and for the `data` and `credential` keys of a tenant, it rests on the last run of step 5: no error, the newest generation, nothing sealed again.
 
 A script has no terminal and gives `--confirm-generation 1` in place of typing. When the command stops before it says how it ended, **run the same command again**: it deletes what is left.
 
@@ -171,7 +181,7 @@ Name the key with `--program-key PROGRAM.KEY`, or with `--purpose PURPOSE` and, 
 | `grant`, `cookie`, `chain` | Nobody: they run out within the wait | Not asked |
 | A KV store | `sluis kv rewrap` | The last run: no error, the newest generation, nothing rewrapped |
 | A key of a program | The program seals its own again | The program's own confirmation |
-| `data` of a tenant, `credential` | The person records and passkeys: the command for this comes with a later change | Your own knowledge of every kind of record under the key. Until the values can be moved, leave the old generation in place |
+| `data` of a tenant, `credential` | `sluis persons rewrap`, for the records of people and the passkeys of one tenant | The last run of step 5: exit 0, nothing changed or unreadable, nothing sealed again. And your own knowledge that no other kind of record is under the key: the command covers none that no code writes yet |
 | `data` of the boundary | Nothing moves them today | That no value of the boundary is under it |
 | `evidence` | Never moved | A generation of `evidence` is never retired |
 

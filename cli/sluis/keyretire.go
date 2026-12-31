@@ -160,7 +160,11 @@ func (a *app) nextOf(k *keySelector, list *keyv2alpha1.ListKeyGenerationsRespons
 	switch row.GetRefused() {
 	case "":
 		if list.GetNeedsValuesMoved() {
-			return "can be retired now, when its values are moved: `sluis key retire` with --values-moved"
+			move := ""
+			if flag := personsRewrapFlag(k.purpose, k.tenant); flag != "" {
+				move = fmt.Sprintf(" (`sluis persons rewrap %s %d`, until it seals nothing)", flag, rows[len(rows)-1].GetGeneration())
+			}
+			return "can be retired now, when its values are moved" + move + ": `sluis key retire` with --values-moved"
 		}
 		return "can be retired now: `sluis key retire`"
 	case "order":
@@ -183,6 +187,19 @@ func (a *app) nextOf(k *keySelector, list *keyv2alpha1.ListKeyGenerationsRespons
 		return "the clock of this node is not synchronised: synchronise it, and ask again" + orCompromised(list)
 	}
 	return fmt.Sprintf("key@ refuses it for generation %d: %s %s", g, row.GetRefused(), row.GetRefusedPath())
+}
+
+// personsRewrapFlag is the flag of `sluis persons rewrap` for a key whose records it seals again, "" for every other key.
+func personsRewrapFlag(purpose, tenant string) string {
+	switch {
+	case tenant == "":
+		return ""
+	case purpose == "data":
+		return "--data-generation"
+	case purpose == "credential":
+		return "--credential-generation"
+	}
+	return ""
 }
 
 // howToCatchUp is what to do about a node that is behind.
@@ -278,7 +295,8 @@ func retireMeans(reason, path string) string {
 	case "clock":
 		return "The clock of this node is not synchronised, so the wait cannot be counted: synchronise it, and run the command again"
 	case "values":
-		return "Say --values-moved, and only when no value that is still to be read is sealed under this generation"
+		return "Say --values-moved, and only when no value that is still to be read is sealed under this generation. For the data and credential " +
+			"keys of a tenant, `sluis persons rewrap` seals the records of its people again"
 	case "compromised":
 		return "--compromised is for grant, cookie and chain only: for every other key it would lose what is sealed under the generation"
 	case "recipient":
