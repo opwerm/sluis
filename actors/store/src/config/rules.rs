@@ -2090,7 +2090,10 @@ fn whole_folders(prefixes: &[String]) -> F {
 /// The parent keys that an entry of the limits allows: at least one, each once, and each a name that a target can say.
 fn bound_parents(parents: &[String]) -> F {
     if parents.is_empty() {
-        return no("parents", "names at least one parent key that a target may use");
+        return no(
+            "parents",
+            "names at least one parent key that a target may use",
+        );
     }
     if parents.len() > MINT_BOUNDS_MAX {
         return no("parents", "too many items");
@@ -2167,6 +2170,14 @@ fn r2_reach(
             return no(
                 format!("prefixes[{i}]"),
                 "is 1 to 512 bytes without control characters",
+            );
+        }
+        // The record of each key holds the prefixes as JSON and has a size limit. A quote or a backslash takes two bytes there,
+        // so prefixes within their own limits could pass it, and such a target would give no key.
+        if p.contains(['"', '\\']) {
+            return no(
+                format!("prefixes[{i}]"),
+                r#"holds no " and no \: each is doubled in the audit record of a key, which has a size limit"#,
             );
         }
         // No part of a prefix is empty, "." or "..": such a name reads as a path that it is not. One "/" may end it.
@@ -7008,7 +7019,9 @@ mod tests {
             said(minter_target("build-cache", &t))
         };
         type Change = fn(&mut pb::R2Target);
-        for bad in ["/", "/linux/", "a//b/", "a//", ".", "./a", "a/..", "a/../b/"] {
+        for bad in [
+            "/", "/linux/", "a//b/", "a//", ".", "./a", "a/..", "a/../b/",
+        ] {
             let mut t = a_target();
             let mut r = t.r2.as_option().cloned().unwrap();
             r.prefixes = vec![bad.into()];
@@ -7037,6 +7050,19 @@ mod tests {
                 said(minter_target("build-cache", &t)).is_err(),
                 refused,
                 "{prefix}"
+            );
+        }
+        // A quote or a backslash is refused wherever it stands.
+        for bad in ["a\"b/", "a\\b/", "\"", "\\"] {
+            let mut t = a_target();
+            let mut r = t.r2.as_option().cloned().unwrap();
+            r.prefixes = vec![bad.into()];
+            t.r2 = r.into();
+            assert!(
+                said(minter_target("build-cache", &t))
+                    .unwrap_err()
+                    .starts_with("r2.prefixes[0]: holds no \" and no \\"),
+                "{bad}"
             );
         }
         // A target's prefix is a string prefix, so it need not end in "/", and dots inside a part are a name.
@@ -7114,6 +7140,8 @@ mod tests {
             ("linux//", "has no empty part"),
             ("linux/../", "has no empty part"),
             ("./", "has no empty part"),
+            ("a\"b/", "holds no \" and no \\"),
+            ("a\\b/", "holds no \" and no \\"),
         ] {
             let mut b = a_bound();
             b.prefixes = vec![bad.into()];
@@ -7197,7 +7225,11 @@ mod tests {
             SINGLETON_ID,
             |m: &mut pb::MinterBounds| m.r2[0].parents.clear(),
         );
-        refused(&without, "MinterBounds default: ", "r2[0].parents: names at least one");
+        refused(
+            &without,
+            "MinterBounds default: ",
+            "r2[0].parents: names at least one",
+        );
         passes(&target(|_, r| r.prefixes = vec!["linux/amd64/".into()]));
         said(
             &target(|_, r| r.bucket = "another".into()),
