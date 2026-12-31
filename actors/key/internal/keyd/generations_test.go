@@ -281,7 +281,10 @@ func TestACallThatLookedBeforeAnotherMadeTheKeyMakesNoSecond(t *testing.T) {
 		if have > 0 {
 			newGeneration(t, a, "team", have)
 		}
-		a.storeGrant("kv", []string{"team"}, sealOpen, time.Minute) // so that the next listing is for the key of the store
+		// Twice, so that the node remembers the generation of the grant key and the next listing is for the key of the store.
+		for range 2 {
+			a.storeGrant("kv", []string{"team"}, sealOpen, time.Minute)
+		}
 		return e, a, b, func(kind string, fn func()) {
 			e.store.mu.Lock()
 			e.store.afterList = map[string]func(){kind: fn}

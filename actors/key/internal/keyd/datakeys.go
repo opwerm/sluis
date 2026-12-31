@@ -258,7 +258,7 @@ func (s *Server) loadLocked(ctx context.Context, ref keyRef, create bool) (*entr
 	key, err := s.openOwn(ctx, ref)
 	switch {
 	case err == nil:
-	case errors.Is(err, errNoKey) && create && ref.owner().scope() != "" && ref.generation <= s.cache.openedOf(ref.owner()):
+	case errors.Is(err, errNoKey) && create && ref.owner().sealsAtNewest() && ref.generation <= s.cache.openedOf(ref.owner()):
 		s.cache.forgetNewest(ref.owner())
 		return nil, nil, errErased
 	case errors.Is(err, errNoKey) && create:

@@ -240,13 +240,8 @@ func (s *Server) SealGrant(ctx context.Context, req *connect.Request[keyv2alpha1
 	}
 	defer clear(pt)
 	var env []byte
-	ref := keyRef{purpose: "grant", generation: sealGeneration}
-	err = s.withKey(ctx, ref, true, func(key []byte) error {
-		e := s.lasting(ref)
-		if e != nil {
-			return e
-		}
-		env, e = envelope.Seal(key, envelope.CodeGrant, sealGeneration,
+	err = s.withNewest(ctx, owner{purpose: "grant"}, "grant", true, func(generation uint32, key []byte) (e error) {
+		env, e = envelope.Seal(key, envelope.CodeGrant, generation,
 			envelope.Address{Boundary: s.cfg.Boundary, Tenant: envelope.NoTenant, Kind: grantKind, ID: id}, pt)
 		return e
 	})
