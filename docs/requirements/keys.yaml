@@ -5198,13 +5198,16 @@ requirements:
     rationale: "A new generation is of use only when new values go under it (ADR 0115)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
     actors: [key]
     standards: []
     issues: [1366]
     features: ["design"]
+    tests:
+      - actors/key/internal/keyd/newest_purpose_test.go
     verification:
       - {kind: integration-test, ref: "for each sealing purpose: with a second generation a seal uses it and a value of the first still opens; the mac key stays at its first"}
   - id: REQ-KEYS-379
@@ -5288,12 +5291,15 @@ requirements:
     rationale: "A number that is far too high must leave room for the next rotations of every key, not only of a store's or a program's (ADR 0112, ADR 0115)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: ["bare-metal"]
     actors: [key]
     standards: []
     issues: [1366]
     features: ["design"]
+    tests:
+      - actors/key/internal/keyd/newest_purpose_test.go
     verification:
       - {kind: integration-test, ref: "a generation too far above the others of a boundary key and of a tenant's key is passed over and reported"}

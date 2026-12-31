@@ -325,7 +325,7 @@ func (s *Server) rewrapTenant(ctx context.Context, p *pass, tenant string) error
 	return errors.Join(errs...)
 }
 
-// lookAtNewest notes the newest generation of each key of a KV store or of a program, and says which are below their least one. One that
+// lookAtNewest notes the newest generation of each key of the boundary, of a KV store and of a program, and says which are below their least one. One that
 // is, is looked at a second time: the listing of the pass may be older than a generation that was made and opened since.
 func (s *Server) lookAtNewest(ctx context.Context, p *pass, all []wrapItem) error {
 	// held is taken before the listing: a generation that this process opens meanwhile is not in it.

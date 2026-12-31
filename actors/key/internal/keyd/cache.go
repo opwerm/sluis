@@ -22,7 +22,7 @@ func (r keyRef) owner() owner {
 	return owner{purpose: r.purpose, tenant: r.tenant, store: r.store, program: r.program}
 }
 
-// newest is the newest generation of the key of a KV store or of a program, as this node last saw it.
+// newest is the newest generation of a key that seals at it (sealsAtNewest), as this node last saw it.
 type newest struct {
 	generation uint32
 	expires    time.Time
@@ -63,8 +63,8 @@ func (e *entry) wipe() {
 type cache struct {
 	mu sync.Mutex
 	m  map[keyRef]*entry
-	// newest holds, for each KV store and each key of a program, the generation that Seal uses. An entry lives as long as a key
-	// does.
+	// newest holds, for each owner that seals at its newest generation (sealsAtNewest), the generation that Seal uses. An entry
+	// lives as long as a key does.
 	newest map[owner]newest
 	// opened holds, for each of them, the highest generation that this process has opened, and that is not too far above the others to
 	// be taken (maxGenerationStep). It does not expire, also when the whole key is erased: no generation is ever taken back, so when a
@@ -110,7 +110,7 @@ func (c *cache) put(ref keyRef, key []byte, least uint32) *entry {
 	}
 	old := c.m[ref]
 	c.m[ref] = e
-	if of := ref.owner(); of.scope() != "" && withinStep(ref.generation, max(c.opened[of], least)) {
+	if of := ref.owner(); of.sealsAtNewest() && withinStep(ref.generation, max(c.opened[of], least)) {
 		c.opened[of] = max(c.opened[of], ref.generation)
 	}
 	c.mu.Unlock()
@@ -123,7 +123,7 @@ func (c *cache) put(ref keyRef, key []byte, least uint32) *entry {
 // raise notes a generation that this node opened and that newestGenerations or a rotation chose. It may be further above the one before
 // than one step: then the generations between them were seen.
 func (c *cache) raise(of owner, generation uint32) {
-	if of.scope() == "" {
+	if !of.sealsAtNewest() {
 		return
 	}
 	c.mu.Lock()
@@ -131,7 +131,7 @@ func (c *cache) raise(of owner, generation uint32) {
 	c.opened[of] = max(c.opened[of], generation)
 }
 
-// newestOf returns the newest generation of the key of a KV store or of a program, when this node looked within the time to live.
+// newestOf returns the newest generation of the key of an owner, when this node looked within the time to live.
 func (c *cache) newestOf(of owner) (uint32, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -142,7 +142,7 @@ func (c *cache) newestOf(of owner) (uint32, bool) {
 	return n.generation, true
 }
 
-// openedOf is the highest generation of the key of a KV store or of a program that this process has opened, 0 when none. One that was too
+// openedOf is the highest generation of the key of an owner that this process has opened, 0 when none. One that was too
 // far above the others is not it (put).
 func (c *cache) openedOf(of owner) uint32 {
 	c.mu.Lock()
@@ -150,7 +150,7 @@ func (c *cache) openedOf(of owner) uint32 {
 	return c.opened[of]
 }
 
-// owners are the KV stores and the keys of programs of which this process has opened a generation.
+// owners are those of which this process has opened a generation.
 func (c *cache) owners() map[owner]bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -161,7 +161,7 @@ func (c *cache) owners() map[owner]bool {
 	return out
 }
 
-// putNewest notes the newest generation of the key of one KV store or program.
+// putNewest notes the newest generation of the key of one owner.
 func (c *cache) putNewest(of owner, generation uint32) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -175,8 +175,8 @@ func (c *cache) forgetNewest(of owner) {
 	delete(c.newest, of)
 }
 
-// setNewest replaces what is known of every KV store and every key of a program by what one listing of the wraps says: one that
-// is not in it has no key any more.
+// setNewest replaces what is known of every owner by what one listing of the wraps says: one that is not in it has no key any
+// more.
 func (c *cache) setNewest(all map[owner]uint32) {
 	expires := c.now().Add(c.ttl)
 	m := make(map[owner]newest, len(all))
