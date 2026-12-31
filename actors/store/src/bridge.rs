@@ -273,7 +273,7 @@ fn sluis_value(a: &st::Address, value: Vec<u8>) -> Vec<u8> {
     }
 }
 
-fn to_sluis_item(i: st::Item) -> sv::Item {
+pub(crate) fn to_sluis_item(i: st::Item) -> sv::Item {
     let address = i.address.as_option().cloned().unwrap_or_default();
     sv::Item {
         address: to_sluis_address(&address).into(),

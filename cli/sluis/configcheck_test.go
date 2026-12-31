@@ -65,7 +65,8 @@ func TestConfigCheckMapsTheHelperToExitCodes(t *testing.T) {
 				t.Fatalf("exit %d, want %d: %s %s", got, c.want, ta.out, ta.err)
 			}
 			o := ta.object(t)
-			if c.want == cli.ExitOK && len(o["checks"].([]any)) != 3 {
+			// The three lines of the helper and the line `policy`, which says that the rules were not checked.
+			if c.want == cli.ExitOK && len(o["checks"].([]any)) != 4 {
 				t.Errorf("checks = %v", o["checks"])
 			}
 			if c.reasons != nil {
@@ -85,7 +86,7 @@ func TestConfigCheckPrintsOneLinePerCheck(t *testing.T) {
 	if got := ta.do("config", "check", t.TempDir(), "--bootstrap", "b.yaml", "--helper", fakeHelper(t, helperPass, 0)); got != cli.ExitOK {
 		t.Fatalf("exit %d: %s", got, ta.err)
 	}
-	if want := "ok bootstrap\nok document Boundary\nok set\n"; ta.out.String() != want {
+	if want := "ok bootstrap\nok document Boundary\nok set\nnot-run policy: " + rulesNotCheckedNoHelp + "\n"; ta.out.String() != want {
 		t.Errorf("stdout = %q, want %q", ta.out, want)
 	}
 	if got := ta.do("config", "check", t.TempDir(), "--bootstrap", "b.yaml", "--helper", fakeHelper(t, helperFail, 3)); got != cli.ExitRefused {
@@ -183,7 +184,7 @@ func repoRoot(t *testing.T) string {
 }
 
 // storeHelper is the real store executable: $SLUIS_STORE_HELPER, or built here by cargo from this tree, so that the
-// test never runs a stale binary.
+// test never runs a stale binary. policy is built with it and lands beside it, where `config check` looks for it.
 func storeHelper(t *testing.T) string {
 	t.Helper()
 	if p := os.Getenv(helperEnv); p != "" {
@@ -198,12 +199,12 @@ func storeHelper(t *testing.T) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "cargo", "build", "--quiet", "-p", "store", "--bin", "store", "--message-format=json")
+	cmd := exec.CommandContext(ctx, "cargo", "build", "--quiet", "-p", "store", "-p", "policy", "--bins", "--message-format=json")
 	cmd.Dir = repoRoot(t)
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("cargo build -p store: %v", err)
+		t.Fatalf("cargo build -p store -p policy: %v", err)
 	}
 	var exe string
 	sc := bufio.NewScanner(strings.NewReader(string(out)))
@@ -308,9 +309,12 @@ func TestConfigCheckRunsTheStoreHelper(t *testing.T) {
 	// config kinds (the state block loads every config kind, ADR 0066), how each of the 4 confidential clients
 	// authenticates, the class of each of the 9 clients that sign a person in, the scopes of the 2 resources with agents,
 	// the limits of agent sessions, the 1 upstream that declares how sluis learns that a person has left,
-	// the lock mode of the audit log and the set.
-	if len(checks) != 58 {
+	// the lock mode of the audit log, the set and what policy@ says of it.
+	if len(checks) != 59 {
 		t.Fatalf("checks = %v", checks)
+	}
+	if c := checks[58].(map[string]any); c["name"] != "policy" || c["result"] != "ok" {
+		t.Fatalf("the policy check = %v", c)
 	}
 	if c := checks[1].(map[string]any); c["name"] != "installation" || c["result"] != "not-run" {
 		t.Fatalf("the installation check = %v", c)

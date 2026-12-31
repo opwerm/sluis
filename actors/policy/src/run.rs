@@ -1,21 +1,23 @@
 //! The command line of `policy`: `serve`, `check`, `version` (cli.md "Conventions").
 
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, bail};
-use clap::{Arg, Command};
+use clap::{Arg, ArgAction, Command};
 use connectrpc::Router;
 use sluis_kit::cli::{Commands, Flags, Refused, shutdown_signal};
 use sluis_kit::{Allow, ServerConfig, dial};
 use sluis_proto::sluis::key::v2alpha1::KeyServiceClient;
 use sluis_proto::sluis::policy::v2alpha1::PolicyServiceExt as _;
+use sluis_proto::sluis::store::v2alpha1 as sv;
 
 use crate::audit;
 use crate::engine::{Engine, Inputs};
 use crate::service::{Deps, Service};
-use crate::source::{RELOAD_EVERY, Reloader, StoreSource};
+use crate::source::{RELOAD_EVERY, Reloader, StoreSource, from_served};
 
 /// The deadline of a call that carries none (contracts.md "Every call").
 const DEFAULT_DEADLINE: Duration = Duration::from_secs(30);
@@ -54,6 +56,16 @@ pub fn extra(c: Command) -> Command {
         "GID",
         "Give the socket (mode 0660) to this group; the default is the group the process runs as",
     ))
+    .arg(
+        Arg::new("items")
+            .long("items")
+            .global(true)
+            .action(ArgAction::SetTrue)
+            .help(
+                "check only: build the set from what `store check --policy-items` printed, read from standard input; \
+                 no socket is dialled (what `sluis config check` runs)",
+            ),
+    )
 }
 
 struct Paths {
@@ -170,10 +182,49 @@ impl Commands for Policy {
         served
     }
 
-    /// Reads the policy from store@ and builds the set, without serving: what a cold start would do.
+    /// Reads the policy from store@ and builds the set, without serving: what a cold start would do. With `--items`, the
+    /// set is built from the items on standard input instead: the same build and the same refusal.
     async fn check(&self, f: Flags) -> Option<anyhow::Result<()>> {
+        if f.matches.get_flag("items") {
+            return Some(check_items(f.json).await);
+        }
         Some(self.check_inner(&f).await)
     }
+}
+
+/// `policy check --items`: the line `policy` of `sluis config check`. It prints `{"checks": [...]}` or one text line, and a
+/// refused set is [`Refused`] with the words a reload and a start give.
+async fn check_items(json: bool) -> anyhow::Result<()> {
+    const NOT_ITEMS: &str = "standard input is not the items of a set";
+    let text = std::io::read_to_string(std::io::stdin().lock()).context("standard input")?;
+    let mut doc: serde_json::Value = serde_json::from_str(&text).context(NOT_ITEMS)?;
+    let served: sv::ListResponse =
+        serde_json::from_value(doc["served"].take()).context(NOT_ITEMS)?;
+    let boundary = doc["boundary"]
+        .as_str()
+        .filter(|b| !b.is_empty())
+        .context(NOT_ITEMS)?;
+    let refused = match from_served(boundary, &served) {
+        Ok(inputs) => Engine::build_on_stack(&inputs)
+            .await
+            .err()
+            .map(|e| e.to_string()),
+        Err(e) => Some(e.to_string()),
+    };
+    let out = match (json, &refused) {
+        (true, None) => {
+            serde_json::json!({"checks": [{"name": "policy", "result": "ok", "path": ""}]})
+                .to_string()
+        }
+        (true, Some(why)) => serde_json::json!({
+            "checks": [{"name": "policy", "result": "fail", "path": "", "rule": why}]
+        })
+        .to_string(),
+        (false, None) => "ok policy".to_owned(),
+        (false, Some(why)) => format!("fail policy: {why}"),
+    };
+    writeln!(std::io::stdout().lock(), "{out}")?;
+    refused.map_or(Ok(()), |why| Err(Refused(why).into()))
 }
 
 impl Policy {
