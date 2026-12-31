@@ -5256,13 +5256,15 @@ requirements:
     rationale: "A retired generation cannot be brought back without an archive (ADR 0115)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: ["bare-metal"]
     actors: [key]
     standards: []
     issues: [1366]
     features: ["design"]
+    tests:
+      - actors/key/internal/keyd/retire_test.go
     verification:
       - {kind: integration-test, ref: "each condition alone refuses, an item without the time of its making included"}
   - id: REQ-KEYS-382
@@ -5271,13 +5273,15 @@ requirements:
     rationale: "For these keys a forged value is the threat, and for the others an early retirement loses data (ADR 0041, ADR 0115)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: ["bare-metal"]
     actors: [key]
     standards: []
     issues: [1366]
     features: ["design"]
+    tests:
+      - actors/key/internal/keyd/retire_test.go
     verification:
       - {kind: integration-test, ref: "the mark skips the wait and nothing else, is refused for every other purpose, and is in the audit record"}
   - id: REQ-KEYS-383
@@ -5286,13 +5290,15 @@ requirements:
     rationale: "Evidence is append-only and kept for its retention, and the other two seal nothing (ADR 0115)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: ["bare-metal"]
     actors: [key]
     standards: []
     issues: [1366]
     features: ["design"]
+    tests:
+      - actors/key/internal/keyd/retire_test.go
     verification:
       - {kind: integration-test, ref: "a retirement of each of the three is refused and no item of the key is deleted"}
   - id: REQ-KEYS-384

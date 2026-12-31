@@ -8,6 +8,8 @@ Proposal: [issue #1366](https://github.com/truvity/sluis/issues/1366).
 
 > **Amended 2026-12-31.** Under "New generations": a rotation by root on a node makes the first key of a tenant, without a grant, when `least_generations` of the `KeyPlan` has an entry for exactly that key, and in no other case. After a rotation of an `evidence` key, an archive taken before cannot be restored together with the audit log, which then holds records under a key that the archive does not have: the restore refuses it, so a backup is taken and verified after such a rotation.
 
+> **Amended 2026-12-31.** Under "Retiring a generation", as built in key@: the higher generation that opens on the node has to be at or above the least one of the `KeyPlan`, so that the node seals under it afterwards. The wait counts from the lowest higher generation that says when it was made; a time before 2026 or after the node's clock does not count. For `data`, `credential`, `secret` and `program` the request has to say that the values were sealed again (`values_moved`); key@ takes that word, also for person records and passkeys, which nothing seals again yet. A restore from an archive lists the generations that were retired after it.
+
 ## Context
 
 A data key has numbered generations. Today, of the keys that seal, only the key of a KV store and a key of a program use more than the first: every other one seals under generation 1, and `sluis key rotate` takes a store or a program only. No command retires a generation of a data key.
