@@ -2172,6 +2172,14 @@ fn r2_reach(
                 "is 1 to 512 bytes without control characters",
             );
         }
+        // The record of each key holds the prefixes as JSON and has a size limit. A quote or a backslash takes two bytes there,
+        // so prefixes within their own limits could pass it, and such a target would give no key.
+        if p.contains(['"', '\\']) {
+            return no(
+                format!("prefixes[{i}]"),
+                r#"holds no " and no \: each is doubled in the audit record of a key, which has a size limit"#,
+            );
+        }
         // No part of a prefix is empty, "." or "..": such a name reads as a path that it is not. One "/" may end it.
         if p.strip_suffix('/')
             .unwrap_or(p)
@@ -7044,6 +7052,19 @@ mod tests {
                 "{prefix}"
             );
         }
+        // A quote or a backslash is refused wherever it stands.
+        for bad in ["a\"b/", "a\\b/", "\"", "\\"] {
+            let mut t = a_target();
+            let mut r = t.r2.as_option().cloned().unwrap();
+            r.prefixes = vec![bad.into()];
+            t.r2 = r.into();
+            assert!(
+                said(minter_target("build-cache", &t))
+                    .unwrap_err()
+                    .starts_with("r2.prefixes[0]: holds no \" and no \\"),
+                "{bad}"
+            );
+        }
         // A target's prefix is a string prefix, so it need not end in "/", and dots inside a part are a name.
         for good in ["linux/amd", "a/..b/", ".cache/"] {
             let mut t = a_target();
@@ -7119,6 +7140,8 @@ mod tests {
             ("linux//", "has no empty part"),
             ("linux/../", "has no empty part"),
             ("./", "has no empty part"),
+            ("a\"b/", "holds no \" and no \\"),
+            ("a\\b/", "holds no \" and no \\"),
         ] {
             let mut b = a_bound();
             b.prefixes = vec![bad.into()];
