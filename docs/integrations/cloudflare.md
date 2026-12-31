@@ -73,7 +73,7 @@ program ── the key ──> R2
 
 5. **The rule, in the policy.** Without a rule nobody gets a key.
 
-   ```cedar
+   ```text
    @id("runners-build-cache")
    permit (
      principal is Workload,
