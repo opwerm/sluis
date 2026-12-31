@@ -22,6 +22,8 @@ The steps follow the recipes of a checkout of `opwerm/sluis`. A step that names 
 
 You finish with a running installation, a sign-in through a real identity provider (Keycloak, run beside it), a token you verified yourself and the audit records of your sign-in.
 
+Sign-in in this installation goes through the Keycloak that it starts. A direct sign-in with your own Google or Microsoft Entra client does not work here yet. Groups are not read from a directory: who may do what is written in the policy files.
+
 ## Prerequisites
 
 - A Linux workstation with Docker, devbox and `git`. Every command runs as `devbox run -- just <recipe>` from the root of the checkout. The first run installs the toolchain and builds every executable and image, which takes a while.
