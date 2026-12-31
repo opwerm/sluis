@@ -64,6 +64,12 @@ const (
 	// cannot seal (key@ locked) must not try every second for an hour.
 	firstRetry   = time.Second
 	longestRetry = 30 * time.Second
+
+	// startWait is how long a start waits for a service it needs and that does not answer yet (store@, key@, the blob
+	// driver), and startRetry how often it asks, as key@ waits for store@: they start at the same time, and after a restart
+	// of the computer in no order. After that the start fails, and the service manager tries again.
+	startWait  = 15 * time.Second
+	startRetry = 200 * time.Millisecond
 )
 
 // SealID is the id of the address a record is sealed at: <project>/<kind>/<log>/<record id>.
@@ -83,6 +89,8 @@ type Config struct {
 	// BatchMax and BatchWindow close a batch; zero means the defaults.
 	BatchMax    int
 	BatchWindow time.Duration
+	// StartWait is how long Run waits, in all, for a service that does not answer yet; zero means 15 seconds.
+	StartWait time.Duration
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 	// Clock observes the kernel clock for the seal entry; nil asks the kernel.
@@ -231,9 +239,10 @@ func (s *Server) Init(ctx context.Context) error {
 		return errors.New("auditlog/default: lock_mode is not none, removable or compliance")
 	}
 	var found bool
+	var others []*configv2alpha1.LogDecl
 	for _, l := range al.Value.GetLogs() {
 		if l.GetKind() != auditKind {
-			slog.Warn("a log of another kind is declared and is not written by this writer", "kind", l.GetKind(), "log", l.GetId())
+			others = append(others, l)
 			continue
 		}
 		if found {
@@ -290,6 +299,9 @@ func (s *Server) Init(ctx context.Context) error {
 	if s.key, err = newLogKey(s.origin, pk.Msg.GetSpkiDer()); err != nil {
 		return err
 	}
+	for _, l := range others {
+		slog.Warn("a log of another kind is declared and is not written by this writer", "kind", l.GetKind(), "log", l.GetId())
+	}
 	// The verifier key is public; an auditor needs it to run `sluis audit verify`.
 	slog.Info("the log key", "log", s.logName, "origin", s.origin, "verifier_key", s.key.verifierKey())
 	return nil
@@ -309,10 +321,12 @@ func (s *Server) VerifierKey() string { return s.key.verifierKey() }
 
 // Run starts the writer and consumes the transport until ctx ends or a failure the writer cannot go on after.
 func (s *Server) Run(ctx context.Context) error {
-	if err := s.Init(ctx); err != nil {
+	until := s.startDeadline(ctx)
+	defer until.stop()
+	if err := until.await(func() error { return s.Init(ctx) }); err != nil {
 		return err
 	}
-	if err := s.recover(ctx); err != nil {
+	if err := until.await(func() error { return s.recover(ctx) }); err != nil {
 		return err
 	}
 	wait := firstRetry
@@ -334,6 +348,46 @@ func (s *Server) Run(ctx context.Context) error {
 		wait = min(wait*2, longestRetry)
 	}
 	return nil
+}
+
+// start is the wait of one start for the services that do not answer yet: one limit for the whole of it, and one line in
+// the log.
+type start struct {
+	ctx   context.Context
+	limit *time.Timer
+	said  bool
+}
+
+func (s *Server) startDeadline(ctx context.Context) *start {
+	d := s.cfg.StartWait
+	if d <= 0 {
+		d = startWait
+	}
+	return &start{ctx: ctx, limit: time.NewTimer(d)}
+}
+
+func (w *start) stop() { w.limit.Stop() }
+
+// await runs a step of the start, and again while it says that a service is unavailable and the limit is not reached.
+// Init reads only, and recover is what a start after a crash does, so running one again does what a restart would.
+func (w *start) await(step func() error) error {
+	for {
+		err := step()
+		if connect.CodeOf(err) != connect.CodeUnavailable {
+			return err
+		}
+		if !w.said {
+			w.said = true
+			slog.Info("waiting for a service the start needs", "err", err)
+		}
+		select {
+		case <-time.After(startRetry):
+		case <-w.limit.C:
+			return err
+		case <-w.ctx.Done():
+			return err
+		}
+	}
 }
 
 func (s *Server) sleep(ctx context.Context, d time.Duration) {
