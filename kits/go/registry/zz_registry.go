@@ -688,7 +688,6 @@ var storeRules = map[string]map[string]uint32{
 		"meter":                      0x0000_0043, // get list watch
 		"minter-bounds":              0x0000_0043, // get list watch
 		"minter-connection":          0x003c_003f, // get list create(self) update(self) delete(self) apply(self)
-		"minter-secret":              0x0000_0003, // get list
 		"minter-target":              0x003c_003f, // get list create(self) update(self) delete(self) apply(self)
 		"reconcile-target":           0x003c_003f, // get list create(self) update(self) delete(self) apply(self)
 		"replay-guard":               0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
