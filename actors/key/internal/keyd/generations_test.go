@@ -408,7 +408,7 @@ func TestAProgramsKeyIsRotated(t *testing.T) {
 			t.Fatalf("call %d: %v, %v", i, r, err)
 		}
 	}
-	if g, _, err := a.srv.generationOf(t.Context(), owner{program: key}); err != nil || g != 2 {
+	if g, _, err := a.srv.generationOf(t.Context(), owner{purpose: programPurpose, program: key}); err != nil || g != 2 {
 		t.Errorf("generation %d, %v", g, err)
 	}
 	if err := a.srv.withKey(t.Context(), programRef(key, 1), false, func([]byte) error { return nil }); err != nil {

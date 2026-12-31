@@ -183,14 +183,14 @@ func (s *Server) newRefusalLimiter() *rpc.Limiter {
 // tenant and the reason, never a value. It is rate limited per caller and reason (newRefusalLimiter); the refusal is
 // answered whatever happens to its fact.
 func (s *Server) refuse(ctx context.Context, caller, op, purpose, tenant string, code connect.Code, reason, path string) error {
-	return s.refuseFor(ctx, caller, op, purpose, owner{tenant: tenant}, code, reason, path)
+	return s.refuseFor(ctx, caller, op, purpose, owner{purpose: purpose, tenant: tenant}, code, reason, path)
 }
 
 // refuseFor is refuse for a key that may be a KV store's or a program's: the fact carries the store or the name of the key. It is
 // one that ownerOf read, so it is a name the table takes.
 func (s *Server) refuseFor(ctx context.Context, caller, op, purpose string, of owner, code connect.Code, reason, path string) error {
 	s.refusals.Load().get(caller).Note(reason, refusal1{ctx: ctx, caller: caller, op: op, purpose: safeName(purpose), tenant: safeTenant(of.tenant),
-		scope: owner{store: of.store, program: of.program}, code: code.String(), reason: reason, path: path})
+		scope: owner{purpose: of.purpose, store: of.store, program: of.program}, code: code.String(), reason: reason, path: path})
 	return refusal.New(code, reason, path)
 }
 

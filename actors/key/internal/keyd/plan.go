@@ -282,7 +282,10 @@ const maxLeastGeneration = 4294901759
 func leastGenerations(plan *configv2alpha1.KeyPlan) (map[owner]uint32, error) {
 	out := map[owner]uint32{}
 	for i, l := range plan.GetLeastGenerations() {
-		of := owner{store: l.GetStore(), program: l.GetProgramKey()}
+		of := owner{purpose: secretPurpose, store: l.GetStore(), program: l.GetProgramKey()}
+		if of.program != "" {
+			of.purpose = programPurpose
+		}
 		if (of.store == "") == (of.program == "") || of.store != "" && !validStore(of.store) || of.program != "" && !validProgramKey(of.program) {
 			return nil, fmt.Errorf("least_generations[%d] names one KV store with store, or one key of a program as <program>.<key> with program_key", i)
 		}

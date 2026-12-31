@@ -28,18 +28,19 @@ const (
 // rotated is whose key the request names: one KV store, or one key of a program. path is the field that is wrong when there is none.
 func rotated(m *keyv2alpha1.RotateStoreKeyRequest) (of owner, path string) {
 	store, program := m.GetStore(), m.GetProgramKey()
+	none := owner{purpose: secretPurpose} // a refused request is audited under the purpose of a KV store
 	switch {
 	case program != "" && store != "":
-		return owner{}, "program_key"
+		return none, "program_key"
 	case program != "":
 		if !validProgramKey(program) {
-			return owner{}, "program_key"
+			return none, "program_key"
 		}
-		return owner{program: program}, ""
+		return owner{purpose: programPurpose, program: program}, ""
 	case !validStore(store):
-		return owner{}, "store"
+		return none, "store"
 	}
-	return owner{store: store}, ""
+	return owner{purpose: secretPurpose, store: store}, ""
 }
 
 // RotateStoreKey makes the next generation of the key of a KV store or of a program. It is made above each generation that this node
@@ -54,7 +55,7 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 	want := req.Msg.GetGeneration()
 	of, wrong := rotated(req.Msg)
 	refuse := func(code connect.Code, reason, path string) error {
-		return s.refuseFor(ctx, adminCaller, "rotate-store-key", of.purpose(), of, code, reason, path)
+		return s.refuseFor(ctx, adminCaller, "rotate-store-key", of.purpose, of, code, reason, path)
 	}
 	if wrong != "" {
 		return nil, refuse(connect.CodeInvalidArgument, reasonSchema, wrong)
@@ -80,7 +81,7 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 	// Read before the listing: a generation that another node made meanwhile, and that this one opened, is the next one and not one to
 	// go above.
 	least := s.leastOf(of)
-	items, err := s.listWraps(wctx, "", of.purpose(), store.Linearizable())
+	items, err := s.listWraps(wctx, "", of.purpose, store.Linearizable())
 	if err != nil {
 		return nil, refuse(connect.CodeUnavailable, reasonStore, "")
 	}
@@ -112,7 +113,7 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 			return nil, refuse(connect.CodeFailedPrecondition, reasonGeneration, "generation")
 		}
 		newest = next // no more than one step above what the other nodes take, so they take it too
-		made, err := s.makeGeneration(wctx, keyRef{purpose: of.purpose(), generation: newest, store: of.store, program: of.program})
+		made, err := s.makeGeneration(wctx, keyRef{purpose: of.purpose, generation: newest, store: of.store, program: of.program})
 		if err != nil {
 			reason := reasonStore
 			if r, ok := refusal.Reason(err); ok {
@@ -125,7 +126,7 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 		already = !made
 		s.cache.raise(of, newest)
 		// Listed again: what came while this call ran is not in the listing from before the write.
-		items, unread = s.listWraps(wctx, "", of.purpose(), store.Linearizable())
+		items, unread = s.listWraps(wctx, "", of.purpose, store.Linearizable())
 	}
 	s.cache.putNewest(of, newest)
 	peer, _ := adminPeerOf(ctx)
@@ -192,7 +193,7 @@ func (s *Server) newestOpened(ctx context.Context, of owner, items []wrapItem, m
 		if newest <= s.cache.openedOf(of) {
 			return newest, true, true, nil
 		}
-		ref := keyRef{purpose: of.purpose(), generation: newest, store: of.store, program: of.program}
+		ref := keyRef{purpose: of.purpose, generation: newest, store: of.store, program: of.program}
 		key, err := s.openOwn(ctx, ref)
 		if err == nil {
 			s.cache.put(ref, key, s.plannedLeast(of))

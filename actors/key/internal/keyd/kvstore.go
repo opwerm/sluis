@@ -41,30 +41,26 @@ var (
 )
 
 // owner says whose a data key is: a tenant's, a KV store's, that of a key of a program (<program>.<key>, programkey.go), or the
-// boundary's own when all are empty. It is never two of them.
-type owner struct{ tenant, store, program string }
+// boundary's own when all three are empty. It is never two of them. It says the purpose too: each tenant, and the boundary, has
+// one key per purpose.
+type owner struct{ purpose, tenant, store, program string }
 
 // scope is the name of the KV store or of the program's key, and "" for a key of a tenant or of the boundary. It stands in the
 // wrap id after the purpose, and in the place of the tenant in what the wrap is bound to.
 func (o owner) scope() string { return o.store + o.program }
 
-// purpose is the purpose of the data key of an owner that has a scope: the store has one key, and so has the name of a program's
-// key.
-func (o owner) purpose() string {
-	if o.program != "" {
-		return programPurpose
-	}
-	return secretPurpose
-}
+// versioned says whether the key of the owner can have generations that are made one after another. The key of `mac` gets no new
+// one (REQ-KEYS-043), and the generation of `pseudonym` is its month.
+func (o owner) versioned() bool { return o.purpose != "mac" && o.purpose != "pseudonym" }
 
 // scopedOwner is the owner with the scope name for one of the two purposes that have one. It is false for a name that is not of
 // the form of the purpose.
 func scopedOwner(purpose, name string) (owner, bool) {
 	switch {
 	case purpose == secretPurpose && validStore(name):
-		return owner{store: name}, true
+		return owner{purpose: purpose, store: name}, true
 	case purpose == programPurpose && validProgramKey(name):
-		return owner{program: name}, true
+		return owner{purpose: purpose, program: name}, true
 	}
 	return owner{}, false
 }
@@ -100,7 +96,7 @@ func ownerOf(purpose, tenant string, a envelope.Address) (owner, bool) {
 	case programPurpose:
 		return programOwnerOf(a)
 	default:
-		return owner{tenant: tenant}, true
+		return owner{purpose: purpose, tenant: tenant}, true
 	}
 	parts := strings.Split(a.ID, ".")
 	switch {
@@ -112,7 +108,7 @@ func ownerOf(purpose, tenant string, a envelope.Address) (owner, bool) {
 	if !validStore(parts[0]) || !pathHashRE.MatchString(parts[1]) {
 		return owner{}, false
 	}
-	return owner{store: parts[0]}, true
+	return owner{purpose: purpose, store: parts[0]}, true
 }
 
 // generationOf is the generation a Seal uses. The key of a KV store or of a program is at the newest generation that has a wrap,
@@ -149,7 +145,7 @@ func (s *Server) generationOf(ctx context.Context, of owner) (g uint32, first bo
 		if err != nil {
 			return 0, false, err
 		}
-		items, err := s.listWraps(ctx, "", of.purpose(), store.Linearizable())
+		items, err := s.listWraps(ctx, "", of.purpose, store.Linearizable())
 		if err != nil {
 			return 0, false, unavailable(reasonStore)
 		}
@@ -195,7 +191,7 @@ func (s *Server) heldToLeast() []owner {
 
 // auditGone writes that the least generation of a key is not in the store any more, or does not open.
 func (s *Server) auditGone(ctx context.Context, of owner) {
-	s.auditFound(ctx, keyRef{purpose: of.purpose(), generation: s.leastOf(of), store: of.store, program: of.program}, whatGenerationGone, "")
+	s.auditFound(ctx, keyRef{purpose: of.purpose, generation: s.leastOf(of), store: of.store, program: of.program}, whatGenerationGone, "")
 }
 
 // maxGenerationStep is how far above the one before it a generation may be. Numbers only go up and none is used twice, so there must
@@ -235,7 +231,7 @@ func nextGeneration(items []wrapItem, of owner, base uint32) uint32 {
 	have := wrapsByKey("", items)
 	for g := base; g < math.MaxUint32 && withinStep(g+1, base); {
 		g++
-		if have[keyRef{purpose: of.purpose(), generation: g, store: of.store, program: of.program}] == nil {
+		if have[keyRef{purpose: of.purpose, generation: g, store: of.store, program: of.program}] == nil {
 			return g
 		}
 	}
@@ -278,7 +274,7 @@ func (s *Server) newestGenerations(ctx context.Context, items []wrapItem, makers
 		}
 		newest[of] = g
 		if far != 0 {
-			s.auditFound(ctx, keyRef{purpose: of.purpose(), generation: far, store: of.store, program: of.program}, whatGenerationFar, "")
+			s.auditFound(ctx, keyRef{purpose: of.purpose, generation: far, store: of.store, program: of.program}, whatGenerationFar, "")
 		}
 	}
 	return newest
