@@ -113,7 +113,7 @@ func expandPairCase(t *testing.T, payload string, pairs map[string]struct {
 // The cases of a KeyPlan that names pairs, which store@ reads too (actors/store/src/config/rules.rs): key@ accepts the
 // same plans and refuses the same ones, naming the same field and the same rule.
 //
-// verifies: REQ-KEYS-295, REQ-KEYS-302, REQ-KEYS-303, REQ-KEYS-362
+// verifies: REQ-KEYS-295, REQ-KEYS-302, REQ-KEYS-303, REQ-KEYS-362, REQ-KEYS-380
 func TestPairPlanCases(t *testing.T) {
 	raw, err := os.ReadFile("../../../../tests/testdata/signed-config/plan-pair-cases.json")
 	if err != nil {

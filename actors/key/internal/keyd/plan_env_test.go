@@ -71,6 +71,12 @@ func planPayload(t *testing.T, plan *configv2alpha1.KeyPlan) []byte {
 		if l.GetProgramKey() != "" {
 			of["program_key"] = l.GetProgramKey()
 		}
+		if l.GetPurpose() != "" {
+			of["purpose"] = l.GetPurpose()
+		}
+		if l.GetTenant() != "" {
+			of["tenant"] = l.GetTenant()
+		}
 		least, _ := item["least_generations"].([]any)
 		item["least_generations"] = append(least, of)
 	}

@@ -675,6 +675,31 @@
    "name": "a purpose in two slots of one node",
    "payload": "default:\n  cache_ttl: 15m\n  slot_map:\n    - { node: board-a, slots: [{ slot: \"87\", purpose: pin-release, public_key: AQID }, { slot: \"88\", purpose: pin-release, public_key: BAUG }] }\n",
    "refused_path": "slot_map[0].slots[1].purpose"
+  },
+  {
+   "name": "least generations of a store and a program's key alone, as before",
+   "payload": "default:\n  cache_ttl: 15m\n  least_generations:\n    - { store: team, generation: 2 }\n    - { program_key: photos.root, generation: 3 }\n",
+   "read": {"cache_ttl_seconds": 900}
+  },
+  {
+   "name": "least generations of purposes",
+   "payload": "default:\n  cache_ttl: 15m\n  least_generations:\n    - { purpose: cookie, generation: 2 }\n    - { purpose: data, generation: 2 }\n    - { purpose: data, tenant: acme, generation: 2 }\n    - { purpose: chain, tenant: acme, generation: 2 }\n",
+   "read": {"cache_ttl_seconds": 900}
+  },
+  {
+   "name": "a tenant that is not a string",
+   "payload": "default:\n  cache_ttl: 15m\n  least_generations:\n    - { purpose: chain, tenant: 7, generation: 2 }\n",
+   "refused_path": "least_generations[0].tenant"
+  },
+  {
+   "name": "a purpose that is not a string",
+   "payload": "default:\n  cache_ttl: 15m\n  least_generations:\n    - { purpose: [cookie], generation: 2 }\n",
+   "refused_path": "least_generations[0].purpose"
+  },
+  {
+   "name": "an unknown key of a least generation",
+   "payload": "default:\n  cache_ttl: 15m\n  least_generations:\n    - { purpose: cookie, tenant_id: acme, generation: 2 }\n",
+   "refused_path": "least_generations[0]"
   }
  ]
 }

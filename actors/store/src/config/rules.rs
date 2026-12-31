@@ -814,6 +814,56 @@ const NODE_MAX: usize = 64;
 /// The highest least generation: the 65,536 numbers above it are left for rotations (plan.go `maxLeastGeneration`).
 const LEAST_GENERATION_MAX: u32 = 4_294_901_759;
 
+/// An entry of `least_generations` names one data key: a KV store, a key of a program, or a purpose with the tenant whose
+/// key it is. key@ holds the same rules (plan.go `leastOwner`).
+fn least_key(l: &pb::LeastGeneration, at: &str) -> F {
+    let (store, key) = (l.store.as_str(), l.program_key.as_str());
+    let (purpose, tenant) = (l.purpose.as_str(), l.tenant.as_str());
+    let named = [store, key, purpose]
+        .iter()
+        .filter(|n| !n.is_empty())
+        .count();
+    if named != 1
+        || !store.is_empty() && !programid::is_name(store)
+        || !key.is_empty() && programid::split(key).is_none()
+    {
+        return no(
+            at,
+            "names one KV store with store, one key of a program as <program>.<key> with program_key, or one data key with purpose",
+        );
+    }
+    // Whether the key of the purpose is a tenant's: never, always, or either.
+    let (may_have, must_have) = match purpose {
+        "" | "grant" | "cookie" => (false, false),
+        "data" => (true, false),
+        "chain" | "credential" | "evidence" => (true, true),
+        _ => {
+            return no(
+                format!("{at}.purpose"),
+                "is grant, cookie, data, chain, credential or evidence: a KV store is named with store and a key of a program with program_key, and mac and pseudonym get no new generation",
+            );
+        }
+    };
+    let at = format!("{at}.tenant");
+    if !tenant.is_empty() && !may_have {
+        return no(
+            at,
+            "goes only with the purpose data, chain, credential or evidence",
+        );
+    }
+    if tenant.is_empty() && must_have {
+        return no(
+            at,
+            "is required: the key of chain, credential and evidence is a tenant's",
+        );
+    }
+    // `-` stands for no tenant (store-api.md, "Address encoding").
+    if !tenant.is_empty() && (tenant == "-" || !valid_part(tenant)) {
+        return no(at, "is not the name of a tenant");
+    }
+    Ok(())
+}
+
 fn key_plan(p: &pb::KeyPlan) -> F {
     let cache_ttl = duration(p.cache_ttl.as_option(), "cache_ttl")?;
     if cache_ttl > KEY_CACHE_TTL_MAX {
@@ -841,16 +891,7 @@ fn key_plan(p: &pb::KeyPlan) -> F {
     // key@ holds the same rule (plan.go `leastGenerations`).
     for (i, l) in p.least_generations.iter().enumerate() {
         let at = format!("least_generations[{i}]");
-        let (store, key) = (l.store.as_str(), l.program_key.as_str());
-        if store.is_empty() == key.is_empty()
-            || !store.is_empty() && !programid::is_name(store)
-            || !key.is_empty() && programid::split(key).is_none()
-        {
-            return no(
-                at,
-                "names one KV store with store, or one key of a program as <program>.<key> with program_key",
-            );
-        }
+        least_key(l, &at)?;
         if l.generation == 0 {
             return no(format!("{at}.generation"), "starts at 1");
         }
@@ -860,10 +901,10 @@ fn key_plan(p: &pb::KeyPlan) -> F {
                 "is at most 4294901759: a rotation needs a number above it",
             );
         }
-        if p.least_generations[..i]
-            .iter()
-            .any(|o| o.store == l.store && o.program_key == l.program_key)
-        {
+        if p.least_generations[..i].iter().any(|o| {
+            (&o.store, &o.program_key, &o.purpose, &o.tenant)
+                == (&l.store, &l.program_key, &l.purpose, &l.tenant)
+        }) {
             return no(at, "is listed twice");
         }
     }
@@ -5189,7 +5230,7 @@ mod tests {
     /// The cases of a plan, which key@ reads too (actors/key/internal/keyd/pair_plan_test.go): the same KeyPlans are accepted
     /// and the same refused, naming the field, its index and the rule. A BackupPlan is judged here alone.
     ///
-    /// verifies: REQ-KEYS-295, REQ-KEYS-302, REQ-KEYS-303, REQ-KEYS-362, REQ-BACKUP-107
+    /// verifies: REQ-KEYS-295, REQ-KEYS-302, REQ-KEYS-303, REQ-KEYS-362, REQ-KEYS-380, REQ-BACKUP-107
     #[test]
     fn the_shared_cases_of_plans_are_judged_as_key_judges_them() {
         let f: serde_json::Value = serde_json::from_str(include_str!(

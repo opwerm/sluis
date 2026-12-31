@@ -258,6 +258,12 @@ func decodeLeast(n *yaml.Node, path string) ([]*configv2alpha1.LeastGeneration, 
 		if l.ProgramKey, err = o.str("program_key"); err != nil {
 			return nil, err
 		}
+		if l.Purpose, err = o.str("purpose"); err != nil {
+			return nil, err
+		}
+		if l.Tenant, err = o.str("tenant"); err != nil {
+			return nil, err
+		}
 		if g := o.take("generation"); g != nil {
 			v, err := strconv.ParseUint(g.Value, 10, 32)
 			if err != nil {
@@ -282,12 +288,9 @@ const maxLeastGeneration = 4294901759
 func leastGenerations(plan *configv2alpha1.KeyPlan) (map[owner]uint32, error) {
 	out := map[owner]uint32{}
 	for i, l := range plan.GetLeastGenerations() {
-		of := owner{purpose: secretPurpose, store: l.GetStore(), program: l.GetProgramKey()}
-		if of.program != "" {
-			of.purpose = programPurpose
-		}
-		if (of.store == "") == (of.program == "") || of.store != "" && !validStore(of.store) || of.program != "" && !validProgramKey(of.program) {
-			return nil, fmt.Errorf("least_generations[%d] names one KV store with store, or one key of a program as <program>.<key> with program_key", i)
+		of, path, rule := leastOwner(l)
+		if rule != "" {
+			return nil, fmt.Errorf("least_generations[%d]%s %s", i, path, rule)
 		}
 		if l.GetGeneration() == 0 {
 			return nil, fmt.Errorf("least_generations[%d].generation starts at 1", i)
@@ -301,6 +304,49 @@ func leastGenerations(plan *configv2alpha1.KeyPlan) (map[owner]uint32, error) {
 		out[of] = l.GetGeneration()
 	}
 	return out, nil
+}
+
+// leastOwner is the data key that an entry of least_generations names. When the entry names none, it is the place in the entry
+// ("" for the entry itself) and the rule that is broken.
+func leastOwner(l *configv2alpha1.LeastGeneration) (of owner, path, rule string) {
+	name, program, purpose, tenant := l.GetStore(), l.GetProgramKey(), l.GetPurpose(), l.GetTenant()
+	named := 0
+	for _, n := range []string{name, program, purpose} {
+		if n != "" {
+			named++
+		}
+	}
+	if named != 1 || name != "" && !validStore(name) || program != "" && !validProgramKey(program) {
+		return owner{}, "", "names one KV store with store, one key of a program as <program>.<key> with program_key, or one data key with purpose"
+	}
+	// Whether the key of the purpose is a tenant's: never, always, or either.
+	var mayHave, mustHave bool
+	switch {
+	case name != "":
+		of = owner{purpose: secretPurpose, store: name}
+	case program != "":
+		of = owner{purpose: programPurpose, program: program}
+	default:
+		switch purpose {
+		case "grant", "cookie":
+		case "data":
+			mayHave = true
+		case "chain", "credential", "evidence":
+			mayHave, mustHave = true, true
+		default:
+			return owner{}, ".purpose", "is grant, cookie, data, chain, credential or evidence: a KV store is named with store and a key of a program with program_key, and mac and pseudonym get no new generation"
+		}
+		of = owner{purpose: purpose, tenant: tenant}
+	}
+	switch {
+	case tenant != "" && !mayHave:
+		return owner{}, ".tenant", "goes only with the purpose data, chain, credential or evidence"
+	case tenant == "" && mustHave:
+		return owner{}, ".tenant", "is required: the key of chain, credential and evidence is a tenant's"
+	case tenant != "" && !validTenant(tenant):
+		return owner{}, ".tenant", "is not the name of a tenant"
+	}
+	return of, "", ""
 }
 
 // decodeSlotMap reads the slot map of the KeyPlan (D20b) with the one reader that the card driver uses too

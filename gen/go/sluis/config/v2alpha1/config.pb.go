@@ -232,9 +232,9 @@ type KeyPlan struct {
 	// `recipients` does not list, once every listed pair has one and the node has opened its own (0101). There is no way back
 	// except an archive. It needs a `recipients` that is not empty.
 	RemoveUnlistedWraps bool `protobuf:"varint,7,opt,name=remove_unlisted_wraps,json=removeUnlistedWraps,proto3" json:"remove_unlisted_wraps,omitempty"`
-	// The least generation that key@ seals under, for the key of a KV store or of a program that was rotated. key@ refuses to seal
-	// while the newest generation it can open is below it. Older values still open. A key that is not listed is held to no least
-	// generation but what this process of key@ has seen.
+	// The least generation that key@ seals under, for a data key that was rotated: of a KV store, of a program, or of a purpose
+	// (with its tenant, for a tenant's key). key@ refuses to seal while the newest generation it can open is below it. Older values
+	// still open. A key that is not listed is held to no least generation but what this process of key@ has seen.
 	LeastGenerations []*LeastGeneration `protobuf:"bytes,8,rep,name=least_generations,json=leastGenerations,proto3" json:"least_generations,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
@@ -326,12 +326,19 @@ func (x *KeyPlan) GetLeastGenerations() []*LeastGeneration {
 	return nil
 }
 
-// LeastGeneration is one entry of KeyPlan.least_generations. It names either a store or a key of a program.
+// LeastGeneration is one entry of KeyPlan.least_generations. It names one data key: exactly one of store, program_key and
+// purpose.
 type LeastGeneration struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Store         string                 `protobuf:"bytes,1,opt,name=store,proto3" json:"store,omitempty"`                             // the name of a KV store
-	ProgramKey    string                 `protobuf:"bytes,2,opt,name=program_key,json=programKey,proto3" json:"program_key,omitempty"` // the key of a program, <program>.<key>
-	Generation    uint32                 `protobuf:"varint,3,opt,name=generation,proto3" json:"generation,omitempty"`                  // from 1
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Store      string                 `protobuf:"bytes,1,opt,name=store,proto3" json:"store,omitempty"`                             // the name of a KV store
+	ProgramKey string                 `protobuf:"bytes,2,opt,name=program_key,json=programKey,proto3" json:"program_key,omitempty"` // the key of a program, <program>.<key>
+	Generation uint32                 `protobuf:"varint,3,opt,name=generation,proto3" json:"generation,omitempty"`                  // from 1
+	// The purpose of a data key: grant, cookie, data, chain, credential or evidence. The key of a KV store is named with store
+	// and that of a program with program_key, and mac and pseudonym get no new generation.
+	Purpose string `protobuf:"bytes,4,opt,name=purpose,proto3" json:"purpose,omitempty"`
+	// The tenant whose key the purpose names. It is required for chain, credential and evidence, it may be left out for data
+	// (which is then the boundary's own key), and no other entry has one.
+	Tenant        string `protobuf:"bytes,5,opt,name=tenant,proto3" json:"tenant,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -385,6 +392,20 @@ func (x *LeastGeneration) GetGeneration() uint32 {
 		return x.Generation
 	}
 	return 0
+}
+
+func (x *LeastGeneration) GetPurpose() string {
+	if x != nil {
+		return x.Purpose
+	}
+	return ""
+}
+
+func (x *LeastGeneration) GetTenant() string {
+	if x != nil {
+		return x.Tenant
+	}
+	return ""
 }
 
 // NodeSlotMap is the slots of one node's card.
@@ -2961,14 +2982,16 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\rrecovery_keys\x18\x05 \x03(\fR\frecoveryKeys\x12\x1b\n" +
 	"\tnode_keys\x18\x06 \x03(\fR\bnodeKeys\x122\n" +
 	"\x15remove_unlisted_wraps\x18\a \x01(\bR\x13removeUnlistedWraps\x12S\n" +
-	"\x11least_generations\x18\b \x03(\v2&.sluis.config.v2alpha1.LeastGenerationR\x10leastGenerations\"p\n" +
+	"\x11least_generations\x18\b \x03(\v2&.sluis.config.v2alpha1.LeastGenerationR\x10leastGenerations\"\xa2\x01\n" +
 	"\x0fLeastGeneration\x12\x14\n" +
 	"\x05store\x18\x01 \x01(\tR\x05store\x12\x1f\n" +
 	"\vprogram_key\x18\x02 \x01(\tR\n" +
 	"programKey\x12&\n" +
 	"\n" +
 	"generation\x18\x03 \x01(\rB\x06\xbaH\x03\xc8\x01\x01R\n" +
-	"generation\"v\n" +
+	"generation\x12\x18\n" +
+	"\apurpose\x18\x04 \x01(\tR\apurpose\x12\x16\n" +
+	"\x06tenant\x18\x05 \x01(\tR\x06tenant\"v\n" +
 	"\vNodeSlotMap\x121\n" +
 	"\x04node\x18\x01 \x01(\tB\x1d\xbaH\x1a\xc8\x01\x01r\x152\x13^[a-z0-9._-]{1,64}$R\x04node\x124\n" +
 	"\x05slots\x18\x02 \x03(\v2\x1e.sluis.config.v2alpha1.SlotKeyR\x05slots\"\xd0\x01\n" +
