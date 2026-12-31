@@ -86,10 +86,10 @@ func retirementOf(of owner) (retirement, bool) {
 		r = retirement{wait: drainBoundary, values: true, before: unseen + "Retire only when no value of the boundary is under it."}
 		if of.tenant != "" {
 			r.wait = drainShort
-			r.before = unseen + "This release has no command that seals person records again: a record that is still under this generation is lost, and with it the sign-in that needs it. Retire only when you know that none is."
+			r.before = unseen + "A record that is still under it is lost, and with it the sign-in that needs it. values_moved is your own statement about every kind of record under the data key of the tenant. A run that seals person records again covers only the kinds that it names: it has to report nothing changed and nothing unreadable, and a second run after the wait has to change nothing."
 		}
 	case "credential":
-		r = retirement{wait: drainShort, values: true, before: unseen + "This release has no command that seals passkeys again: a passkey that is still under this generation is lost and has to be registered again. Retire only when you know that none is."}
+		r = retirement{wait: drainShort, values: true, before: unseen + "A passkey that is still under it is lost and has to be registered again. values_moved is your own statement: where a run sealed passkeys again, it has to report nothing changed and nothing unreadable, and a second run after the wait has to change nothing."}
 	case secretPurpose:
 		r = retirement{wait: drainShort, values: true, before: unseen + "After least_generations names a higher generation, run `sluis kv rewrap " + of.store + "`: it must end without an error, under the newest generation, and rewrap nothing."}
 	case programPurpose:

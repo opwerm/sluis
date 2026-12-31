@@ -425,3 +425,45 @@ func TestAProgramsKeyIsRotated(t *testing.T) {
 		t.Errorf("the fact cannot be sent: %v", err)
 	}
 }
+
+// The key of a store and the key of a program belong to no tenant. With every item of one gone, a rotation on a node that had opened
+// it makes a generation again, above the one that the node saw. A tenant's key is refused in the same place, and stays gone.
+//
+// verifies: REQ-KEYS-379
+func TestRotateMakesAStoreOrProgramKeyAgainWhenEveryItemIsGone(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		ref  keyRef
+		req  *keyv2alpha1.RotateStoreKeyRequest
+		made bool
+	}{
+		{"store", teamKey(1), &keyv2alpha1.RotateStoreKeyRequest{Store: "team"}, true},
+		{"program", keyRef{purpose: programPurpose, generation: 1, program: "photos.root"}, &keyv2alpha1.RotateStoreKeyRequest{ProgramKey: "photos.root"}, true},
+		{"tenant", keyRef{purpose: "data", generation: 1, tenant: "acme"}, &keyv2alpha1.RotateStoreKeyRequest{Purpose: "data", Tenant: "acme"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newTestEnv(t, "development")
+			n := e.startedNode(nodeOpts{name: "node-1"})
+			makeGeneration(t, n, c.ref)
+			e.erase(c.ref)
+			res, err := n.rotateKey(c.req)
+			if !c.made {
+				if err == nil || e.items(c.ref) != 0 {
+					t.Errorf("answer %v, error %v, %d items: a tenant's key with every item gone is not made again", res, err, e.items(c.ref))
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("rotate: %v", err)
+			}
+			if res.GetGeneration() <= c.ref.generation || res.GetAlready() {
+				t.Errorf("generation %d, already %v: a new generation above %d was wanted", res.GetGeneration(), res.GetAlready(), c.ref.generation)
+			}
+			again := c.ref
+			again.generation = res.GetGeneration()
+			if _, err := n.use(again); err != nil {
+				t.Errorf("generation %d does not open: %v", again.generation, err)
+			}
+		})
+	}
+}

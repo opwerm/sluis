@@ -1003,3 +1003,66 @@ async fn a_retired_generation_of_a_data_key_is_listed_to_be_retired_again() {
         ])
     );
 }
+
+/// Two records of rotations of one key name the newest generation, in either order.
+///
+/// verifies: REQ-BACKUP-085
+#[tokio::test]
+async fn two_rotations_of_one_key_name_the_newest_generation_in_either_order() {
+    for order in [[2, 3], [3, 2]] {
+        let (lost, archive, _) = lost();
+        let signer = Signer::new();
+        let [first, second] = order.map(|generation| {
+            record(
+                "acme",
+                "key.store_key.rotate",
+                json!({ "purpose": "data", "generation": generation }),
+            )
+        });
+        let copy = Copy::new(&signer, &[completed(&archive), first, second]);
+        let findings = make(&lost, &archive, &copy.logs(&signer))
+            .unwrap()
+            .findings
+            .unwrap();
+        let said = findings.to_text();
+        let line =
+            "other data keys that were rotated: 1\n  purpose data of tenant acme, generation 3\n";
+        assert!(said.contains(line), "{order:?}: {said}");
+        assert_eq!(
+            findings.to_json()["data_keys_rotated"],
+            json!([{ "key": "purpose data of tenant acme", "generation": 3 }]),
+            "{order:?}"
+        );
+    }
+}
+
+/// An archive with two generations of an evidence key, and a record under a third: the refusal names the newest generation that
+/// the archive has.
+///
+/// verifies: REQ-BACKUP-085
+#[tokio::test]
+async fn a_record_under_a_third_generation_names_the_newest_one_of_the_archive() {
+    let (mut lost, _, _) = lost();
+    add(
+        &mut lost.content,
+        [&lost.w.recovery, &lost.w.node].map(|holder| {
+            let maker = &lost.w.node;
+            wrap_of_generation(
+                2, "acme", "evidence", "acme", "evidence", ROTATED, holder, maker,
+            )
+        }),
+    );
+    let archive = lost.archive();
+    let signer = Signer::new();
+    let mut delete = record("acme", "kv.delete", kv("db/password"));
+    delete.generation = 3;
+    let copy = Copy::new(&signer, &[completed(&archive), delete]);
+    let said = why(make(&lost, &archive, &copy.logs(&signer)));
+    for part in [
+        "generation 3 of the data key of the purpose evidence of the tenant acme",
+        "the newest generation that the archive has is 2",
+        "use an archive taken after the rotation",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+}
