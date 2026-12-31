@@ -8,7 +8,7 @@ use bytes::Bytes;
 use connectrpc::client::CallOptions;
 use http::header::{
     ALLOW, AUTHORIZATION, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, HeaderName,
-    HeaderValue, LOCATION, PRAGMA, SET_COOKIE, USER_AGENT, WWW_AUTHENTICATE,
+    HeaderValue, LOCATION, PRAGMA, RETRY_AFTER, SET_COOKIE, USER_AGENT, WWW_AUTHENTICATE,
 };
 use http::{HeaderMap, Method, Response, StatusCode};
 use http_body_util::{BodyExt, Full, Limited};
@@ -84,13 +84,14 @@ const IDEMPOTENCY_KEY_MAX: usize = 64;
 const USER_AGENT_MAX: usize = 256;
 
 /// Headers of an `HttpReply` that `entry` relays (`type.proto`); any other is a refused reply.
-const RELAYED: [HeaderName; 6] = [
+const RELAYED: [HeaderName; 7] = [
     LOCATION,
     SET_COOKIE,
     CONTENT_TYPE,
     CACHE_CONTROL,
     PRAGMA,
     WWW_AUTHENTICATE,
+    RETRY_AFTER,
 ];
 
 pub(crate) type Reply = Response<Full<Bytes>>;

@@ -100,6 +100,13 @@ The SDK then asks sluis for a key, and again before the key ends. The program mu
 - **A program that takes only a key and a secret cannot use this.** The key works only with its session token.
 - **Do not publish `/credentials/` to the internet.** Only programs of your own network ask for it.
 
+### How often a program may ask
+
+Two limits hold back a program that asks in a loop. Both answer 429 with `Retry-After`.
+
+- **Each service account,** by cluster, namespace and name, after its token is checked: 300 requests at once, and after that one more every second. So 50 pods of one service account can start together and ask six times each. An SDK asks once when it starts and again before the key ends. The limit is fixed, and each instance of `exchange` counts on its own.
+- **Each source address,** at `entry`, before the token is looked at: 300 requests a minute, `credentials_address` in `RateBound`. It counts all targets together and all programs behind one address, so raise it where many pods share an address.
+
 ### When it does not work
 
 sluis answers each refusal with the same 403, so a program cannot find out which targets there are. The audit log says why: look for `exchange.refused` with the time of the request. `policy` means that no rule allows it or that there is no `InstallationMinterTarget` of this name, `target` that the name in the address cannot be one, and `signature`, `token_audience` or `expired` that the token is not good. An answer 503 is a part of sluis that is away, or a parent key that is missing: `cloudflare.key` then has the reason `parent`.
