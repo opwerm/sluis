@@ -304,7 +304,7 @@ function Frame({ onLeft, children }: { onLeft: (url: string | undefined) => void
               )
             </>
           )}
-          . Your sign-in here ends <When at={me.endsAt} as="sentence" absent="at a time that is not known" />.
+          . This console session ends <When at={me.endsAt} as="sentence" absent="at a time that is not known" />.
         </p>
         <p>
           {fresh && fresh > now
