@@ -476,11 +476,11 @@ A client secret provided by IaC (the generated kind is ClientSecret). The id is 
 
 ### `MinterSecret`
 
-The credential of an installation-level minter whose 'tenant' is not a sluis tenant: a parent key for buckets of Cloudflare R2 (ADR 0107); planned, the token that makes API tokens (ADR 0113) and the NATS operator (where 'tenant' is a Kubernetes tenant). A parent key's id is the `parent` of an InstallationMinterTarget, and the secret source holds the value under `minter-secret--<id>` (ADR 0066). A sluis tenant's own token-creating credential is MinterConnection, sealed. The sharpest edge of its adapter.
+The credential of an installation-level minter whose 'tenant' is not a sluis tenant: a parent key for buckets of Cloudflare R2 (ADR 0107); planned, the token that makes API tokens (ADR 0113) and the NATS operator (where 'tenant' is a Kubernetes tenant). A parent key's id is the `parent` of an InstallationMinterTarget, and the secret source holds the value under `minter-secret--<id>` (ADR 0066). A sluis tenant's own token-creating credential is MinterConnection, sealed. The sharpest edge of its adapter. Its one reader is adapter-cloudflare, so that no other adapter gets a parent key; a minter of another vendor is added here when it is built.
 
 - **Class:** secret; scope boundary; plain; profile Fixed; product layer core; serves the work family.
 - **Writer:** `IaC`.
-- **Readers:** adapter-&lt;vendor> (as credential minter).
+- **Readers:** [`adapter-cloudflare`](/reference/actors/#adapter-cloudflare).
 - **Exportable:** no; **backed up:** no.
 - **Links:** [`InstallationMinterTarget`](#installationmintertarget).
 
