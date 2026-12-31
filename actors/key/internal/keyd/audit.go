@@ -19,6 +19,9 @@ const (
 	ActionRevoke     = "key.revoke"
 	// ActionStoreKeyRotate is a new generation of the key of a KV store or of a program that root on the node asked for (rotate.go).
 	ActionStoreKeyRotate = "key.store_key.rotate"
+	// ActionDataKeyRetire is one generation of a data key that root on the node asked to delete (retire.go). It is durable before the
+	// first deletion.
+	ActionDataKeyRetire = "key.data_key.retire"
 	// ActionRevocationRemoved is a key that key@ saw revoked and that the key revocation declaration of the config source
 	// no longer names (declaration.go). The key stays revoked; the fact is the one to page on.
 	ActionRevocationRemoved = "key.revocation.removed"

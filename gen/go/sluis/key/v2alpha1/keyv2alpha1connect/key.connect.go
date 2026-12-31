@@ -64,6 +64,12 @@ const (
 	// KeyAdminServiceRotateStoreKeyProcedure is the fully-qualified name of the KeyAdminService's
 	// RotateStoreKey RPC.
 	KeyAdminServiceRotateStoreKeyProcedure = "/sluis.key.v2alpha1.KeyAdminService/RotateStoreKey"
+	// KeyAdminServiceListKeyGenerationsProcedure is the fully-qualified name of the KeyAdminService's
+	// ListKeyGenerations RPC.
+	KeyAdminServiceListKeyGenerationsProcedure = "/sluis.key.v2alpha1.KeyAdminService/ListKeyGenerations"
+	// KeyAdminServiceRetireKeyGenerationProcedure is the fully-qualified name of the KeyAdminService's
+	// RetireKeyGeneration RPC.
+	KeyAdminServiceRetireKeyGenerationProcedure = "/sluis.key.v2alpha1.KeyAdminService/RetireKeyGeneration"
 )
 
 // KeyServiceClient is a client for the sluis.key.v2alpha1.KeyService service.
@@ -365,6 +371,14 @@ type KeyAdminServiceClient interface {
 	// seals, named by its purpose (ADR 0115). What is sealed from then on uses it, and the older generations stay and open what they sealed.
 	// No declaration is needed: it takes nothing away.
 	RotateStoreKey(context.Context, *connect.Request[v2alpha1.RotateStoreKeyRequest]) (*connect.Response[v2alpha1.RotateStoreKeyResponse], error)
+	// ListKeyGenerations says which generations one data key has and what stands in the way of the retirement of each (ADR 0115). It
+	// changes nothing.
+	ListKeyGenerations(context.Context, *connect.Request[v2alpha1.ListKeyGenerationsRequest]) (*connect.Response[v2alpha1.ListKeyGenerationsResponse], error)
+	// RetireKeyGeneration deletes one generation of a data key: the item of the key, then its wraps (ADR 0115). What is still sealed
+	// under it cannot be opened any more, and only a restore from an archive brings the key back. key@ refuses unless it is the lowest
+	// generation there is, a higher one opens on this node, least_generations of the KeyPlan is above it and the wait of its purpose has
+	// passed since a higher one was made.
+	RetireKeyGeneration(context.Context, *connect.Request[v2alpha1.RetireKeyGenerationRequest]) (*connect.Response[v2alpha1.RetireKeyGenerationResponse], error)
 }
 
 // NewKeyAdminServiceClient constructs a client for the sluis.key.v2alpha1.KeyAdminService service.
@@ -396,14 +410,28 @@ func NewKeyAdminServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(keyAdminServiceMethods.ByName("RotateStoreKey")),
 			connect.WithClientOptions(opts...),
 		),
+		listKeyGenerations: connect.NewClient[v2alpha1.ListKeyGenerationsRequest, v2alpha1.ListKeyGenerationsResponse](
+			httpClient,
+			baseURL+KeyAdminServiceListKeyGenerationsProcedure,
+			connect.WithSchema(keyAdminServiceMethods.ByName("ListKeyGenerations")),
+			connect.WithClientOptions(opts...),
+		),
+		retireKeyGeneration: connect.NewClient[v2alpha1.RetireKeyGenerationRequest, v2alpha1.RetireKeyGenerationResponse](
+			httpClient,
+			baseURL+KeyAdminServiceRetireKeyGenerationProcedure,
+			connect.WithSchema(keyAdminServiceMethods.ByName("RetireKeyGeneration")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // keyAdminServiceClient implements KeyAdminServiceClient.
 type keyAdminServiceClient struct {
-	revoke         *connect.Client[v2alpha1.RevokeRequest, v2alpha1.RevokeResponse]
-	describeNode   *connect.Client[v2alpha1.DescribeNodeRequest, v2alpha1.DescribeNodeResponse]
-	rotateStoreKey *connect.Client[v2alpha1.RotateStoreKeyRequest, v2alpha1.RotateStoreKeyResponse]
+	revoke              *connect.Client[v2alpha1.RevokeRequest, v2alpha1.RevokeResponse]
+	describeNode        *connect.Client[v2alpha1.DescribeNodeRequest, v2alpha1.DescribeNodeResponse]
+	rotateStoreKey      *connect.Client[v2alpha1.RotateStoreKeyRequest, v2alpha1.RotateStoreKeyResponse]
+	listKeyGenerations  *connect.Client[v2alpha1.ListKeyGenerationsRequest, v2alpha1.ListKeyGenerationsResponse]
+	retireKeyGeneration *connect.Client[v2alpha1.RetireKeyGenerationRequest, v2alpha1.RetireKeyGenerationResponse]
 }
 
 // Revoke calls sluis.key.v2alpha1.KeyAdminService.Revoke.
@@ -421,6 +449,16 @@ func (c *keyAdminServiceClient) RotateStoreKey(ctx context.Context, req *connect
 	return c.rotateStoreKey.CallUnary(ctx, req)
 }
 
+// ListKeyGenerations calls sluis.key.v2alpha1.KeyAdminService.ListKeyGenerations.
+func (c *keyAdminServiceClient) ListKeyGenerations(ctx context.Context, req *connect.Request[v2alpha1.ListKeyGenerationsRequest]) (*connect.Response[v2alpha1.ListKeyGenerationsResponse], error) {
+	return c.listKeyGenerations.CallUnary(ctx, req)
+}
+
+// RetireKeyGeneration calls sluis.key.v2alpha1.KeyAdminService.RetireKeyGeneration.
+func (c *keyAdminServiceClient) RetireKeyGeneration(ctx context.Context, req *connect.Request[v2alpha1.RetireKeyGenerationRequest]) (*connect.Response[v2alpha1.RetireKeyGenerationResponse], error) {
+	return c.retireKeyGeneration.CallUnary(ctx, req)
+}
+
 // KeyAdminServiceHandler is an implementation of the sluis.key.v2alpha1.KeyAdminService service.
 type KeyAdminServiceHandler interface {
 	Revoke(context.Context, *connect.Request[v2alpha1.RevokeRequest]) (*connect.Response[v2alpha1.RevokeResponse], error)
@@ -432,6 +470,14 @@ type KeyAdminServiceHandler interface {
 	// seals, named by its purpose (ADR 0115). What is sealed from then on uses it, and the older generations stay and open what they sealed.
 	// No declaration is needed: it takes nothing away.
 	RotateStoreKey(context.Context, *connect.Request[v2alpha1.RotateStoreKeyRequest]) (*connect.Response[v2alpha1.RotateStoreKeyResponse], error)
+	// ListKeyGenerations says which generations one data key has and what stands in the way of the retirement of each (ADR 0115). It
+	// changes nothing.
+	ListKeyGenerations(context.Context, *connect.Request[v2alpha1.ListKeyGenerationsRequest]) (*connect.Response[v2alpha1.ListKeyGenerationsResponse], error)
+	// RetireKeyGeneration deletes one generation of a data key: the item of the key, then its wraps (ADR 0115). What is still sealed
+	// under it cannot be opened any more, and only a restore from an archive brings the key back. key@ refuses unless it is the lowest
+	// generation there is, a higher one opens on this node, least_generations of the KeyPlan is above it and the wait of its purpose has
+	// passed since a higher one was made.
+	RetireKeyGeneration(context.Context, *connect.Request[v2alpha1.RetireKeyGenerationRequest]) (*connect.Response[v2alpha1.RetireKeyGenerationResponse], error)
 }
 
 // NewKeyAdminServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -459,6 +505,18 @@ func NewKeyAdminServiceHandler(svc KeyAdminServiceHandler, opts ...connect.Handl
 		connect.WithSchema(keyAdminServiceMethods.ByName("RotateStoreKey")),
 		connect.WithHandlerOptions(opts...),
 	)
+	keyAdminServiceListKeyGenerationsHandler := connect.NewUnaryHandler(
+		KeyAdminServiceListKeyGenerationsProcedure,
+		svc.ListKeyGenerations,
+		connect.WithSchema(keyAdminServiceMethods.ByName("ListKeyGenerations")),
+		connect.WithHandlerOptions(opts...),
+	)
+	keyAdminServiceRetireKeyGenerationHandler := connect.NewUnaryHandler(
+		KeyAdminServiceRetireKeyGenerationProcedure,
+		svc.RetireKeyGeneration,
+		connect.WithSchema(keyAdminServiceMethods.ByName("RetireKeyGeneration")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/sluis.key.v2alpha1.KeyAdminService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case KeyAdminServiceRevokeProcedure:
@@ -467,6 +525,10 @@ func NewKeyAdminServiceHandler(svc KeyAdminServiceHandler, opts ...connect.Handl
 			keyAdminServiceDescribeNodeHandler.ServeHTTP(w, r)
 		case KeyAdminServiceRotateStoreKeyProcedure:
 			keyAdminServiceRotateStoreKeyHandler.ServeHTTP(w, r)
+		case KeyAdminServiceListKeyGenerationsProcedure:
+			keyAdminServiceListKeyGenerationsHandler.ServeHTTP(w, r)
+		case KeyAdminServiceRetireKeyGenerationProcedure:
+			keyAdminServiceRetireKeyGenerationHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -486,4 +548,12 @@ func (UnimplementedKeyAdminServiceHandler) DescribeNode(context.Context, *connec
 
 func (UnimplementedKeyAdminServiceHandler) RotateStoreKey(context.Context, *connect.Request[v2alpha1.RotateStoreKeyRequest]) (*connect.Response[v2alpha1.RotateStoreKeyResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.key.v2alpha1.KeyAdminService.RotateStoreKey is not implemented"))
+}
+
+func (UnimplementedKeyAdminServiceHandler) ListKeyGenerations(context.Context, *connect.Request[v2alpha1.ListKeyGenerationsRequest]) (*connect.Response[v2alpha1.ListKeyGenerationsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.key.v2alpha1.KeyAdminService.ListKeyGenerations is not implemented"))
+}
+
+func (UnimplementedKeyAdminServiceHandler) RetireKeyGeneration(context.Context, *connect.Request[v2alpha1.RetireKeyGenerationRequest]) (*connect.Response[v2alpha1.RetireKeyGenerationResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.key.v2alpha1.KeyAdminService.RetireKeyGeneration is not implemented"))
 }

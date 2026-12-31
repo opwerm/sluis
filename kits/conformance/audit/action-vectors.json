@@ -943,6 +943,37 @@
    "expected": "{\"activity_id\":1,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"key@dev\"}},\"category_uid\":3,\"class_uid\":3004,\"entity\":{\"name\":\"data\",\"type\":\"data_key\",\"type_id\":99,\"version\":\"1\"},\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"key.data_key.make\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"tenant_uid\":\"acme\",\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"status_id\":1,\"time\":1793750400000,\"type_uid\":300401,\"unmapped\":{\"sluis\":{\"generation\":1,\"purpose\":\"data\",\"recipients\":3}}}"
   },
   {
+   "name": "key.data_key.retire",
+   "actor": "key",
+   "boundary": "dev",
+   "release": "0.0.0-test",
+   "uid": "01950000-0000-7000-8000-000000000001",
+   "time_ms": 1793750400000,
+   "correlation": "req-7f3a_01",
+   "event": {
+    "action": {
+     "name": "key.data_key.retire",
+     "class_uid": 3004,
+     "activity_id": 4
+    },
+    "status": 1,
+    "sluis": {
+     "compromised": false,
+     "generation": 1,
+     "node": "node1",
+     "peer_uid": 0,
+     "purpose": "cookie",
+     "values_moved": false
+    },
+    "entity": {
+     "type": "data_key",
+     "name": "cookie",
+     "version": "1"
+    }
+   },
+   "expected": "{\"activity_id\":4,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"key@dev\"}},\"category_uid\":3,\"class_uid\":3004,\"entity\":{\"name\":\"cookie\",\"type\":\"data_key\",\"type_id\":99,\"version\":\"1\"},\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"key.data_key.retire\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"status_id\":1,\"time\":1793750400000,\"type_uid\":300404,\"unmapped\":{\"sluis\":{\"compromised\":false,\"generation\":1,\"node\":\"node1\",\"peer_uid\":0,\"purpose\":\"cookie\",\"values_moved\":false}}}"
+  },
+  {
    "name": "key.pin.release",
    "actor": "key",
    "boundary": "dev",

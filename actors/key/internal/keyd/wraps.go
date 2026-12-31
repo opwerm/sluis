@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"sluis.id/actors/key/internal/wrap"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
@@ -110,9 +111,9 @@ type wrapItem struct {
 	Expires bool
 }
 
-// keyItem is the item of a new data key itself.
+// keyItem is the item of a new data key itself, with the time of its making, which a retirement waits from (retire.go).
 func (s *Server) keyItem(ref keyRef, dataKey []byte) (wrapItem, error) {
-	it := wrapItem{ID: keyItemID(ref), Wrap: &keyv2alpha1.DataKeyWrap{Purpose: ref.purpose, Generation: ref.generation, Form: keyItemForm}}
+	it := wrapItem{ID: keyItemID(ref), Wrap: &keyv2alpha1.DataKeyWrap{Purpose: ref.purpose, Generation: ref.generation, Form: keyItemForm, MadeAt: timestamppb.New(s.now())}}
 	return it, s.setCheck(ref, dataKey, it)
 }
 
@@ -196,7 +197,7 @@ func (k *keyItems) rightKey(ref keyRef) (wrapItem, bool) {
 	w := k.key.Wrap
 	as := &keyv2alpha1.DataKeyWrap{
 		Purpose: ref.purpose, Generation: ref.generation, Form: w.GetForm(), EphemeralPublic: w.GetEphemeralPublic(), WrappedKey: w.GetWrappedKey(),
-		Recipient: w.GetRecipient(), Check: w.GetCheck(),
+		Recipient: w.GetRecipient(), Check: w.GetCheck(), MadeAt: w.GetMadeAt(), // no address says when the key was made: it stays
 	}
 	right := k.key
 	right.Wrap = as

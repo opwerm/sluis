@@ -66,6 +66,7 @@ enum Act {
     Settings,
     Undelete,
     StoreKey,
+    Retire,
     Certificate,
     SignIn,
     Passkey,
@@ -73,7 +74,7 @@ enum Act {
 }
 
 /// Every action that the table marks `withdraws` or `list`, with that word.
-const HANDLED: [(&str, &str, Act); 11] = [
+const HANDLED: [(&str, &str, Act); 12] = [
     ("key.revoke", "withdraws", Act::Revoke),
     (PASSKEY_REMOVE, "withdraws", Act::PasskeyRemove),
     ("kv.delete", "withdraws", Act::Delete),
@@ -82,6 +83,7 @@ const HANDLED: [(&str, &str, Act); 11] = [
     ("kv.metadata.write", "list", Act::Settings),
     ("kv.undelete", "list", Act::Undelete),
     ("key.store_key.rotate", "list", Act::StoreKey),
+    ("key.data_key.retire", "list", Act::Retire),
     ("key.certificate.install", "list", Act::Certificate),
     ("session.signin", "list", Act::SignIn),
     ("session.passkey_register", "list", Act::Passkey),
@@ -129,6 +131,9 @@ enum Effect {
     StoreKey(String),
     /// A rotated data key that is no KV store's: its words, without the tenant, which is the record's, and the new generation.
     DataKey(String, u64),
+    /// A generation of a data key that was retired: the words of the key without the tenant, the generation, and whether it was
+    /// retired as compromised.
+    Retired(String, u64, bool),
     Certificate(String),
     Counted,
     Nothing,
@@ -185,6 +190,21 @@ fn effect(act: Act, success: bool, members: &Value) -> anyhow::Result<Effect> {
             let generation = members.get("generation").and_then(Value::as_u64);
             Effect::DataKey(of, generation.ok_or_else(incomplete)?)
         }
+        Act::Retire if success => {
+            let of = match (text("kv_store"), text("program_key"), text("purpose")) {
+                (Some(store), ..) => format!("KV store {store}"),
+                (None, Some(program), _) => format!("program key {program}"),
+                (None, None, Some(purpose)) => format!("purpose {purpose}"),
+                (None, None, None) => return Err(incomplete()),
+            };
+            let generation = members.get("generation").and_then(Value::as_u64);
+            let compromised = members.get("compromised").and_then(Value::as_bool);
+            Effect::Retired(
+                of,
+                generation.ok_or_else(incomplete)?,
+                compromised.ok_or_else(incomplete)?,
+            )
+        }
         Act::Certificate if success => Effect::Certificate(format!(
             "{} {}",
             text("purpose").ok_or_else(incomplete)?,
@@ -196,9 +216,12 @@ fn effect(act: Act, success: bool, members: &Value) -> anyhow::Result<Effect> {
             Effect::PasskeyGone(text("passkey").ok_or_else(incomplete)?.to_owned())
         }
         Act::SignIn | Act::Passkey if success => Effect::Counted,
-        Act::StoreKey | Act::Certificate | Act::SignIn | Act::Passkey | Act::PasskeyRemove => {
-            Effect::Nothing
-        }
+        Act::StoreKey
+        | Act::Retire
+        | Act::Certificate
+        | Act::SignIn
+        | Act::Passkey
+        | Act::PasskeyRemove => Effect::Nothing,
     })
 }
 
@@ -228,6 +251,9 @@ pub struct Findings {
     /// The other data keys that were rotated, each with its tenant when it has one.
     /// By the words of the key: the newest generation that the log says.
     data_keys: BTreeMap<String, u64>,
+    /// The generations of data keys that were retired, by the words of the key and the number, and whether it was as compromised. An
+    /// archive from before the retirement brings them back.
+    retired: BTreeMap<(String, u64), bool>,
     certificates: BTreeSet<String>,
     sign_ins: u64,
     passkeys: u64,
@@ -484,6 +510,13 @@ impl Records<'_> {
                 };
                 let newest = f.data_keys.entry(of).or_default();
                 *newest = (*newest).max(generation);
+            }
+            Effect::Retired(of, generation, compromised) => {
+                let of = match e.tenant.as_str() {
+                    "" | "-" => of,
+                    tenant => format!("{of} of tenant {tenant}"),
+                };
+                *f.retired.entry((of, generation)).or_default() |= compromised;
             }
             Effect::Certificate(of) => {
                 f.certificates.insert(of);
@@ -755,6 +788,15 @@ impl Findings {
         for (of, generation) in &self.data_keys {
             writeln!(s, "  {}, generation {generation}", shown(of))?;
         }
+        writeln!(
+            s,
+            "data key generations that were retired, which an older archive brings back: retire them again: {}",
+            self.retired.len()
+        )?;
+        for ((of, generation), compromised) in &self.retired {
+            let how = if *compromised { " (compromised)" } else { "" };
+            writeln!(s, "  {}, generation {generation}{how}", shown(of))?;
+        }
         writeln!(s, "sign-ins since: {}", self.sign_ins)?;
         writeln!(s, "passkeys added since: {}", self.passkeys)?;
         for (tenant, n) in &self.unopened {
@@ -806,9 +848,15 @@ impl Findings {
             .iter()
             .map(|(of, generation)| json!({ "key": of, "generation": generation }))
             .collect();
+        let retired: Vec<Value> = self
+            .retired
+            .iter()
+            .map(|((of, generation), compromised)| json!({ "key": of, "generation": generation, "compromised": compromised }))
+            .collect();
         json!({
             "logs": logs, "revoked": revoked, "nodes_withdrawn": nodes, "withheld": gone, "passkeys_removed": removed, "written": self.written,
             "settings_changed": self.settings, "undeleted": self.undeleted, "store_keys_rotated": self.store_keys, "data_keys_rotated": data_keys,
+            "data_key_generations_retired": retired,
             "certificates_installed": self.certificates, "sign_ins": self.sign_ins, "passkeys": self.passkeys,
             "unopened": self.unopened, "possible_withdrawals": self.possible_withdrawals,
         })
@@ -868,6 +916,32 @@ mod tests {
         }
         assert!(effect(Act::StoreKey, true, &json!({"generation": 2})).is_err());
         assert!(effect(Act::StoreKey, true, &json!({"purpose": "chain"})).is_err());
+    }
+
+    /// A retirement of a generation is read with the words of its key, and one that does not say what it took refuses the log.
+    ///
+    /// verifies: REQ-BACKUP-085
+    #[test]
+    fn a_retirement_of_every_kind_of_data_key_is_read() {
+        for (mut members, want) in [
+            (
+                json!({"kv_store": "dev", "purpose": "secret"}),
+                "KV store dev",
+            ),
+            (
+                json!({"program_key": "photos.root", "purpose": "program"}),
+                "program key photos.root",
+            ),
+            (json!({"purpose": "cookie"}), "purpose cookie"),
+        ] {
+            members["generation"] = json!(2);
+            members["compromised"] = json!(false);
+            assert_eq!(
+                effect(Act::Retire, true, &members).unwrap(),
+                Effect::Retired(want.into(), 2, false)
+            );
+        }
+        assert!(effect(Act::Retire, true, &json!({"purpose": "cookie"})).is_err());
     }
 
     #[test]
