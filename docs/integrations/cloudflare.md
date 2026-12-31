@@ -61,7 +61,7 @@ program ── the key ──> R2
    }
    ```
 
-   `lifetime` is between 15 minutes and 12 hours, and 1 hour when it is absent. `prefixes` may be absent, and the key then reaches the whole bucket. **A prefix is a string prefix of the object names, not a folder:** `linux` also reaches `linux-secret/x`, so end it in `/` unless you mean that. No prefix starts with `/`, has `//`, has `.` or `..` between slashes, or holds the shape of an e-mail address, which no audit record may hold. `jurisdiction` is `eu` or `fedramp` for a bucket that has one. `access` is `read` or `read-write`, for objects only.
+   `lifetime` is between 15 minutes and 12 hours, and 1 hour when it is absent. `prefixes` may be absent, and the key then reaches the whole bucket. **A prefix is a string prefix of the object names, not a folder:** `linux` also reaches `linux-secret/x`, so end it in `/` unless you mean that. No prefix starts with `/`, has `//`, has `.` or `..` between slashes, holds `"` or `\` (each is doubled in the audit record of a key, which has a size limit), or holds the shape of an e-mail address, which no audit record may hold. `jurisdiction` is `eu` or `fedramp` for a bucket that has one. `access` is `read` or `read-write`, for objects only.
 
    **Each prefix of the limits ends in `/`,** because a target's prefix is compared with it as a string.
 
@@ -88,7 +88,7 @@ program ── the key ──> R2
 
    **Name the action, and name the cluster.** Two rules are easy to write too wide:
 
-   - A `permit` that leaves the action open and leaves room for a workload and a target, such as `permit (principal is Workload, action, resource)` or one over `resource in Boundary::"…"`, would also give out keys. Where the installation has a target, **such a rule refuses the whole configuration.** A rule that names `Action::"credential.mint"` says that it means it, however wide it is otherwise.
+   - A `permit` that leaves the action open and leaves room for a workload and a target, such as `permit (principal is Workload, action, resource)` or one over `resource in Boundary::"…"`, would also give out keys. Where the installation has a target, **`policy` refuses the whole policy set that holds such a rule.** `sluis config check` does not catch it: see [how to tell](#removing-a-target-or-tightening-the-limits). A rule that names `Action::"credential.mint"` says that it means it, however wide it is otherwise.
    - A rule that does not say `principal.cluster` lets in the service account of that namespace and name **of every cluster that `ExchangeTrust` trusts**, not only yours. Nothing refuses it: always write `principal has cluster && principal.cluster == "…"`.
 
 ### What the program needs
@@ -134,6 +134,8 @@ The configuration loads as a whole, and one fault refuses all of it: **the old o
 - **To tighten the limits,** change or remove each target that no longer fits in the same change. That includes taking a parent key out of `parents`.
 
 Run `sluis config check` before you publish, and check after the load that the new configuration is in force. To stop keys at once, do not wait for a change: roll the parent key at Cloudflare.
+
+**`sluis config check` does not catch a rule that leaves the action open** (step 5 above). Only `policy` refuses it, when it reads the set. A running `policy` then keeps the rules that it had, so no later change of the rules applies while the rule stays, and at its next start `policy` does not start. `policy` reads the set again every 30 seconds. After you publish, wait for that and, **before you restart anything**, look for the refusal: in the log of `policy`, the error `a policy set was refused; the set in force stays`, whose `faults` field says why; in the audit log, the action `policy.reload.refused`. If it is there, remove the rule or name its action, and publish again.
 
 ### What is recorded
 
