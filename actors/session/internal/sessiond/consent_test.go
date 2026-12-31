@@ -637,11 +637,7 @@ func TestAPostThatIsNotTheAnswerToThePage(t *testing.T) {
 		}},
 		{"no sealed request", func(_ *env, _ *consentTab, r *sessionv2alpha1.AgentConsentDecisionRequest) { r.Pending = "" }},
 		{"an altered sealed request", func(_ *env, _ *consentTab, r *sessionv2alpha1.AgentConsentDecisionRequest) {
-			last := "A"
-			if strings.HasSuffix(r.Pending, last) {
-				last = "B"
-			}
-			r.Pending = r.Pending[:len(r.Pending)-1] + last
+			r.Pending = altered(r.Pending)
 		}},
 		{"no session", func(_ *env, _ *consentTab, r *sessionv2alpha1.AgentConsentDecisionRequest) { r.SessionCookie = "" }},
 		{"another browser", func(e *env, _ *consentTab, r *sessionv2alpha1.AgentConsentDecisionRequest) {
