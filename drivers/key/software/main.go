@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"sync/atomic"
 
 	"atoom.id/key/purpose"
 	"atoom.id/key/software"
@@ -66,6 +67,52 @@ func peerName(ctx context.Context) string {
 	return ""
 }
 
+// attestOnce is the handler of the driver's journal. key@'s `check`, which a health check may run every few seconds, asks
+// for the attestation of each key, and a software key has none: that answer is known, so it is logged once, at INFO, and
+// after that at DEBUG, not as a warning each time. The answer does not change: the call is refused, and Capabilities says
+// that the store does not attest. Every other line, a refused VerifyAttestation included, passes as it is.
+type attestOnce struct {
+	slog.Handler
+	said *atomic.Bool
+}
+
+func (h attestOnce) Handle(ctx context.Context, r slog.Record) error {
+	var method, reason string
+	r.Attrs(func(a slog.Attr) bool {
+		switch a.Key {
+		case "method":
+			method = a.Value.String()
+		case "reason":
+			reason = a.Value.String()
+		}
+		return true
+	})
+	if r.Message != "refused" || method != "Attest" || reason != "no_attestation" {
+		return h.Handler.Handle(ctx, r)
+	}
+	r.Level = slog.LevelDebug
+	if h.said.CompareAndSwap(false, true) {
+		r.Level = slog.LevelInfo
+	}
+	if !h.Enabled(ctx, r.Level) {
+		return nil
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+func (h attestOnce) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return attestOnce{Handler: h.Handler.WithAttrs(attrs), said: h.said}
+}
+
+func (h attestOnce) WithGroup(name string) slog.Handler {
+	return attestOnce{Handler: h.Handler.WithGroup(name), said: h.said}
+}
+
+// journal is the logger the driver writes to.
+func journal(to slog.Handler) *slog.Logger {
+	return slog.New(attestOnce{Handler: to, said: new(atomic.Bool)})
+}
+
 // runDriver applies the floor, opens the state directory and serves the key-store port on cfg until ctx ends. The floor comes first: in
 // production nothing is opened and no key is read.
 func runDriver(ctx context.Context, env, stateDir string, cfg rpc.ServerConfig) error {
@@ -81,7 +128,7 @@ func runDriver(ctx context.Context, env, stateDir string, cfg rpc.ServerConfig) 
 			return rpc.Serve(ctx, cfg, rpc.Handler{Path: path, H: h})
 		},
 	}
-	err := software.Run(ctx, software.Options{StateDir: stateDir, Purposes: purpose.Reference(), Caller: peerName}, host)
+	err := software.Run(ctx, software.Options{StateDir: stateDir, Purposes: purpose.Reference(), Caller: peerName, Logger: journal(slog.Default().Handler())}, host)
 	var pe *software.Problems
 	if errors.As(err, &pe) {
 		return cli.Refused(pe.Problems...)
