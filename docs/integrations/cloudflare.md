@@ -75,9 +75,9 @@ program ── the key ──> R2
      action == Action::"credential.mint",
      resource == MintTarget::"build-cache"
    ) when {
-     principal.cluster == "main" &&
-     principal.namespace == "runners" &&
-     principal.service_account == "runner"
+     principal has cluster && principal.cluster == "main" &&
+     principal has namespace && principal.namespace == "runners" &&
+     principal has service_account && principal.service_account == "runner"
    };
    ```
 
