@@ -89,6 +89,8 @@ generation 2  made 2026-12-31T10:00:00Z
 
 **Every node of the `KeyPlan` has to have taken the new generation,** also one that is switched off. A node that has not may still seal under the old one, and `key generations` names it: `not every node has taken a newer generation yet`. Let it run, read the `KeyPlan` and open the new key, which takes about a minute. A node that is gone for good has to leave the `KeyPlan` ([A stolen board](/security/incident-response/#a-board), for one that was taken).
 
+**The wait does not start again when a node takes the new generation late.** What it sealed until then is under the old one. Run step 3 again after it has caught up. A session or a sign-in that it sealed under the old one ends with the retirement.
+
 When the wait is over, **run the rewrap of step 3 once more.** A node that had not heard of the new generation can have written under the old one in the meantime. The run must end without an error, under generation 2, with `0 rewrapped`. When it moved something, run it again until it moves nothing.
 
 ## 6. Retire
