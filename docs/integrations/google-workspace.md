@@ -1,18 +1,20 @@
 ---
 title: Google Workspace
-description: How sluis signs people in with Google accounts and reads a Workspace directory for users, groups and domains, with read-only scopes and a keyless option.
+description: How sluis signs people in with Google accounts, and the planned reading of users, groups and domains from a Workspace directory.
 status: target
 sidebar:
   order: 3
 ---
 
-Google Workspace is the corporate directory in the common case. People sign in with their Google account, and sluis reads the tenant's users, groups and domains as facts. `adapter-upstream-oidc@<boundary>` does both jobs, with two separate credentials. The sign-in is built; the directory is planned ([0025](/decisions/0025-integrations/#built-and-planned)).
+Google Workspace is the corporate directory in the common case. In the design, people sign in with their Google account, and sluis reads the tenant's users, groups and domains as facts. `adapter-upstream-oidc@<boundary>` does both jobs, with two separate credentials.
+
+Only the first job is built. A person can sign in with a Google account, through sluis's generic OpenID Connect sign-in. This has not yet been tried with live Google accounts. **Reading the directory is planned and not built** ([0025](/decisions/0025-integrations/#built-and-planned)). sluis does not read groups from Google. Who may do what is written in the configuration, person by person, and a change of a Google group has no effect in sluis. See [When you do not need the directory](#when-you-do-not-need-the-directory) and [Policy](/reference/policy/).
 
 ## What it's for
 
 - **People sign in with the account they already have.** An engineer opens a console or runs `sluis login`, is routed to the right tenant by the domain of their e-mail address, passes the tenant's MFA, and returns with a sign-in session at sluis. sluis never sees a password.
-- **Policy talks about groups that already exist.** "Members of `platform-engineers@example.org` may assume this role" needs the group's membership, which the adapter supplies and keeps fresh.
-- **A leaver loses access when the directory says so.** Membership changes reach sluis on the next refresh. A failed read is an error, never an empty answer that would remove everyone.
+- **Policy talks about groups that already exist** (planned, with the directory). "Members of `platform-engineers@example.org` may assume this role" needs the group's membership, which the adapter supplies and keeps fresh.
+- **A leaver loses access when the directory says so** (planned, with the directory). Membership changes reach sluis on the next refresh. A failed read is an error, never an empty answer that would remove everyone.
 
 ## When you do not need the directory
 
@@ -21,14 +23,14 @@ An installation with a few people can sign them in with Google and leave the dir
 - **Groups are bindings in the configuration.** A binding names a person by the account they sign in with, never by an e-mail address ([Policy](/reference/policy/)). A change to a Google group has no effect in sluis.
 - **An operator holds a person who leaves,** with `sluis persons hold`, which also ends their sign-ins ([0099](/decisions/0099-an-operator-holds-and-releases-a-person-with-the-command-line/)). sluis does not see that a Google account was closed. Without a hold, the person's own session lasts until its absolute limit, 24 hours by default ([0018](/decisions/0018-sign-in-sessions/)), and an agent they allowed goes on until the limit of its session, 30 days by default ([The sign-in of an agent client](/integrations/applications/#the-sign-in-of-an-agent-client)). A passkey they added at sluis signs them in until their last sign-in at Google is older than `upstream_recheck`, 14 days by default. So the hold is a required step when somebody leaves, not a precaution.
 
-The directory is worth its credential when people come and go often, or when Google groups must decide who may do what.
+Once it is built, the directory will be worth its credential when people come and go often, or when Google groups must decide who may do what.
 
 ## Integration kinds
 
 | Kind | What it does for Google |
 |---|---|
 | `Upstream` | Runs the sign-in: sends the person to Google, exchanges the code, checks the returned ID token (signature, issuer, audience, `azp`, `nonce` and the time claims), and returns a verified identity to `signin` ([0025](/decisions/0025-integrations/#the-upstream-contract)). |
-| `FactsSource` | Reads users, groups and domains into directory facts of the tenant, refreshed on an interval, and answers "which groups is this person in" with its freshness: `as_of`, `max_age` and whether the answer is authoritative. |
+| `FactsSource` (planned) | Reads users, groups and domains into directory facts of the tenant, refreshed on an interval, and answers "which groups is this person in" with its freshness: `as_of`, `max_age` and whether the answer is authoritative. |
 
 ## Connections
 
@@ -86,10 +88,12 @@ Each sign-in (client, class of sign-in session) and each refusal; a directory co
 
 The full flow is in [the setup patterns](/integrations/connecting/#google-workspace); names and keys are [illustrative](/integrations/#examples-are-illustrative).
 
-1. In Google Cloud, create a project, enable the Admin SDK API, and create the sign-in client with the redirect URI sluis prints.
-2. In the Admin console, authorise the service account for the four scopes (domain-wide delegation), or consent as a Super Admin.
-3. Connect the directory in the console or through the API, and choose which domains the tenant serves: `sluis integrations connect google-workspace --tenant acme`. The adapter reads one page of users before it keeps the connection.
-4. For the operator's own sign-in, commit the `Upstream` with its client id and subject claim, and put the client secret in the secret source.
+### Sign-in only
+
+These steps do not need the directory. A Google sign-in tells sluis nothing yet about a second factor, so a rule that asks for one refuses the person ([What Google says about the sign-in](#what-google-says-about-the-sign-in)).
+
+1. In Google Cloud, create a project and an OAuth client of type *Web application*. Its redirect URI is your sluis issuer address followed by `/callback`.
+2. Commit the `Upstream` with its client id and subject claim, and put the client secret in the secret source.
 
 ```yaml
 # Upstream, a config kind (example); its secret is an UpstreamSecret in the secret source
@@ -99,3 +103,11 @@ upstreams:
     client_id: 123456789012-example.apps.googleusercontent.com
     subject_claim: sub
 ```
+
+### The directory (planned)
+
+The directory is not built, so these steps cannot be done today. They describe the design. The `sluis integrations connect` command does not exist yet.
+
+1. In the same project, enable the Admin SDK API.
+2. In the Admin console, authorise the service account for the four scopes (domain-wide delegation), or consent as a Super Admin.
+3. Connect the directory in the console or through the API, and choose which domains the tenant serves. The planned command is `sluis integrations connect google-workspace --tenant acme`. The adapter will read one page of users before it keeps the connection.
