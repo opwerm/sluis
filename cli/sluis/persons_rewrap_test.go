@@ -42,7 +42,7 @@ func TestPersonsRewrapGoesThroughEveryPage(t *testing.T) {
 	if code := ta.do("persons", "rewrap", "--data-generation", "2", "--credential-generation", "3"); code != 0 {
 		t.Fatalf("exit = %d, stderr %q", code, ta.err.String())
 	}
-	want := "3 records seen, 3 sealed again; data key: generation 2; credential key: generation 3\nrun it again until it seals nothing\n"
+	want := "3 records seen, 3 sealed again; data key: generation 2; credential key: generation 3\nrun it again: retire an older generation only after a run that ends with exit 0 and seals nothing\n"
 	if got := ta.out.String(); got != want {
 		t.Errorf("text = %q", got)
 	}
@@ -65,7 +65,7 @@ func TestPersonsRewrapIsNotFinished(t *testing.T) {
 		},
 		"records that changed": {
 			pages: []string{`{"seen":2,"rewrapped":1,"changed":1,"dataGeneration":2}`},
-			wants: []string{"1 records were changed or removed", "run it again"},
+			wants: []string{"1 records were changed or removed", "do NOT retire", "run it again"},
 		},
 		"an older generation than asked for": {
 			args:  []string{"--data-generation", "3"},
@@ -75,7 +75,7 @@ func TestPersonsRewrapIsNotFinished(t *testing.T) {
 		"the passkeys under an older one": {
 			args:  []string{"--credential-generation", "2"},
 			pages: []string{`{"seen":1,"credentialGeneration":1}`},
-			wants: []string{"older generation"},
+			wants: []string{"older generation", "do NOT retire", "rotated during the run"},
 		},
 		"pages that disagree": {
 			pages: []string{`{"seen":1,"dataGeneration":3,"nextPageToken":"1."}`, `{"seen":1,"dataGeneration":2}`},

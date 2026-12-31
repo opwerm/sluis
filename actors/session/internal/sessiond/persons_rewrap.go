@@ -5,13 +5,12 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
-	"strconv"
-	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
-	commonv1alpha1 "atoom.id/common/gen/atoom/common/v1alpha1"
 	"atoom.id/common/refusal"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 	personsv2alpha1 "sluis.id/gen/go/sluis/persons/v2alpha1"
@@ -27,8 +26,8 @@ import (
 // cannot be retired while anything needs it. session writes these records, so session seals them again, on an operator's ask,
 // page by page, and a run can be stopped and repeated.
 //
-// The bytes that were sealed are sealed again as they are: nothing of a record is read into a message and written back, but for
-// the subject of a passkey, which its index is made of. An item is written only while it is the one that was listed. What
+// The bytes that were sealed are sealed again as they are, with the indexes of the item: nothing of a record is read into a
+// message and written back, but for the subject of a passkey that has no index, which its index is made of. An item is written only while it is the one that was listed. What
 // cannot be opened is left as it is and counted.
 
 const (
@@ -37,7 +36,15 @@ const (
 	rewrapPageMax = 100
 )
 
-// errRewrapToken says that store@ does not take the token of a page.
+const (
+	// rewrapPageKind is the address kind under which a page token is sealed.
+	rewrapPageKind = "person-rewrap-page"
+	// rewrapTokenLife is how long a page token works. A run asks for the next page at once, and store@'s own token within lives
+	// shorter.
+	rewrapTokenLife = 15 * time.Minute
+)
+
+// errRewrapToken says that the token of a page is not taken.
 var errRewrapToken = errors.New("sessiond: the page token is not taken")
 
 // personRecord is a kind of the records of people that session seals.
@@ -72,9 +79,13 @@ func (s *Service) Rewrap(ctx context.Context, req *connect.Request[personsv2alph
 	if err != nil {
 		return nil, err
 	}
-	at, token, ok := rewrapToken(req.Msg.GetPageToken())
-	if !ok {
+	at, token, err := s.openRewrapToken(ctx, c, req.Msg.GetPageToken())
+	switch {
+	case errors.Is(err, errRewrapToken):
 		return nil, s.refused(ctx, c, connect.CodeInvalidArgument, "page_token", reasonRequest)
+	case err != nil:
+		_ = s.refused(ctx, c, connect.CodeUnavailable, "rewrap", reasonIncomplete)
+		return nil, unavailable("key", err)
 	}
 	size := int32(rewrapPageMax)
 	switch n := req.Msg.GetPageSize(); {
@@ -117,11 +128,18 @@ func (s *Service) Rewrap(ctx context.Context, req *connect.Request[personsv2alph
 		_ = s.refused(rctx, c, connect.CodeUnavailable, "rewrap", reasonIncomplete)
 		return nil, unavailable("rewrap", err)
 	}
-	switch {
-	case next != "":
-		res.NextPageToken = strconv.Itoa(at) + "." + next
-	case at+1 < len(personRecords):
-		res.NextPageToken = strconv.Itoa(at+1) + "."
+	nextAt := at
+	if next == "" {
+		nextAt++
+	}
+	if nextAt < len(personRecords) {
+		// The writes are done, so their record is made also when the token cannot be.
+		if res.NextPageToken, err = s.sealRewrapToken(ctx, c, nextAt, next); err != nil {
+			rctx, cancel := owed(ctx)
+			defer cancel()
+			_ = s.refused(rctx, c, connect.CodeUnavailable, "rewrap", reasonIncomplete)
+			return nil, err
+		}
 	}
 	rctx, cancel := owed(ctx)
 	defer cancel()
@@ -131,17 +149,36 @@ func (s *Service) Rewrap(ctx context.Context, req *connect.Request[personsv2alph
 	return noStoreResponse(res), nil
 }
 
-// rewrapToken reads a page token: the place of the kind in personRecords, a dot, and store@'s token within the kind.
-func rewrapToken(token string) (at int, within string, ok bool) {
+// sealRewrapToken makes the page token of the run of this operator: the kind, and store@'s token within it.
+func (s *Service) sealRewrapToken(ctx context.Context, c *operatorCall, at int, within string) (string, error) {
+	return s.sealHandle(ctx, rewrapPageKind, &sessionv2alpha1.OperatorRewrapPage{
+		Operator: c.operator, Tenant: c.tenant, Kind: uint32(at), Token: within, //nolint:gosec // a place in personRecords
+		ExpiresAt: timestamppb.New(s.now().Add(rewrapTokenLife)),
+	})
+}
+
+// openRewrapToken reads a page token. errRewrapToken says that it is not one that session sealed for this operator and tenant,
+// or that it is too old; any other error is key@.
+func (s *Service) openRewrapToken(ctx context.Context, c *operatorCall, token string) (at int, within string, err error) {
 	if token == "" {
-		return 0, "", true
+		return 0, "", nil
 	}
-	head, within, ok := strings.Cut(token, ".")
-	at, err := strconv.Atoi(head)
-	if !ok || err != nil || at < 0 || at >= len(personRecords) {
-		return 0, "", false
+	p := &sessionv2alpha1.OperatorRewrapPage{}
+	item, err := flowOfCookie(rewrapPageKind, token, p)
+	if err != nil {
+		return 0, "", errRewrapToken
 	}
-	return at, within, true
+	switch err := s.keys.openFlows(ctx, item); {
+	case errors.Is(err, errNotOurs):
+		return 0, "", errRewrapToken
+	case err != nil:
+		return 0, "", err
+	}
+	if !equal(p.GetOperator(), c.operator) || p.GetTenant() != c.tenant || int(p.GetKind()) >= len(personRecords) ||
+		p.GetExpiresAt() == nil || !s.now().Before(p.GetExpiresAt().AsTime()) {
+		return 0, "", errRewrapToken
+	}
+	return int(p.GetKind()), p.GetToken(), nil
 }
 
 // rewrapRecords works on one page of one kind and gives store@'s token of the next one. done counts also when it fails.
@@ -220,14 +257,15 @@ func (s *Service) rewriteRecords(ctx context.Context, grant granter, of personRe
 			continue
 		}
 		id := it.GetAddress().GetId()
-		var indexes []*commonv1alpha1.IndexEntry
-		if of.kind == passkeyKind {
+		// store@ replaces the index set with what a write sends, so the item's own go back as they are, one that this version does
+		// not know too. Without its indexes no sign-in finds a passkey: one that has none gets them made.
+		indexes := it.GetIndexes()
+		if of.kind == passkeyKind && len(indexes) == 0 {
 			r := &sessionv2alpha1.StaffPasskey{}
 			if err := proto.Unmarshal(plain[i], r); err != nil || r.GetSubject() == "" {
 				done.unreadable++
 				continue
 			}
-			// store@ replaces the index set with what a write sends: without it no sign-in finds the passkey.
 			var err error
 			if indexes, err = s.passkeyIndexes(ctx, id, r.GetSubject()); err != nil {
 				return err
@@ -247,7 +285,8 @@ func (s *Service) rewriteRecords(ctx context.Context, grant granter, of personRe
 		}
 		if of.kind == holdKind {
 			// A hold that was released and set again is a new item at version 1, which the condition of the write below would take
-			// for the listed one. So the hold is read again, and compared.
+			// for the listed one. So the hold is read again, and compared. One that is set again between this read and the write is
+			// still written over, with the listed reason, operator and time: the person stays held.
 			same, err := s.sameHold(ctx, at(id), it)
 			if err != nil {
 				return err

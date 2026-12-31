@@ -5,14 +5,19 @@ package sessiond_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
+
+	"atoom.id/common/refusal"
 
 	personsv2alpha1 "sluis.id/gen/go/sluis/persons/v2alpha1"
 	policyv2alpha1 "sluis.id/gen/go/sluis/policy/v2alpha1"
@@ -20,6 +25,23 @@ import (
 	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
 	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 )
+
+// personRecordKinds are the kinds in the order of a run.
+var personRecordKinds = []string{"person-hold", "person", "upstream-link", "person-name", passkeySegment}
+
+// operatorNamed is another operator of the same installation.
+func operatorNamed(e *env, who string) *operators {
+	e.t.Helper()
+	o := &operators{env: e}
+	e.says(who, acrMFA, 0)
+	p := &pageBrowser{browser: &browser{e: e}}
+	code, params := p.signIn()
+	_, all := e.redeem(code, params)
+	o.browser = e.tab(p)
+	o.token = e.resign(all["access_token"].(string), "at+jwt", func(c map[string]any) { c["aud"] = "sessions" })
+	e.clk.advance(time.Second)
+	return o
+}
 
 // personKinds are the kinds of the records of people, with the purpose of the key that seals each.
 var personKinds = map[string]string{
@@ -451,7 +473,7 @@ func TestARewrapIsAnOperatorsWhomPolicyAllows(t *testing.T) {
 	refused("no token", connect.CodeUnauthenticated, "token", err)
 	o.token = token
 
-	for _, bad := range []string{"x", "9.", "-1.", "1", ".abc"} {
+	for _, bad := range []string{"x", "1.", "9.", "-1.", "1", ".abc"} {
 		_, err = o.rewrap(0, bad)
 		refused("page token "+bad, connect.CodeInvalidArgument, "page_token", err)
 	}
@@ -466,14 +488,182 @@ func TestARewrapIsAnOperatorsWhomPolicyAllows(t *testing.T) {
 	}
 
 	// Without its record the answer is not given; what was written stays.
+	first, err := o.rewrap(0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	o.rotateBoth()
 	o.transport.err = connect.NewError(connect.CodeUnavailable, errors.New("spool"))
-	res, err := o.rewrap(0, "1.")
+	res, err := o.rewrap(0, first.GetNextPageToken())
 	o.transport.err = nil
 	if res != nil || connect.CodeOf(err) != connect.CodeUnavailable {
 		t.Errorf("without a record: %v %v", res, err)
 	}
 	if got := o.generationsOf("person"); !slices.Equal(got, []uint32{3}) {
 		t.Errorf("generations %v", got)
+	}
+}
+
+// The token of a page says nothing about the records, and only the operator of the tenant that it was made for can use it.
+//
+// verifies: REQ-SUBJ-106
+func TestARewrapPageTokenHidesWhereTheRunIs(t *testing.T) {
+	o := newSealedPeople(t)
+	o.another(otherWho)
+	o.mustHold(otherPerson, why)
+	o.rotateBoth()
+	var ids []string
+	for kind := range personKinds {
+		ids = append(ids, o.store.ids(kind, testTenant)...)
+	}
+	// Every token of a run of one record a page.
+	var tokens []string
+	for token := ""; ; {
+		res, err := o.rewrap(1, token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if token = res.GetNextPageToken(); token == "" {
+			break
+		}
+		tokens = append(tokens, token)
+	}
+	if len(tokens) < len(personRecordKinds) {
+		t.Fatalf("%d tokens", len(tokens))
+	}
+	for _, token := range tokens {
+		_, enc, _ := strings.Cut(token, ".")
+		raw, err := base64.RawURLEncoding.DecodeString(enc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range ids {
+			if strings.Contains(token, id) || bytes.Contains(raw, []byte(id)) {
+				t.Fatalf("the token %q holds the id %q", token, id)
+			}
+		}
+	}
+
+	refused := func(name, token string) {
+		t.Helper()
+		_, err := o.rewrap(1, token)
+		if code, word := refusalOf(t, err); code != connect.CodeInvalidArgument || word != "page_token" {
+			t.Errorf("%s: %v %v", name, code, word)
+		}
+	}
+	id, enc, _ := strings.Cut(tokens[0], ".")
+	raw, err := base64.RawURLEncoding.DecodeString(enc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw[len(raw)-1] ^= 1
+	refused("altered", id+"."+base64.RawURLEncoding.EncodeToString(raw))
+	refused("store@'s own token", "0."+ids[0])
+
+	// What session would seal for somebody else, for another tenant, for a kind that there is not, or long ago.
+	operator := tokenClaimsOf(t, o.token)["sub"].(string)
+	made := func(edit func(*sessionv2alpha1.OperatorRewrapPage)) string {
+		p := &sessionv2alpha1.OperatorRewrapPage{Operator: operator, Tenant: testTenant, ExpiresAt: timestampOf(o.clk.now().Add(time.Minute))}
+		edit(p)
+		env, err := o.key.sealForTest("cookie", &typev2alpha1.Address{Kind: "person-rewrap-page", Id: id}, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id + "." + base64.RawURLEncoding.EncodeToString(env)
+	}
+	if _, err := o.rewrap(1, made(func(*sessionv2alpha1.OperatorRewrapPage) {})); err != nil {
+		t.Fatalf("the token as session makes it: %v", err)
+	}
+	refused("another tenant", made(func(p *sessionv2alpha1.OperatorRewrapPage) { p.Tenant = "other" }))
+	refused("no such kind", made(func(p *sessionv2alpha1.OperatorRewrapPage) { p.Kind = 5 }))
+	refused("too old", made(func(p *sessionv2alpha1.OperatorRewrapPage) { p.ExpiresAt = timestampOf(o.clk.now()) }))
+
+	// Another operator, with a token of this one.
+	o.token = operatorNamed(o.env, "olive").token
+	refused("another operator", tokens[0])
+}
+
+// verifies: REQ-SUBJ-106
+func TestARewrapRefusesAStoreTokenThatStoreTakesNoMore(t *testing.T) {
+	o := newSealedPeople(t)
+	o.another(otherWho)
+	o.mustHold(otherPerson, why)
+	o.rotateBoth()
+	first, err := o.rewrap(1, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.store.failPages = refusal.New(connect.CodeInvalidArgument, "page_token", "")
+	_, err = o.rewrap(1, first.GetNextPageToken())
+	o.store.failPages = nil
+	if code, word := refusalOf(t, err); code != connect.CodeInvalidArgument || word != "page_token" {
+		t.Fatalf("%v %v", code, word)
+	}
+}
+
+// verifies: REQ-KEYS-096
+func TestARewrapPageHoldsAHundredRecordsAtMost(t *testing.T) {
+	o := newOperators(t)
+	for i := range 120 {
+		o.store.putRaw("person-hold", testTenant, fmt.Sprintf("p%03d", i), []byte{1})
+	}
+	for asked, want := range map[uint32]uint32{0: 50, 7: 7, 100: 100, 1000: 100} {
+		res, err := o.rewrap(asked, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.GetSeen() != want {
+			t.Errorf("page size %d: %d records", asked, res.GetSeen())
+		}
+	}
+}
+
+// A record keeps every index that it has, one that this version does not know too, and a passkey that has none gets them.
+//
+// verifies: REQ-SUBJ-104
+func TestARewrapSendsTheIndexesOfARecordBack(t *testing.T) {
+	o := newSealedPeople(t)
+	o.store.newerIndexes = []string{"by_future"}
+	passkey := o.store.ids(passkeySegment, testTenant)[0]
+	made := maps.Clone(o.store.items[key(passkeySegment, testTenant, passkey)].indexes)
+	marked := []string{key(passkeySegment, testTenant, passkey)}
+	for _, kind := range []string{"person", "upstream-link", "person-hold", "person-name"} {
+		marked = append(marked, key(kind, testTenant, o.store.ids(kind, testTenant)[0]))
+	}
+	for _, k := range marked {
+		it := o.store.items[k]
+		if it.indexes == nil {
+			it.indexes = map[string][]byte{}
+		}
+		it.indexes["by_future"] = []byte("kept")
+	}
+	o.rotateBoth()
+	o.rewrapAll(0)
+	for _, k := range marked {
+		if got := string(o.store.items[k].indexes["by_future"]); got != "kept" {
+			t.Errorf("%q: the newer index is %q", k, got)
+		}
+	}
+
+	o.store.items[key(passkeySegment, testTenant, passkey)].indexes = nil
+	o.rotateBoth()
+	o.rewrapAll(0)
+	got := o.store.items[key(passkeySegment, testTenant, passkey)].indexes
+	if len(made) == 0 || !maps.EqualFunc(made, got, bytes.Equal) {
+		t.Errorf("a passkey without indexes got %v", got)
+	}
+}
+
+// The console's token does not reach the re-seal.
+//
+// verifies: REQ-SUBJ-106
+func TestARewrapTakesNoTokenOfTheConsole(t *testing.T) {
+	c := newConsoles(t)
+	_, err := c.persons.Rewrap(context.Background(), ask(c.token, &personsv2alpha1.RewrapRequest{}))
+	if code, word := refusalOf(t, err); code != connect.CodeFailedPrecondition || word != "confirmation" {
+		t.Errorf("%v %v", code, word)
+	}
+	if slices.ContainsFunc(c.store.lists, func(r *storev2alpha1.ListRequest) bool { return r.GetKind() == "person-name" }) {
+		t.Error("a refused call read the records")
 	}
 }

@@ -98,6 +98,10 @@ type fakeStore struct {
 	absentGets []string                     // the kind of every Get that found nothing
 	gets       []string                     // the kind of every Get asked, found or not
 	lists      []*storev2alpha1.ListRequest // every listing asked for
+	// newerIndexes are index names that a newer store@ declares and this version of session does not know.
+	newerIndexes []string
+	// failPages, when set, is what a listing that continues from a token fails with.
+	failPages error
 }
 
 // fakeCaller is the actor the fake store serves: store@ judges every call by the rules of the registry for its caller.
@@ -303,6 +307,9 @@ func (f *fakeStore) List(_ context.Context, req *connect.Request[storev2alpha1.L
 	if f.failLists != nil {
 		return nil, f.failLists
 	}
+	if f.failPages != nil && req.Msg.GetPageToken() != "" {
+		return nil, f.failPages
+	}
 	lk, err := checkAddress(&typev2alpha1.Address{Kind: req.Msg.GetKind(), Tenant: req.Msg.GetTenant()}, "list")
 	if err != nil {
 		return nil, err
@@ -371,7 +378,7 @@ func (f *fakeStore) Write(_ context.Context, req *connect.Request[storev2alpha1.
 			return nil, err
 		}
 		for _, ix := range op.GetIndexes() {
-			if !slices.Contains(k.Indexes, ix.GetName()) {
+			if !slices.Contains(k.Indexes, ix.GetName()) && !slices.Contains(f.newerIndexes, ix.GetName()) {
 				return nil, refusal.New(connect.CodeInvalidArgument, "index", "operations.indexes")
 			}
 		}

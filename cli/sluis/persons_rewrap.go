@@ -129,14 +129,16 @@ func (a *app) personsRewrapResult(o *personsRewrapOut, data, credential generati
 			o.Unreadable, strings.Join(o.UnreadableKinds, ", ")))
 	}
 	if data.behind() || credential.behind() {
-		wrong = append(wrong, "a page was sealed under an older generation than it should be: a node does not know the newest one yet; run it again")
+		wrong = append(wrong, "a page was sealed under an older generation than asked for, or than another page: a key was rotated during the run, "+
+			"or a node does not know the newest generation yet; do NOT retire an older generation, run it again")
 	}
 	if o.Changed > 0 {
-		wrong = append(wrong, fmt.Sprintf("%d records were changed or removed while the run went on and were not written; run it again", o.Changed))
+		wrong = append(wrong, fmt.Sprintf(
+			"%d records were changed or removed while the run went on and were not written: do NOT retire an older generation, run it again", o.Changed))
 	}
 	if len(wrong) == 0 {
 		if o.Rewrapped > 0 {
-			text += "\nrun it again until it seals nothing"
+			text += "\nrun it again: retire an older generation only after a run that ends with exit 0 and seals nothing"
 		}
 		res.Text = text
 		return nil

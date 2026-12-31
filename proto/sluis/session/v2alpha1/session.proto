@@ -417,6 +417,17 @@ message OperatorSessionList {
   repeated string agent_targets = 6;         // the sids of the listed agent sessions, in the order of their numbers
 }
 
+// OperatorRewrapPage is what the page token of the re-seal of the records of people holds (0115): where the run is. store@'s own
+// token names the last record of a page, so it does not leave session unsealed. It is sealed at key@ under the boundary's cookie
+// key, and works only for the operator and the tenant it was made for, and only for a short time.
+message OperatorRewrapPage {
+  string operator = 1;                       // the subject of the operator who runs it
+  string tenant = 2;                         // the tenant whose records are sealed again
+  uint32 kind = 3;                           // the place of the kind in the order of the run
+  string token = 4;                          // store@'s page token within that kind, empty for its first page
+  google.protobuf.Timestamp expires_at = 5;  // when the token stops working
+}
+
 // DeviceRequest is what the page on which a person approves shows about the request that asked for the codes
 // (REQ-AUTHN-117). An address and a user-agent are personal, so a DeviceCode holds them sealed.
 message DeviceRequest {
