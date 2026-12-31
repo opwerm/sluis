@@ -113,6 +113,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0071](0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back.md) | No configuration is signed: each reader trusts the source it reads, and a revocation, once seen, is never taken back | core | Accepted |
 | [0112](0112-a-stolen-board-is-withdrawn-by-one-declaration-and-only-the-keyplan-deletes-its-wraps.md) | A stolen board is withdrawn by one declaration, and only the KeyPlan deletes its wraps | core | Accepted |
 | [0115](0115-every-data-key-that-seals-gets-new-generations-and-an-operator-retires-the-old-ones.md) | Every data key that seals gets new generations, and an operator retires the old ones | core | Accepted |
+| [0113](0113-rights-of-a-cloudflare-token-come-from-the-configuration.md) | The rights of a Cloudflare API token come from the configuration, and one issuing token per account makes it | add-on | Proposed |
 
 ### Customers and the group's identity provider
 
