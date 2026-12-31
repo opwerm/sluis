@@ -405,8 +405,8 @@ func TestActors(t *testing.T) {
 		t.Error("an external caller is not an actor")
 	}
 	// The sizes of the registries, the same numbers as the Rust crate asserts.
-	if got := len(Kinds()); got != 120 {
-		t.Errorf("%d kinds, want 120", got)
+	if got := len(Kinds()); got != 121 {
+		t.Errorf("%d kinds, want 121", got)
 	}
 	if got := len(Actors()); got != 22 {
 		t.Errorf("%d actors and platform pieces, want 22", got)
@@ -440,7 +440,7 @@ func TestTableSizes(t *testing.T) {
 			}
 		}
 	}
-	if entries != 565 || verbs != 2008 || selfMarks != 827 || keyEntries != 66 || keyOps != 97 {
+	if entries != 567 || verbs != 2014 || selfMarks != 827 || keyEntries != 66 || keyOps != 97 {
 		t.Errorf("store entries %d, verbs %d, self marks %d, key entries %d, key ops %d", entries, verbs, selfMarks, keyEntries, keyOps)
 	}
 }

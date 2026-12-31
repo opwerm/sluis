@@ -6,28 +6,26 @@ package mintd
 
 import (
 	"context"
-	"errors"
 
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
 	"sluis.id/kits/go/store"
 )
 
-// boundsID is the id of the one MinterBounds item.
-const boundsID = "default"
-
 // maxParent bounds the value of a parent key.
 const maxParent = 4096
 
 // Config reads the targets and their parent keys from store@.
 type Config struct {
-	bounds  *store.Client[*configv2alpha1.MinterBounds]
+	targets *store.Client[*configv2alpha1.InstallationMinterTarget]
 	secrets *store.Client[*configv2alpha1.MinterSecret]
 }
 
 // NewConfig returns the reader of the configuration over the client of store@.
 func NewConfig(c storev2alpha1connect.StoreServiceClient) (*Config, error) {
-	b, err := store.New(c, "MinterBounds", func() *configv2alpha1.MinterBounds { return &configv2alpha1.MinterBounds{} })
+	t, err := store.New(c, "InstallationMinterTarget", func() *configv2alpha1.InstallationMinterTarget {
+		return &configv2alpha1.InstallationMinterTarget{}
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -35,19 +33,23 @@ func NewConfig(c storev2alpha1connect.StoreServiceClient) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Config{bounds: b, secrets: s}, nil
+	return &Config{targets: t, secrets: s}, nil
 }
 
-// targets are the targets of the installation; none when it hands out no key.
-func (c *Config) targets(ctx context.Context) ([]*configv2alpha1.MintTarget, error) {
-	it, err := c.bounds.Get(ctx, "", boundsID)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil, nil
-	}
+// target reads one target by its name; store.ErrNotFound says that the installation has none of this name. Whether it is within
+// the limits of MinterBounds, store@ has checked over the whole set that it serves (ADR 0113).
+func (c *Config) target(ctx context.Context, name string) (*configv2alpha1.InstallationMinterTarget, error) {
+	it, err := c.targets.Get(ctx, "", name)
 	if err != nil {
 		return nil, err
 	}
-	return it.Value.GetTargets(), nil
+	return it.Value, nil
+}
+
+// readable asks for the targets, to say whether store@ serves them.
+func (c *Config) readable(ctx context.Context) error {
+	_, _, err := c.targets.List(ctx, "", store.PageSize(1))
+	return err
 }
 
 // parent reads a parent key. store.ErrNotFound says that the secret source holds none.

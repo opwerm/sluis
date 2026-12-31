@@ -19,7 +19,7 @@ use crate::program::{WORKLOAD, Workload};
 /// The action.
 pub(crate) const MINT: &str = "credential.mint";
 
-/// The targets that `MinterBounds` names, and the adapter that serves each.
+/// The targets that have an `InstallationMinterTarget` document, and the adapter that serves each.
 pub type Targets = BTreeMap<String, &'static str>;
 
 /// The adapter that serves the buckets of Cloudflare R2.

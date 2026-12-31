@@ -27,7 +27,7 @@ const Actor = "adapter-cloudflare"
 // policyMint is the action of a grant that lets this adapter hand out a key.
 const policyMint = "credential.mint"
 
-// The life of a key: what a target that names none gets, and the bounds of MinterBounds, checked again here.
+// The life of a key: what a target that names none gets, and the bounds that no target and no limit may pass, checked again here.
 const (
 	defaultLife = time.Hour
 	minLife     = 15 * time.Minute
@@ -95,7 +95,7 @@ func (s *Service) Serve(ctx context.Context, socket string) error {
 // made is what a call has learned, for its record.
 type made struct {
 	grant  *typev2alpha1.Grant
-	target *configv2alpha1.MintTarget
+	target *configv2alpha1.InstallationMinterTarget
 	key    key
 }
 
@@ -133,16 +133,15 @@ func (s *Service) mint(ctx context.Context, r *integrationv2alpha1.MintRequest, 
 		return refusal.New(connect.CodePermissionDenied, reasonGrant, path)
 	}
 	m.grant = g
-	ts, err := s.opts.Config.targets(ctx)
-	if err != nil {
-		slog.Error("adapter-cloudflare: the targets could not be read")
+	t, err := s.opts.Config.target(ctx, g.GetMintTarget())
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return refusal.New(connect.CodeNotFound, reasonTarget, "target")
+	case err != nil:
+		slog.Error("adapter-cloudflare: the target could not be read", "target", g.GetMintTarget())
 		return refusal.New(connect.CodeUnavailable, reasonStore, "")
 	}
-	for _, t := range ts {
-		if t.GetName() == g.GetMintTarget() {
-			m.target = t
-		}
-	}
+	m.target = t
 	if m.target.GetR2() == nil {
 		return refusal.New(connect.CodeNotFound, reasonTarget, "target")
 	}
@@ -156,10 +155,10 @@ func (s *Service) mint(ctx context.Context, r *integrationv2alpha1.MintRequest, 
 	parent, err := s.opts.Config.parent(ctx, m.target.GetR2().GetParent())
 	switch {
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, errParent):
-		slog.Error("adapter-cloudflare: the target has no usable parent key", "target", m.target.GetName(), "missing", errors.Is(err, store.ErrNotFound))
+		slog.Error("adapter-cloudflare: the target has no usable parent key", "target", g.GetMintTarget(), "missing", errors.Is(err, store.ErrNotFound))
 		return refusal.New(connect.CodeUnavailable, reasonParent, "")
 	case err != nil:
-		slog.Error("adapter-cloudflare: the parent key could not be read", "target", m.target.GetName())
+		slog.Error("adapter-cloudflare: the parent key could not be read", "target", g.GetMintTarget())
 		return refusal.New(connect.CodeUnavailable, reasonStore, "")
 	}
 	m.key, err = sign(parent, m.target.GetR2(), g.GetIssuedAt().AsTime(), life)
@@ -194,8 +193,8 @@ func (s *Service) unfit(g *typev2alpha1.Grant, target string) string {
 // Check verifies that the targets can be read. It runs every few seconds, so it fetches no parent key: a request reports one that
 // is missing.
 func (s *Service) Check(ctx context.Context) []string {
-	if _, err := s.opts.Config.targets(ctx); err != nil {
-		return []string{"minter_bounds"}
+	if err := s.opts.Config.readable(ctx); err != nil {
+		return []string{"minter_targets"}
 	}
 	return nil
 }

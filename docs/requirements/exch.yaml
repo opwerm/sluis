@@ -703,3 +703,17 @@ requirements:
     tests: [actors/adapter-cloudflare/internal/mintd/service_test.go]
     verification:
       - {kind: integration-test, ref: "an audit transport that refuses the record"}
+  - id: REQ-EXCH-049
+    area: EXCH
+    statement: "store@ MUST refuse a configuration in which an InstallationMinterTarget is not wholly within one entry of MinterBounds, or in which there is a target and no MinterBounds."
+    rationale: "The limits are approved by the installation's owner and the targets by the normal review, so a target alone never widens what sluis hands out (ADR 0113)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [817]
+    tests: [actors/store/src/config/rules.rs]
+    verification:
+      - {kind: unit-test, ref: "a target outside the limits by bucket, prefix, access or life, and a set without limits"}

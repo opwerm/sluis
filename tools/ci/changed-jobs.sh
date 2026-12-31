@@ -82,7 +82,7 @@ judge_restore() {
         actors/key/* | actors/store/* | actors/kv/* | actors/exporter/* | drivers/key/* | drivers/store/* | drivers/exporter/*) ;;
         # The contracts and the schemas of the key plan, the backup, the boundary and the bootstrap file.
         proto/* | gen/* | third_party/* | schema/schema.go) ;;
-        schema/key-plan/* | schema/backup-plan/* | schema/boundary/* | schema/bootstrap/* | schema/kv-store/* | schema/minter-bounds/*) ;;
+        schema/key-plan/* | schema/backup-plan/* | schema/boundary/* | schema/bootstrap/* | schema/kv-store/* | schema/minter-bounds/* | schema/installation-minter-target/*) ;;
         # The installation, its identity provider, and the programs that drive the smokes.
         deploy/local/* | tests/installations/local/* | tests/e2e/person/* | cli/sluis/* | tools/internal/jsondoc/*) ;;
         tools/harness/ca/* | tools/harness/config-seed/* | tools/harness/kclogin/* | tools/harness/upstream-subjects/*) ;;

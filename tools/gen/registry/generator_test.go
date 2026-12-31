@@ -366,7 +366,7 @@ func TestRealRegistries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(m.kinds) != 120 {
+	if len(m.kinds) != 121 {
 		t.Errorf("%d kinds", len(m.kinds))
 	}
 	joined := strings.Join(m.ttlNotes, "\n")
@@ -653,7 +653,7 @@ func TestRealDeclarations(t *testing.T) {
 	if len(decls) != 2 || decls[0].Name != "sluis" || decls[1].Name != "audit" {
 		t.Fatalf("%d declarations", len(decls))
 	}
-	if n := len(decls[0].Kinds) + len(decls[1].Kinds); n != 120 {
+	if n := len(decls[0].Kinds) + len(decls[1].Kinds); n != 121 {
 		t.Errorf("%d kinds declared", n)
 	}
 	var audit []string
