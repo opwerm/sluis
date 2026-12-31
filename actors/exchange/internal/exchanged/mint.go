@@ -23,6 +23,10 @@ const policyMint = "credential.mint"
 // maxKeyLife is the longest life of a key that this actor passes on: the longest that a target can say.
 const maxKeyLife = 12 * time.Hour
 
+// keyLifeSlack is how far the clocks may differ: the end of a key counts from the time of policy's decision, and this actor's
+// clock may be a little behind that one.
+const keyLifeSlack = 5 * time.Second
+
 // targetRE is the name of a mint target.
 var targetRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
@@ -105,7 +109,7 @@ func (s *Service) runKey(ctx context.Context, r *exchangev2alpha1.KeyRequest, a 
 	}
 	k := made.Msg
 	left := k.GetExpiresAt().AsTime().Sub(s.now())
-	if k.GetAccessKeyId() == "" || k.GetSecretAccessKey() == "" || k.GetSessionToken() == "" || left <= 0 || left > maxKeyLife {
+	if k.GetAccessKeyId() == "" || k.GetSecretAccessKey() == "" || k.GetSessionToken() == "" || left <= 0 || left > maxKeyLife+keyLifeSlack {
 		// A key without a session token would be the parent key itself, and one without an end would never be renewed.
 		return nil, unavailable("minter", errors.New("the adapter answered with no short-lived key"))
 	}
