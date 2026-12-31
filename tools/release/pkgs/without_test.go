@@ -23,7 +23,10 @@ func TestThePackagesOfAnOlderReleaseLeaveOutWhatItDidNotHave(t *testing.T) {
 	if len(want) != len(all)-1 || !slices.Equal(names(got), want) {
 		t.Errorf("left %v, want %v", names(got), want)
 	}
-	// programs and the console are newer than the first release: their package goes, and the packages that release had stay.
+	// The adapter for Cloudflare, programs and the console are newer than the first release: their package goes, and the packages that release had stay.
+	if got, err = WithoutArchives(all, "sluis-actor-adapter-cloudflare"); err != nil || len(got) != len(all)-1 {
+		t.Errorf("without the adapter for Cloudflare: %d packages, %v; want %d", len(got), err, len(all)-1)
+	}
 	if got, err = WithoutArchives(all, "sluis-actor-programs"); err != nil || len(got) != len(all)-1 {
 		t.Errorf("without programs: %d packages, %v; want %d", len(got), err, len(all)-1)
 	}

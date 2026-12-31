@@ -62,6 +62,8 @@
 #   SLUIS_BOARDS_PROGRAMS       1 deploys programs too, which opens a port (default: not deployed, and stopped). Each board needs
 #                               /etc/sluis/programs-dev.env and a certificate first: docs/runtimes/bare-metal.md, "The port of
 #                               programs".
+#   SLUIS_BOARDS_CLOUDFLARE     1 deploys adapter-cloudflare too, the add-on that signs keys for R2 (default: not deployed, and
+#                               stopped): docs/runtimes/bare-metal.md, "The adapter for Cloudflare".
 #   SLUIS_BOARDS_SEED           the directory `just boards-prepare` made (default .cache/boards/seed): the plain
 #                               config documents, the bootstrap file and the credentials. deploy installs them under
 #                               /etc/sluis, and writes /etc/sluis/rqlite-dev.env with the board's own rqlite address.
@@ -317,6 +319,8 @@ stage() { # dir
 		# programs opens a port, and its unit is skipped on a board without /etc/sluis/programs-<boundary>.env (docs/runtimes/bare-metal.md),
 		# where the wait for the units would take it for one that failed. So it is staged only when it is asked for.
 		actors/programs) [ "${SLUIS_BOARDS_PROGRAMS:-0}" = 1 ] || { printf '%s\n' "$instance" >>"$s/drop.tsv"; continue; } ;;
+		# An add-on: an installation without Cloudflare has neither the program nor its unit.
+		actors/adapter-cloudflare) [ "${SLUIS_BOARDS_CLOUDFLARE:-0}" = 1 ] || { printf '%s\n' "$instance" >>"$s/drop.tsv"; continue; } ;;
 		esac
 		[ -f "$dist/$binary" ] || continue
 		if [ -n "$sel" ]; then

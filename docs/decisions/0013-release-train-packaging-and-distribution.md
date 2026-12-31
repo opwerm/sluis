@@ -47,6 +47,7 @@ There are no build profiles: the runtime decides the packaging, and every artifa
   - **`sluis`**: the foundation's `policy` and `entry`, with the units of `entry`, the identity front, the audit front and the console front, so that a host that runs audit reaches `entry` without a work actor; the `sluis trust sync` timer and their units. It depends on `sluis-cli` and on systemd;
   - **the foundation:** `sluis-store`, `sluis-key` and `sluis-exporter`, each with its actor and its units;
   - **the identity packages:** `sluis-identity`, the work actors and the first-party adapters, and `sluis-console`, the actor `console` and the console's static bundle (the bundle is planned);
+  - **add-ons:** a package each, such as `sluis-adapter-cloudflare`, so that a host without the add-on has no program of it;
   - **`sluis-node`** (planned) and **`sluis-host`** (planned).
 - **No package carries a driver.** A driver is a package of atoom, and the unit of its holder starts it; only the holder can open its socket ([0003](/decisions/0003-units-transports-and-fusion/#units)). A package depends on no driver package it does not use, so a host that runs the KMS driver installs no card driver and no pcscd. The meta-package of an installation lists the atoom driver packages that installation runs.
 - **An identity package depends on the foundation packages and on no other group.** A host that runs the foundation alone installs no work actor.
