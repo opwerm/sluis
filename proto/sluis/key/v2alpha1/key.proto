@@ -431,7 +431,7 @@ message DataKeyWrap {
   // needs no check beside the proof of its maker.
   bytes check = 8;
   // When the node that made the item wrote it, by its clock, which the kernel held to be synchronised: of the item of a key, and of the
-  // wrap that a node made for itself, which a later pass dates when it has no time. Unset on a wrap for another, and on an item that an
+  // wrap that a node made for itself, which a later pass dates when it has no time (a time in the future is left as it is). Unset on a wrap for another, and on an item that an
   // older release made. The check does not cover it. A retirement waits from it (ADR 0115).
   google.protobuf.Timestamp made_at = 9;
 }

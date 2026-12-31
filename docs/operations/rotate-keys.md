@@ -126,23 +126,32 @@ sealed under generation 1 can never be read again. Only an archive that was take
 BEFORE: key@ cannot see whether a value is still sealed under this generation, ...
 With --values-moved you state that no value that is still to be read is sealed under this generation. key@ does not check it.
   Rest it on what the BEFORE line asks for, not on the wait alone.
-This cannot be taken back. Type the number of the generation to go on: 1
+This cannot be taken back. Type store/dev/1 to go on: store/dev/1
 asking key@ to delete it. When this command stops before it says how it ended, run the same command again, with the same flags
 store dev: generation 1 is retired, 4 items deleted.
-A restore from an archive that is older than this brings it back: retire it again then.
+A restore from an archive that is older than this brings it back. Before you retire it again,
+move its values again, until a run moves nothing.
 ```
 
 **`--values-moved` is your statement, and nothing checks it.** For a store, and for the `data` and `credential` keys of a tenant, it rests on the last run of step 5: no error, the newest generation, nothing sealed again.
 
-A script has no terminal and gives `--confirm-generation 1` in place of typing. When the command stops before it says how it ended, **run the same command again**: it deletes what is left.
+It asks for the key and the number together, as `TENANT/PURPOSE/N` for a key of a tenant, `PURPOSE/N` for another purpose, `store/NAME/N` and `program/PROGRAM.KEY/N`: here `store/dev/1`. A script has no terminal and gives `--confirm store/dev/1` in place of typing. When the command stops before it says how it ended, **run the same command again**: it deletes what is left.
+
+**The audit fact `key.data_key.retire` means that a retirement was started:** it is recorded before the first deletion. It is finished when the command says `is retired`, and `sluis key generations` no longer lists the generation. A generation that is still listed, without a key item, stopped half way: run the same command again.
 
 Generations are retired one at a time, the lowest first. `sluis key generations` shows what is next.
 
 ## After a restore
 
-A [restore](/operations/restore/) from an archive that was taken before a retirement brings the retired generation back, also one that was retired because it was compromised. `store restore prepare` with the audit log lists them under `data key generations that were retired, which an older archive brings back`. **Retire each one again.** A compromised retirement that was made while the spool of the audit transport was full can be missing from the list.
+A [restore](/operations/restore/) from an archive that was taken before a retirement brings the retired generation back, also one that was retired because it was compromised. `store restore prepare` with the audit log lists them under `data key generations that were retired, which an older archive brings back`. **Each one has to be retired again, and not at once.** The archive can hold values under it, written before they were moved, and the times in the archive can let key@ ask for no wait. A retirement then deletes what the restore has just brought back.
 
-An archive from before the rotation has no higher generation either. The order is then: name a generation above the retired one in `least_generations` (step 4), rotate, wait again, and retire.
+1. **Move the values again** ([step 3](#3-move-the-values)) until a run moves nothing: for a KV store, a key of a program, and the `data` and `credential` keys of a tenant.
+2. **Wait** as [step 5](#5-wait) says, counted from the restore, and run step 3 once more. A generation that was retired as compromised is the exception: retire it with `--compromised` without a wait, after step 1 where it applies.
+3. **Retire it** ([step 6](#6-retire)).
+
+A compromised retirement that was made while the spool of the audit transport was full can be missing from the list.
+
+An archive from before the rotation has no higher generation either. The order is then: name a generation above the retired one in `least_generations` (step 4), rotate, move the values (step 3) until a run moves nothing, wait, run step 3 once more, and only then retire.
 
 ## A compromised key
 

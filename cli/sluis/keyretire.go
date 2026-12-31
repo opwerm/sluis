@@ -414,7 +414,7 @@ func (a *app) keyRetireCommand() command {
 			fs.BoolVar(&o.dryRun, "dry-run", false, "delete nothing: say what would happen")
 			fs.BoolVar(&o.valuesMoved, "values-moved", false, "you state that no value that is still to be read is sealed under the generation")
 			fs.BoolVar(&o.compromised, "compromised", false, "the generation is compromised: skip the wait, the check of the other nodes and of the clock (grant, cookie and chain only)")
-			fs.StringVar(&o.confirmed, "confirm-generation", "", "the number of --generation again, where there is no terminal to type it at")
+			fs.StringVar(&o.confirmed, "confirm", "", "the key and the generation again, as TENANT/PURPOSE/N, PURPOSE/N, store/NAME/N or program/PROGRAM.KEY/N, where there is no terminal to type it at")
 		},
 		run: func(ctx context.Context, positional []string, res *result) error {
 			socket, err := a.checkSelector("key retire", k, positional)
@@ -425,7 +425,7 @@ func (a *app) keyRetireCommand() command {
 				return cli.Usage(errors.New("name the generation to delete with --generation N"))
 			}
 			if o.dryRun && o.confirmed != "" {
-				return cli.Usage(errors.New("--dry-run deletes nothing and takes no --confirm-generation"))
+				return cli.Usage(errors.New("--dry-run deletes nothing and takes no --confirm"))
 			}
 			return a.retire(ctx, socket, k, o, res)
 		},
@@ -487,7 +487,7 @@ func (a *app) retire(ctx context.Context, socket string, k *keySelector, o *reti
 		res.Text = fmt.Sprintf("dry run: nothing was deleted. Without --dry-run, key@ would be asked to retire generation %d of %s; it judges again then", generation, name)
 		return nil
 	}
-	if err := a.numberAgain(generation, o.confirmed); err != nil {
+	if err := a.keyAgain(k, generation, o.confirmed); err != nil {
 		return err
 	}
 	a.say("asking key@ to delete it. When this command stops before it says how it ended, run the same command again, with the same flags")
@@ -511,7 +511,7 @@ func (a *app) retire(ctx context.Context, socket string, k *keySelector, o *reti
 		return nil
 	}
 	out.Retired, out.NodesBehind = true, r.Msg.GetNodesBehind()
-	res.Text = fmt.Sprintf("%s: generation %d is retired, %d items deleted.\nA restore from an archive that is older than this brings it back: retire it again then.",
+	res.Text = fmt.Sprintf("%s: generation %d is retired, %d items deleted.\nA restore from an archive that is older than this brings it back. Before you retire it again,\nmove its values again, until a run moves nothing.",
 		name, generation, out.ItemsDeleted)
 	if len(out.NodesBehind) > 0 {
 		res.Text += "\nBehind when it was retired: " + strings.Join(out.NodesBehind, ", ") + ". " + howToCatchUp + "."
@@ -536,7 +536,11 @@ func (a *app) sayRetirement(k *keySelector, list *keyv2alpha1.ListKeyGenerations
 	}
 	a.say(fmt.Sprintf("GONE FOR GOOD: the item of this generation and every wrap of it, for every node and every recovery key. Whatever is still\n"+
 		"sealed under generation %d can never be read again. Only an archive that was taken before brings it back.", g))
-	if o.compromised && len(row.GetNodesBehind()) > 0 {
+	if o.compromised && len(row.GetNodesBehind()) > 0 && row.GetRefused() == "made-at" {
+		a.say("NODES WITHOUT A TIME: " + strings.Join(row.GetNodesBehind(), ", ") + " do not say when they took a newer generation, so until when they sealed\n" +
+			"  under this one is not known. --compromised does not wait: what one of them sealed under it is lost with the deletion.")
+	}
+	if o.compromised && len(row.GetNodesBehind()) > 0 && row.GetRefused() == "nodes" {
 		a.say("NODES BEHIND: " + strings.Join(row.GetNodesBehind(), ", ") + " have not taken a newer generation. --compromised does not wait for them:\n" +
 			"  what one of them seals under this generation after the deletion opens nowhere.")
 	}
@@ -551,23 +555,38 @@ func (a *app) sayRetirement(k *keySelector, list *keyv2alpha1.ListKeyGenerations
 	}
 }
 
-// numberAgain asks for the number of the generation a second time, as `key revoke --node` asks for the name of the node: a generation that
-// is deleted does not come back. A script has no terminal, and gives it with --confirm-generation.
-func (a *app) numberAgain(generation uint32, confirmed string) error {
-	want := strconv.FormatUint(uint64(generation), 10)
+// confirmation is what an operator gives a second time before a deletion: the tenant, the key and the number together, because the
+// number alone is nearly always 1 and says nothing about which key it is.
+func confirmation(k *keySelector, generation uint32) string {
+	n := strconv.FormatUint(uint64(generation), 10)
+	switch {
+	case k.store != "":
+		return "store/" + k.store + "/" + n
+	case k.program != "":
+		return "program/" + k.program + "/" + n
+	case k.tenant != "":
+		return k.tenant + "/" + k.purpose + "/" + n
+	}
+	return k.purpose + "/" + n
+}
+
+// keyAgain asks for the key and the generation a second time, as `key revoke --node` asks for the name of the node: a generation that
+// is deleted does not come back. A script has no terminal, and gives it with --confirm.
+func (a *app) keyAgain(k *keySelector, generation uint32, confirmed string) error {
+	want := confirmation(k, generation)
 	if confirmed == "" {
 		if !a.atTerminal() {
-			return cli.Usage(errors.New("there is no terminal to type the generation's number at: give it again with --confirm-generation"))
+			return cli.Usage(fmt.Errorf("there is no terminal to type %s at: give it with --confirm %s", want, want))
 		}
-		_, _ = fmt.Fprint(a.stderr, "This cannot be taken back. Type the number of the generation to go on: ")
+		_, _ = fmt.Fprintf(a.stderr, "This cannot be taken back. Type %s to go on: ", want)
 		line, err := bufio.NewReader(io.LimitReader(a.stdin, 256)).ReadString('\n')
 		if err != nil && !errors.Is(err, io.EOF) {
-			return fmt.Errorf("key retire: reading the number: %w", err)
+			return fmt.Errorf("key retire: reading the confirmation: %w", err)
 		}
 		confirmed = strings.TrimSpace(line)
 	}
 	if confirmed != want {
-		return cli.Usage(fmt.Errorf("the number given to confirm is not that of --generation, %s: nothing was done", want))
+		return cli.Usage(fmt.Errorf("the confirmation is not %s: nothing was done", want))
 	}
 	return nil
 }

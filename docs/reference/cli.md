@@ -56,7 +56,7 @@ The CLI owns no mechanics that a neighbour owns. The card driver behind `sluis n
 | `sluis key revoke --check (--declaration FILE \| --kid KID ...) [--issuer URL] [--entry-socket PATH] [--wait DURATION]` | The declaration file or the keys; the issuer's discovery document and key set, and `entry`'s | Whether the keys left the key sets; nothing is delivered | 0, 1, 2, 5 |
 | `sluis key rotate --store NAME`, `--program-key PROGRAM.KEY` or `--purpose PURPOSE [--tenant TENANT]`, `[--generation N] [--socket PATH]` | The keys of the recipients and the generations of the key, through key@ | The next generation of one data key, through key@ on the node it runs on | 0, 1, 2, 3, 6 |
 | `sluis key generations --store NAME`, `--program-key PROGRAM.KEY` or `--purpose PURPOSE [--tenant TENANT]`, `[--socket PATH]` | The generations of the key and the KeyPlan, through key@ | Nothing | 0, 1, 2, 3 |
-| `sluis key retire --store NAME`, `--program-key PROGRAM.KEY` or `--purpose PURPOSE [--tenant TENANT]`, `--generation N [--dry-run] [--values-moved] [--compromised] [--confirm-generation N] [--socket PATH]` | As `key generations` | Deletes one generation of one data key, through key@ on the node it runs on; with `--dry-run` nothing | 0, 1, 2, 3 |
+| `sluis key retire --store NAME`, `--program-key PROGRAM.KEY` or `--purpose PURPOSE [--tenant TENANT]`, `--generation N [--dry-run] [--values-moved] [--compromised] [--confirm KEY/N] [--socket PATH]` | As `key generations` | Deletes one generation of one data key, through key@ on the node it runs on; with `--dry-run` nothing | 0, 1, 2, 3 |
 
 ### How each command is tested
 
@@ -332,14 +332,14 @@ Nothing starts a new generation by itself, and nothing removes an old one by its
 
 `sluis key generations` prints, for each generation, its number, when it was made (`not recorded` for one that an older release made), from when it can be retired, and in words why it cannot be retired now and what to do next. It deletes nothing.
 
-`sluis key retire --generation N` asks key@ first, prints what will be gone for good and what has to be done before, asks for the number of the generation again, and then deletes. **What is deleted comes back only from an archive.**
+`sluis key retire --generation N` asks key@ first, prints what will be gone for good and what has to be done before, asks for the key and the number again, and then deletes. **What is deleted comes back only from an archive.**
 
 | Flag | Meaning |
 |---|---|
 | `--dry-run` | Delete nothing: print the same, and say whether key@ would take it. key@ judges again at the deletion |
 | `--values-moved` | You state that no value that is still to be read is sealed under the generation. Needed for `data`, `credential`, a KV store and a program, because key@ cannot see the values |
 | `--compromised` | Skip the wait, and with it the check that every node has a newer generation and the check of the clock. For `grant`, `cookie` and `chain` only. The command says first what ends for people and names the nodes that are behind |
-| `--confirm-generation N` | The number again, for a script: there is no terminal to type it at |
+| `--confirm KEY/N` | The key and the number again, for a script that has no terminal to type them at: `TENANT/PURPOSE/N` for a key of a tenant (`acme/data/1`), `PURPOSE/N` for another purpose (`cookie/1`), `store/NAME/N` or `program/PROGRAM.KEY/N`. A wrong one is answered with what was expected. At a terminal the same is typed |
 
 It exits 0 when the generation is retired, when it was gone already, and for a dry run that key@ would take. Exit 2 is a usage error, a missing or wrong confirmation included: nothing was done. Exit 3 is a refusal, by its reason:
 

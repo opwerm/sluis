@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Layer:** core
-**Date:** 2026-12-31
+**Date:** 2027-01-01
 
 Proposal: [issue #1366](https://github.com/truvity/sluis/issues/1366).
 
@@ -11,6 +11,8 @@ Proposal: [issue #1366](https://github.com/truvity/sluis/issues/1366).
 > **Amended 2026-12-31.** Under "Retiring a generation", as built in key@: the higher generation that opens on the node has to be at or above the least one of the `KeyPlan`, so that the node seals under it afterwards. Every node of the `KeyPlan`, those that are withdrawn aside, has to have made itself a wrap of a higher generation, at or above the least one: a node that cannot open one goes on sealing under the old generation. A node that is gone holds the retirement back until it leaves the plan. The item of a data key records when it was made only on a node whose clock the kernel holds to be synchronised, and only such a node retires. The wait counts from the latest of two times: when the lowest higher generation that says so was made, and, for each of those nodes, when it made itself the wrap of the lowest higher generation that it has, so that a node that takes the new key late starts the wait again. A node writes that time only with a synchronised clock, or at a later pass; while one is missing, nothing is retired, and `compromised` does not ask for it; a time before 2026 or after the node's clock does not count. Where the table says 1 hour, the wait is 2 hours, twice the longest time that a node holds a key in its cache. `compromised` skips the wait, the wraps of the other nodes and the clock, and the answer and the audit fact name the nodes that were behind; it also goes on while the spool of the audit transport is full, and the list of a restore can then miss it. **No generation is retired while any node runs an older release:** what it writes would be lost. For `data`, `credential`, `secret` and `program` the request has to say that the values were sealed again (`values_moved`); key@ takes that word, also for person records and passkeys. The word rests on the operator's own check of every kind of record under the key: a run that seals some kinds again does not cover the others, has to report nothing changed and nothing unreadable, and a second run after the wait has to change nothing. A restore from an archive lists the generations that were retired after it.
 
 > **Amended 2026-12-31.** Under "Consequences", "a tenant's `data` and `credential` are rotated and not retired": `sluis key retire` takes them too, on the operator's word `values_moved`. It is the operator who must not give that word while a record may be under the old generation. Until the re-seal is there that is the case wherever such a record was written, and the old generation then stays.
+
+> **Amended 2027-01-01.** The re-seal is there: `sluis persons rewrap` seals again the holds, people, upstream links and names under `data`, and the passkeys under `credential`, of one tenant. Give `values_moved` for these only after a run, made when the wait is over and with the generation flags, that ends with exit 0 and seals nothing. The run covers only the kinds that it names: a kind that code starts to write under one of these keys is added to it before a generation is retired. Nothing seals the boundary's own `data` key again.
 
 ## Context
 

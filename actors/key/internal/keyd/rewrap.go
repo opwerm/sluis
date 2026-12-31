@@ -726,7 +726,9 @@ func (s *Server) dateOwn(ctx context.Context, p *pass, ref keyRef, k *keyItems) 
 	if !ok || own.Expires || !s.clockSynced() {
 		return false, nil
 	}
-	if _, dated := s.believable(own.Wrap.GetMadeAt()); dated {
+	// A time in the future is left as it is: the retirement is refused until it has passed, and writing "now" over it would shorten
+	// the wait. Only a missing time, or one before the floor, is written.
+	if at := own.Wrap.GetMadeAt(); at != nil && !at.AsTime().Before(madeAtFloor) {
 		return false, nil
 	}
 	as := proto.Clone(own.Wrap).(*keyv2alpha1.DataKeyWrap)
