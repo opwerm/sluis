@@ -26,7 +26,7 @@ program ── the key ──> R2
    { "access_key_id": "...", "secret_access_key": "..." }
    ```
 
-2. **The limits, in `MinterBounds`:** which buckets and prefixes any target of the installation may reach, what a key may do there at most, and how long it may live at most. The installation's owner approves a change of this document. Without it sluis hands out no key.
+2. **The limits, in `MinterBounds`:** which buckets and prefixes any target of the installation may reach, with which parent keys, what a key may do there at most, and how long it may live at most. The installation's owner approves a change of this document. Without it sluis hands out no key.
 
    ```json
    {
@@ -36,7 +36,8 @@ program ── the key ──> R2
            "account": "0123456789abcdef0123456789abcdef",
            "bucket": "build-cache",
            "prefixes": ["linux/"],
-           "access": "read-write"
+           "access": "read-write",
+           "parents": ["runners"]
          }
        ]
      }
@@ -60,9 +61,13 @@ program ── the key ──> R2
    }
    ```
 
-   `lifetime` is between 15 minutes and 12 hours, and 1 hour when it is absent. `prefixes` may be absent, and the key then reaches the whole bucket. `jurisdiction` is `eu` or `fedramp` for a bucket that has one. `access` is `read` or `read-write`, for objects only.
+   `lifetime` is between 15 minutes and 12 hours, and 1 hour when it is absent. `prefixes` may be absent, and the key then reaches the whole bucket. **A prefix is a string prefix of the object names, not a folder:** `linux` also reaches `linux-secret/x`, so end it in `/` unless you mean that. No prefix starts with `/`, has `//`, or has `.` or `..` between slashes. `jurisdiction` is `eu` or `fedramp` for a bucket that has one. `access` is `read` or `read-write`, for objects only.
 
-   **A target must fit wholly in one entry of the limits** for its bucket (the same account, jurisdiction and name): each of its prefixes begins with a prefix of the entry, `read-write` needs an entry that says `read-write`, and its lifetime is not longer than the entry's `max_lifetime`, which is 1 hour when it is absent. An entry without `prefixes` allows the whole bucket; an entry with them refuses a target without. A target that no entry allows is refused, with the reason, by `sluis config check` and when the configuration loads.
+   **Each prefix of the limits ends in `/`,** because a target's prefix is compared with it as a string.
+
+   `parents` lists the parent keys that a target of the bucket may name, at least one. It is what keeps the key of one service from a target of another.
+
+   **A target must fit wholly in one entry of the limits** for its bucket (the same account, jurisdiction and name): its `parent` is one of the entry's `parents`, each of its prefixes begins with a prefix of the entry, `read-write` needs an entry that says `read-write`, and its lifetime is not longer than the entry's `max_lifetime`, which is 1 hour when it is absent. An entry without `prefixes` allows the whole bucket; an entry with them refuses a target without. A target that no entry allows is refused, with the reason, by `sluis config check` and when the configuration loads.
 
 4. **The cluster, in `ExchangeTrust`,** so that sluis can check its tokens ([0109](/decisions/0109-a-kubernetes-token-proves-a-workload-and-may-be-shown-more-than-once/)).
 
