@@ -61,7 +61,9 @@ program ── the key ──> R2
    }
    ```
 
-   `lifetime` is between 15 minutes and 12 hours, and 1 hour when it is absent. `prefixes` may be absent, and the key then reaches the whole bucket. `jurisdiction` is `eu` or `fedramp` for a bucket that has one. `access` is `read` or `read-write`, for objects only.
+   `lifetime` is between 15 minutes and 12 hours, and 1 hour when it is absent. `prefixes` may be absent, and the key then reaches the whole bucket. **A prefix is a string prefix of the object names, not a folder:** `linux` also reaches `linux-secret/x`, so end it in `/` unless you mean that. No prefix starts with `/`, has `//`, or has `.` or `..` between slashes. `jurisdiction` is `eu` or `fedramp` for a bucket that has one. `access` is `read` or `read-write`, for objects only.
+
+   **Each prefix of the limits ends in `/`,** because a target's prefix is compared with it as a string.
 
    `parents` lists the parent keys that a target of the bucket may name, at least one. It is what keeps the key of one service from a target of another.
 

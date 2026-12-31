@@ -62,10 +62,11 @@
           "uniqueItems": true,
           "items": {
             "type": "string",
+            "pattern": "/$",
             "minLength": 1,
             "maxLength": 512
           },
-          "description": "each prefix of a target begins with one of these; none allows the whole bucket, and so a target with no prefix"
+          "description": "each prefix of a target begins with one of these; none allows the whole bucket, and so a target with no prefix. They are compared as strings, so each ends in \"/\"; none has an empty part (a leading \"/\" or \"//\") or a part \".\" or \"..\" (the loader)"
         },
         "access": {
           "type": "string",

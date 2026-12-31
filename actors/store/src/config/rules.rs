@@ -2015,12 +2015,24 @@ fn minter_bounds(m: &pb::MinterBounds) -> F {
         )
         .and_then(|()| mint_life(b.max_lifetime.as_option(), "max_lifetime").map(|_| ()))
         .and_then(|()| bound_parents(&b.parents))
+        .and_then(|()| whole_folders(&b.prefixes))
         .map_err(|f| Fault {
             path: format!("r2[{i}].{}", f.path),
             rule: f.rule,
         })?;
     }
     Ok(())
+}
+
+/// A prefix is compared as a string, so a limit ends in "/": without it "linux" would also allow "linux-secret/".
+fn whole_folders(prefixes: &[String]) -> F {
+    match prefixes.iter().position(|p| !p.ends_with('/')) {
+        Some(i) => no(
+            format!("prefixes[{i}]"),
+            "ends in /: it is compared as a string, so without it the limit would be wider than it looks",
+        ),
+        None => Ok(()),
+    }
 }
 
 /// The parent keys that an entry of the limits allows: at least one, each once, and each a name that a target can say.
@@ -2103,6 +2115,17 @@ fn r2_reach(
             return no(
                 format!("prefixes[{i}]"),
                 "is 1 to 512 bytes without control characters",
+            );
+        }
+        // No part of a prefix is empty, "." or "..": such a name reads as a path that it is not. One "/" may end it.
+        if p.strip_suffix('/')
+            .unwrap_or(p)
+            .split('/')
+            .any(|part| matches!(part, "" | "." | ".."))
+        {
+            return no(
+                format!("prefixes[{i}]"),
+                "has no empty part (a leading / or //), and no . or .. between slashes",
             );
         }
         if prefixes[..i].contains(p) {
@@ -6926,6 +6949,26 @@ mod tests {
             said(minter_target("build-cache", &t))
         };
         type Change = fn(&mut pb::R2Target);
+        for bad in ["/", "/linux/", "a//b/", "a//", ".", "./a", "a/..", "a/../b/"] {
+            let mut t = a_target();
+            let mut r = t.r2.as_option().cloned().unwrap();
+            r.prefixes = vec![bad.into()];
+            t.r2 = r.into();
+            assert!(
+                said(minter_target("build-cache", &t))
+                    .unwrap_err()
+                    .starts_with("r2.prefixes[0]: has no empty part"),
+                "{bad}"
+            );
+        }
+        // A target's prefix is a string prefix, so it need not end in "/", and dots inside a part are a name.
+        for good in ["linux/amd", "a/..b/", ".cache/"] {
+            let mut t = a_target();
+            let mut r = t.r2.as_option().cloned().unwrap();
+            r.prefixes = vec![good.into()];
+            t.r2 = r.into();
+            assert_eq!(said(minter_target("build-cache", &t)), Ok(()), "{good}");
+        }
         let cases: [(&str, Change); 9] = [
             ("account", |r| {
                 r.account = "ABCDEF6789abcdef0123456789abcdef".into()
@@ -6987,6 +7030,26 @@ mod tests {
             );
         }
         type Change = fn(&mut pb::R2Bound);
+        for (bad, rule) in [
+            ("linux", "ends in /"),
+            ("/linux/", "has no empty part"),
+            ("linux//", "has no empty part"),
+            ("linux/../", "has no empty part"),
+            ("./", "has no empty part"),
+        ] {
+            let mut b = a_bound();
+            b.prefixes = vec![bad.into()];
+            let m = pb::MinterBounds {
+                r2: vec![b],
+                ..pb::MinterBounds::default()
+            };
+            assert!(
+                said(minter_bounds(&m))
+                    .unwrap_err()
+                    .starts_with(&format!("r2[0].prefixes[0]: {rule}")),
+                "{bad}"
+            );
+        }
         let parents: [(&str, Change); 3] = [
             ("parents", |b| b.parents.clear()),
             ("parents[1]", |b| b.parents.push("build-cache".into())),
