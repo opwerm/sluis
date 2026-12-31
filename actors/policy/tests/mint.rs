@@ -196,6 +196,46 @@ fn a_question_that_does_not_fit_is_refused_and_not_decided() {
 }
 
 /// The asker checked the program and cannot use the grant: it is for the adapter, for this target, and for nothing else.
+// verifies: REQ-EXCH-051
+#[test]
+fn a_rule_that_would_open_targets_without_naming_the_action_refuses_the_set() {
+    let broad = [
+        "permit (principal, action, resource);",
+        "permit (principal is Workload, action, resource);",
+        "permit (principal, action, resource in Boundary::\"dev\");",
+        "permit (principal is Workload, action, resource is MintTarget);",
+        "permit (principal, action, resource == MintTarget::\"build-cache\");",
+    ];
+    for rule in broad {
+        let cedar = format!("{RULE}\n@id(\"broad\")\n{rule}");
+        let e = Engine::build(&with(&cedar))
+            .err()
+            .unwrap_or_else(|| panic!("{rule} loaded"));
+        assert!(
+            e.to_string()
+                .contains("broad: permits credential.mint without naming it"),
+            "{rule}: {e}"
+        );
+        // Without a target nobody gets a key, so the set loads as it did before there were targets.
+        let mut none = with(&cedar);
+        none.targets.clear();
+        assert!(Engine::build(&none).is_ok(), "{rule}");
+    }
+    // What cannot meet the question stays: a rule about persons, one that names its actions, and any forbid.
+    for rule in [
+        "permit (principal is Person, action, resource);",
+        "permit (principal in Account::\"workforce/u-1\", action, resource);",
+        "permit (principal is Workload, action, resource is SigningKey);",
+        "permit (principal is Workload, action == Action::\"artifact.sign\", resource);",
+        "forbid (principal, action, resource);",
+    ] {
+        let cedar = format!("{RULE}\n@id(\"narrow\")\n{rule}");
+        if let Err(e) = Engine::build(&with(&cedar)) {
+            panic!("{rule}: {e}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn the_grant_is_for_the_adapter_and_names_the_target_alone() {
     let rig = Rig::with("exchange", &with(RULE)).await;

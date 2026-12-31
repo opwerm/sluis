@@ -61,7 +61,7 @@ program ── the key ──> R2
    }
    ```
 
-   `lifetime` is between 15 minutes and 12 hours, and 1 hour when it is absent. `prefixes` may be absent, and the key then reaches the whole bucket. **A prefix is a string prefix of the object names, not a folder:** `linux` also reaches `linux-secret/x`, so end it in `/` unless you mean that. No prefix starts with `/`, has `//`, has `.` or `..` between slashes, or holds the shape of an e-mail address, which no audit record may hold. `jurisdiction` is `eu` or `fedramp` for a bucket that has one. `access` is `read` or `read-write`, for objects only.
+   `lifetime` is between 15 minutes and 12 hours, and 1 hour when it is absent. `prefixes` may be absent, and the key then reaches the whole bucket. **A prefix is a string prefix of the object names, not a folder:** `linux` also reaches `linux-secret/x`, so end it in `/` unless you mean that. No prefix starts with `/`, has `//`, has `.` or `..` between slashes, holds `"` or `\` (each is doubled in the audit record of a key, which has a size limit), or holds the shape of an e-mail address, which no audit record may hold. `jurisdiction` is `eu` or `fedramp` for a bucket that has one. `access` is `read` or `read-write`, for objects only.
 
    **Each prefix of the limits ends in `/`,** because a target's prefix is compared with it as a string.
 
@@ -85,6 +85,11 @@ program ── the key ──> R2
      principal has service_account && principal.service_account == "runner"
    };
    ```
+
+   **Name the action, and name the cluster.** Two rules are easy to write too wide:
+
+   - A `permit` that leaves the action open and leaves room for a workload and a target, such as `permit (principal is Workload, action, resource)` or one over `resource in Boundary::"…"`, would also give out keys. Where the installation has a target, **`policy` refuses the whole policy set that holds such a rule.** `sluis config check` does not catch it: see [how to tell](#removing-a-target-or-tightening-the-limits). A rule that names `Action::"credential.mint"` says that it means it, however wide it is otherwise.
+   - A rule that does not say `principal.cluster` lets in the service account of that namespace and name **of every cluster that `ExchangeTrust` trusts**, not only yours. Nothing refuses it: always write `principal has cluster && principal.cluster == "…"`.
 
 ### What the program needs
 
@@ -111,7 +116,7 @@ The SDK then asks sluis for a key, and again before the key ends. The program mu
 Two limits hold back a program that asks in a loop. Both answer 429 with `Retry-After`.
 
 - **Each service account,** by cluster, namespace and name, after its token is checked: 300 requests at once, and after that one more every second. So 50 pods of one service account can start together and ask six times each. An SDK asks once when it starts and again before the key ends. The limit is fixed, and each instance of `exchange` counts on its own.
-- **Each source address,** at `entry`, before the token is looked at: 300 requests a minute, `credentials_address` in `RateBound`. It counts all targets together and all programs behind one address, so raise it where many pods share an address.
+- **Each source address,** at `entry`, before the token is looked at: 300 requests a minute, `credentials_address` in `RateBound`. It counts all targets together and all programs behind one address, so raise it where many pods share an address. It counts a request before the token is checked, also one that has no token or a bad one: **one program that asks in a loop without a good token gets every program behind the same address the answer 429,** until it stops. Raising the limit does not cure that. Look for the program that asks.
 
 ### When it does not work
 
@@ -120,6 +125,17 @@ sluis answers each refusal with the same 403, so a program cannot find out which
 ### Taking a key back
 
 One key cannot be taken back. It ends by itself, after an hour when the target says nothing else, and after 12 hours at most. To stop everything of one service at once, roll its parent key at Cloudflare and give sluis the new one: the keys that were made from the old one stop (measured once: within seconds), and the programs fetch new ones.
+
+### Removing a target, or tightening the limits
+
+The configuration loads as a whole, and one fault refuses all of it: **the old one stays in force**, with the target and the wider limits, and no other change of that configuration applies either. Two changes need a second one with them:
+
+- **To remove a target,** remove the rules that name it in the same change. A rule that names a target that no document declares refuses the configuration.
+- **To tighten the limits,** change or remove each target that no longer fits in the same change. That includes taking a parent key out of `parents`.
+
+Run `sluis config check` before you publish, and check after the load that the new configuration is in force. To stop keys at once, do not wait for a change: roll the parent key at Cloudflare.
+
+**`sluis config check` does not catch a rule that leaves the action open** (step 5 above). Only `policy` refuses it, when it reads the set. A running `policy` then keeps the rules that it had, so no later change of the rules applies while the rule stays, and at its next start `policy` does not start. `policy` reads the set again every 30 seconds. After you publish, wait for that and, **before you restart anything**, look for the refusal: in the log of `policy`, the error `a policy set was refused; the set in force stays`, whose `faults` field says why; in the audit log, the action `policy.reload.refused`. If it is there, remove the rule or name its action, and publish again.
 
 ### What is recorded
 

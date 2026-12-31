@@ -11,8 +11,8 @@ use std::str::FromStr as _;
 use aws_lc_rs::digest;
 use cedar_policy::{
     ActionConstraint, Authorizer, Context, Decision, Effect, Entities, EntityId, EntityTypeName,
-    EntityUid, Policy, PolicyId, PolicySet, Request, ResourceConstraint, Schema, SlotId, Template,
-    ValidationMode, Validator,
+    EntityUid, Policy, PolicyId, PolicySet, PrincipalConstraint, Request, ResourceConstraint,
+    Schema, SlotId, Template, ValidationMode, Validator,
 };
 use serde_json::{Value, json};
 
@@ -291,6 +291,32 @@ fn forbids_an_account_on_kv(p: &Policy) -> bool {
             entity_refs(&j, "Account", &mut accounts);
             !accounts.is_empty()
         })
+}
+
+/// Whether a policy, a linked one with its slots filled, is a `permit` that lets a program have a key for a target without
+/// saying so: its head leaves the action open, and leaves room for a workload as the principal and a target as the resource.
+/// `credential.mint` is the newest thing that such a rule allows, and nobody who wrote it for something else meant that.
+fn permits_mint_unnamed(p: &Policy) -> bool {
+    let workload = |ty: &EntityTypeName| ty.to_string() == program::WORKLOAD;
+    let principal = match p.principal_constraint() {
+        PrincipalConstraint::Any => true,
+        PrincipalConstraint::Eq(u) | PrincipalConstraint::In(u) => workload(u.type_name()),
+        PrincipalConstraint::Is(ty) | PrincipalConstraint::IsIn(ty, _) => workload(&ty),
+    };
+    let target = |ty: &EntityTypeName| ty.to_string() == "MintTarget";
+    let resource = match p.resource_constraint() {
+        ResourceConstraint::Any => true,
+        ResourceConstraint::Eq(r) => target(r.type_name()),
+        // A target is in the boundary.
+        ResourceConstraint::In(r) => {
+            target(r.type_name()) || r.type_name().to_string() == "Boundary"
+        }
+        ResourceConstraint::Is(ty) | ResourceConstraint::IsIn(ty, _) => target(&ty),
+    };
+    p.effect() == Effect::Permit
+        && matches!(p.action_constraint(), ActionConstraint::Any)
+        && principal
+        && resource
 }
 
 fn plain_id(id: &str) -> bool {
@@ -633,6 +659,16 @@ impl Engine {
         }
         if !inputs.targets.keys().all(|t| mint::name_ok(t)) {
             problems.push("InstallationMinterTarget: the name of a target is not valid".into());
+        }
+        // Only where there is a target: without one nobody gets a key, and a set that loaded before there were targets
+        // goes on loading.
+        if !inputs.targets.is_empty() {
+            for p in set.policies().filter(|p| permits_mint_unnamed(p)) {
+                problems.push(format!(
+                    "{}: permits credential.mint without naming it: name the actions of the rule, or narrow its principal or resource",
+                    p.id()
+                ));
+            }
         }
         if !problems.is_empty() {
             return Err(LoadError(problems));
