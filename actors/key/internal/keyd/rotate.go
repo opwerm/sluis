@@ -81,7 +81,7 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 	// Read before the listing: a generation that another node made meanwhile, and that this one opened, is the next one and not one to
 	// go above.
 	least := s.leastOf(of)
-	items, err := s.listWraps(wctx, "", of.purpose, store.Linearizable())
+	items, err := s.listWraps(wctx, of.tenant, of.purpose, store.Linearizable())
 	if err != nil {
 		return nil, refuse(connect.CodeUnavailable, reasonStore, "")
 	}
@@ -113,7 +113,7 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 			return nil, refuse(connect.CodeFailedPrecondition, reasonGeneration, "generation")
 		}
 		newest = next // no more than one step above what the other nodes take, so they take it too
-		made, err := s.makeGeneration(wctx, keyRef{purpose: of.purpose, generation: newest, store: of.store, program: of.program})
+		made, err := s.makeGeneration(wctx, keyRef{tenant: of.tenant, purpose: of.purpose, generation: newest, store: of.store, program: of.program})
 		if err != nil {
 			reason := reasonStore
 			if r, ok := refusal.Reason(err); ok {
@@ -126,7 +126,7 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 		already = !made
 		s.cache.raise(of, newest)
 		// Listed again: what came while this call ran is not in the listing from before the write.
-		items, unread = s.listWraps(wctx, "", of.purpose, store.Linearizable())
+		items, unread = s.listWraps(wctx, of.tenant, of.purpose, store.Linearizable())
 	}
 	s.cache.putNewest(of, newest)
 	peer, _ := adminPeerOf(ctx)
@@ -164,7 +164,7 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 // far is the lowest one that is further up. A node that starts passes it over. One that has opened it, when there was one between the two, is
 // held to it until it starts again (openedOf), whatever is made below it.
 func standAbove(items []wrapItem, of owner, newest uint32) (above, far uint32) {
-	for ref := range wrapsByKey("", items) {
+	for ref := range wrapsByKey(of.tenant, items) {
 		switch g := ref.generation; {
 		case ref.owner() != of || g <= newest:
 		case withinStep(g, newest):
@@ -183,7 +183,7 @@ const closedTries = 16
 // from the number of an item. exists says that there is any, and opens that this one opens.
 func (s *Server) newestOpened(ctx context.Context, of owner, items []wrapItem, makers map[string]*wrap.PairPublic) (newest uint32, exists, opens bool, err error) {
 	for range closedTries {
-		newest, exists = s.newestGenerations(ctx, items, makers)[of]
+		newest, exists = s.newestGenerations(ctx, of.tenant, items, makers)[of]
 		if !exists {
 			return 0, false, false, nil
 		}
@@ -193,7 +193,7 @@ func (s *Server) newestOpened(ctx context.Context, of owner, items []wrapItem, m
 		if newest <= s.cache.openedOf(of) {
 			return newest, true, true, nil
 		}
-		ref := keyRef{purpose: of.purpose, generation: newest, store: of.store, program: of.program}
+		ref := keyRef{tenant: of.tenant, purpose: of.purpose, generation: newest, store: of.store, program: of.program}
 		key, err := s.openOwn(ctx, ref)
 		if err == nil {
 			s.cache.put(ref, key, s.plannedLeast(of))

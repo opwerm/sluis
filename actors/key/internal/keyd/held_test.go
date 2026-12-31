@@ -91,6 +91,10 @@ func TestAKeyThatCannotBeSavedAtOnceWaitsForThePass(t *testing.T) {
 			t.Fatal(err)
 		}
 		grant := m.a.grant("session", []string{"acme"}, sealOpen, time.Minute)
+		// A seal before the store stops: the node remembers the generation, and needs no listing to know it.
+		if _, err := sealAcme(m, grant); err != nil {
+			t.Fatal(err)
+		}
 		list := func(of string) {
 			m.e.store.mu.Lock()
 			defer m.e.store.mu.Unlock()

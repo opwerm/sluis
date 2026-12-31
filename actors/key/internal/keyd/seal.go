@@ -15,9 +15,9 @@ import (
 	"sluis.id/kits/go/store"
 )
 
-// sealGeneration is the first generation of a data key. A seal goes under it for a tenant's key and `mac` uses no other; the keys of
-// the boundary, of a KV store and of a program seal at the newest generation that has a wrap (sealsAtNewest, generationOf), and
-// `pseudonym` at its month. A rotation by count (ADR 0006, "Rotation") is not built yet; Open takes the generation from the envelope.
+// sealGeneration is the first generation of a data key. `mac` uses no other; every key that seals is used at the newest generation
+// that has a wrap (sealsAtNewest, generationOf), and `pseudonym` at its month. A rotation by count (ADR 0006, "Rotation") is not
+// built yet; Open takes the generation from the envelope.
 const sealGeneration = 1
 
 // maxOpenItems is the most envelopes one Open takes.

@@ -5198,8 +5198,7 @@ requirements:
     rationale: "A new generation is of use only when new values go under it (ADR 0115)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: all
     actors: [key]
@@ -5291,8 +5290,7 @@ requirements:
     rationale: "A number that is far too high must leave room for the next rotations of every key, not only of a store's or a program's (ADR 0112, ADR 0115)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: ["bare-metal"]
     actors: [key]

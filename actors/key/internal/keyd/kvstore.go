@@ -50,13 +50,10 @@ type owner struct{ purpose, tenant, store, program string }
 func (o owner) scope() string { return o.store + o.program }
 
 // sealsAtNewest says whether a seal for the owner goes under the newest generation of its key, with all that hangs on it: the
-// generation is looked up, what this process opened is kept, and an erased one is not made again. It is so for the boundary's keys
-// that can have generations, for a KV store and for a key of a program. A tenant's keys still seal at the first generation.
-func (o owner) sealsAtNewest() bool { return o.tenant == "" && o.versioned() }
-
-// versioned says whether the key of the owner can have generations that are made one after another. The key of `mac` gets no new
-// one (REQ-KEYS-043), and the generation of `pseudonym` is its month.
-func (o owner) versioned() bool { return o.purpose != "mac" && o.purpose != "pseudonym" }
+// generation is looked up, what this process opened is kept, and an erased one is not made again. It is so for every key that can
+// have generations, that is all but two: the key of `mac` gets no new one (REQ-KEYS-043), and the generation of `pseudonym` is its
+// month.
+func (o owner) sealsAtNewest() bool { return o.purpose != "mac" && o.purpose != "pseudonym" }
 
 // scopedOwner is the owner with the scope name for one of the two purposes that have one. It is false for a name that is not of
 // the form of the purpose.
@@ -116,9 +113,9 @@ func ownerOf(purpose, tenant string, a envelope.Address) (owner, bool) {
 	return owner{purpose: purpose, store: parts[0]}, true
 }
 
-// generationOf is the generation a Seal uses. A key of the boundary, of a KV store or of a program is at the newest generation that
-// has a wrap, and at the first when it has none yet, so that what is sealed again moves to the newest key (REQ-KV-034,
-// REQ-KEYS-378). A tenant's key and `mac` are at sealGeneration (sealsAtNewest).
+// generationOf is the generation a Seal uses. Every key that seals is at the newest generation that has a wrap, and at the first
+// when it has none yet, so that what is sealed again moves to the newest key (REQ-KV-034, REQ-KEYS-378). `mac` is at
+// sealGeneration (sealsAtNewest).
 //
 // It is refused while that generation is below the least one of the KeyPlan, or below one that this process has opened: the newest is
 // gone then, and nothing new is sealed under an older one (REQ-KEYS-339). A new generation is the way out (RotateStoreKey), on the
@@ -150,11 +147,11 @@ func (s *Server) generationOf(ctx context.Context, of owner) (g uint32, first bo
 		if err != nil {
 			return 0, false, err
 		}
-		items, err := s.listWraps(ctx, "", of.purpose, store.Linearizable())
+		items, err := s.listWraps(ctx, of.tenant, of.purpose, store.Linearizable())
 		if err != nil {
 			return 0, false, unavailable(reasonStore)
 		}
-		if g, ok = s.newestGenerations(ctx, items, s.believed(makers, out))[of]; ok {
+		if g, ok = s.newestGenerations(ctx, of.tenant, items, s.believed(makers, out))[of]; ok {
 			s.cache.putNewest(of, g)
 		} else {
 			// Not remembered: the key is made next, by this node or by another. When this process has opened one before, the whole key
@@ -183,20 +180,23 @@ func (s *Server) plannedLeast(of owner) uint32 {
 	return 0
 }
 
-// heldToLeast are the owners that have a least generation: of the KeyPlan, or one that this process has opened.
-func (s *Server) heldToLeast() []owner {
+// heldToLeast are the owners of one tenant ("" for the boundary, the KV stores and the keys of programs) that have a least
+// generation: of the KeyPlan, or one that this process has opened. A listing of the wraps is of one tenant, so only its owners can be
+// compared with it.
+func (s *Server) heldToLeast(tenant string) []owner {
 	all := s.cache.owners()
 	if plan := s.least.Load(); plan != nil {
 		for of := range *plan {
 			all[of] = true
 		}
 	}
+	maps.DeleteFunc(all, func(of owner, _ bool) bool { return of.tenant != tenant })
 	return slices.Collect(maps.Keys(all))
 }
 
 // auditGone writes that the least generation of a key is not in the store any more, or does not open.
 func (s *Server) auditGone(ctx context.Context, of owner) {
-	s.auditFound(ctx, keyRef{purpose: of.purpose, generation: s.leastOf(of), store: of.store, program: of.program}, whatGenerationGone, "")
+	s.auditFound(ctx, keyRef{tenant: of.tenant, purpose: of.purpose, generation: s.leastOf(of), store: of.store, program: of.program}, whatGenerationGone, "")
 }
 
 // maxGenerationStep is how far above the one before it a generation may be. Numbers only go up and none is used twice, so there must
@@ -233,24 +233,24 @@ func newestWithin(generations []uint32, base uint32) (newest, far uint32) {
 // nextGeneration is the first generation above base that has no item at all: where one is, a new key would not be written. It is 0 when
 // there is none that maxGenerationStep allows: the nodes would pass it over.
 func nextGeneration(items []wrapItem, of owner, base uint32) uint32 {
-	have := wrapsByKey("", items)
+	have := wrapsByKey(of.tenant, items)
 	for g := base; g < math.MaxUint32 && withinStep(g+1, base); {
 		g++
-		if have[keyRef{purpose: of.purpose, generation: g, store: of.store, program: of.program}] == nil {
+		if have[keyRef{tenant: of.tenant, purpose: of.purpose, generation: g, store: of.store, program: of.program}] == nil {
 			return g
 		}
 	}
 	return 0
 }
 
-// newestGenerations is, for each key among the items that seals at its newest generation (sealsAtNewest), the newest generation that has a wrap
+// newestGenerations is, for each key among the items of one tenant ("" for none) that seals at its newest generation (sealsAtNewest), the newest generation that has a wrap
 // for this node by one of the makers, did not fail to open and is not too far above the others (maxGenerationStep). So a generation that does
 // not open does not stop the node from sealing. When there is no such generation it is the newest of all that are not too far: a node that
 // has no wrap yet makes no key beside those. When all are too far it is the newest going up from the lowest of them, or 0 when the node is
 // held to a generation that is not there.
-func (s *Server) newestGenerations(ctx context.Context, items []wrapItem, makers map[string]*wrap.PairPublic) map[owner]uint32 {
+func (s *Server) newestGenerations(ctx context.Context, tenant string, items []wrapItem, makers map[string]*wrap.PairPublic) map[owner]uint32 {
 	all, opens := map[owner][]uint32{}, map[owner][]uint32{}
-	for ref, k := range wrapsByKey("", items) {
+	for ref, k := range wrapsByKey(tenant, items) {
 		of := ref.owner()
 		if !of.sealsAtNewest() {
 			continue
@@ -279,7 +279,7 @@ func (s *Server) newestGenerations(ctx context.Context, items []wrapItem, makers
 		}
 		newest[of] = g
 		if far != 0 {
-			s.auditFound(ctx, keyRef{purpose: of.purpose, generation: far, store: of.store, program: of.program}, whatGenerationFar, "")
+			s.auditFound(ctx, keyRef{tenant: of.tenant, purpose: of.purpose, generation: far, store: of.store, program: of.program}, whatGenerationFar, "")
 		}
 	}
 	return newest
