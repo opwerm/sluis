@@ -14,7 +14,7 @@ The path decides the storage class, not the vendor ([0004](/decisions/0004-the-d
 
 | What you make | Path | It is stored as | Example |
 |---|---|---|---|
-| A provider **app** that serves the whole installation | By hand or IaC, on the vendor's side, then a reviewed file | **Config**; its secret in a **secret source** | `SlackApp` and `SlackAppSecret`; `Upstream` and `UpstreamSecret`; `MinterBounds` |
+| A provider **app** that serves the whole installation | By hand or IaC, on the vendor's side, then a reviewed file | **Config**; its secret in a **secret source** | `SlackApp` and `SlackAppSecret`; `Upstream` and `UpstreamSecret`; `InstallationMinterTarget`, inside `MinterBounds` |
 | A **connection** of a tenant to a provider | The UI or the API, with a browser round trip where the vendor needs one | **Durable**, per tenant, credential **sealed** | `GitHubApp`, `SlackConnection`, `EntraConnection`, `DirectoryConnection`, `MinterConnection` |
 | A **flow in progress** | The adapter that runs the flow | **Temp** | `SlackInstallState`, `GitHubManifestState`, `EntraConsentState` |
 

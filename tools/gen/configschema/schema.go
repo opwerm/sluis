@@ -83,6 +83,9 @@ const clientIDPattern = "^[a-z0-9._-]+(:[a-z0-9._-]+)*$"
 // with no dot, and not "-" alone (ADR 0086). It has no look-ahead, so RE2 and Rust's regex read it too.
 const kvStoreIDPattern = "^([a-z0-9_][a-z0-9_-]{0,31}|-[a-z0-9_-]{1,31})$"
 
+// mintTargetIDPattern is the name of a mint target (ADR 0107): the name of a path of entry and of a Cedar entity.
+const mintTargetIDPattern = "^[a-z0-9][a-z0-9-]{0,62}$"
+
 // roots lists every published schema. A configuration joins it with the message that reads it ([principle 8]).
 var roots = []root{
 	{Message: "sluis.config.v2alpha1.Bootstrap", Name: "bootstrap", Version: "v1", Title: "The bootstrap file of store@"},
@@ -99,6 +102,7 @@ var roots = []root{
 	payload("RateBound", "rate-bound", "The payload of a signed RateBound document", "single"),
 	payloadIDs("KvStore", "kv-store", "v1", "The payload of a signed KvStore document", kvStoreIDPattern),
 	payload("MinterBounds", "minter-bounds", "The payload of a signed MinterBounds document", "single"),
+	payloadIDs("InstallationMinterTarget", "installation-minter-target", "v1", "An InstallationMinterTarget document", mintTargetIDPattern),
 	payload("BackupPlan", "backup-plan", "The payload of a signed BackupPlan document", "single"),
 	payload("ProgramTrust", "program-trust", "A ProgramTrust document", "single"),
 	payloadIDs("ProgramKeys", "program-keys", "v1", "A ProgramKeys document", kvStoreIDPattern),

@@ -216,7 +216,7 @@ func TestSealGrantLimitsTheStoresOfAGrant(t *testing.T) {
 	}
 }
 
-// A grant that names a target of MinterBounds names nothing else, and opens nothing (ADR 0107).
+// A grant that names a mint target names nothing else, and opens nothing (ADR 0107).
 func TestAGrantForATargetNamesOnlyTheTarget(t *testing.T) {
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{})

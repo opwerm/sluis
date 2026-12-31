@@ -197,14 +197,19 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("RateBound", "console_address.window", Duration),
     ("RateBound", "credentials_address.limit", Show),
     ("RateBound", "credentials_address.window", Duration),
-    ("MinterBounds", "targets[].name", Show),
-    ("MinterBounds", "targets[].lifetime", Duration),
-    ("MinterBounds", "targets[].r2.account", Show),
-    ("MinterBounds", "targets[].r2.jurisdiction", Show),
-    ("MinterBounds", "targets[].r2.bucket", Show),
-    ("MinterBounds", "targets[].r2.prefixes[]", Show),
-    ("MinterBounds", "targets[].r2.access", Show),
-    ("MinterBounds", "targets[].r2.parent", Show),
+    ("MinterBounds", "r2[].account", Show),
+    ("MinterBounds", "r2[].jurisdiction", Show),
+    ("MinterBounds", "r2[].bucket", Show),
+    ("MinterBounds", "r2[].prefixes[]", Show),
+    ("MinterBounds", "r2[].access", Show),
+    ("MinterBounds", "r2[].max_lifetime", Duration),
+    ("InstallationMinterTarget", "lifetime", Duration),
+    ("InstallationMinterTarget", "r2.account", Show),
+    ("InstallationMinterTarget", "r2.jurisdiction", Show),
+    ("InstallationMinterTarget", "r2.bucket", Show),
+    ("InstallationMinterTarget", "r2.prefixes[]", Show),
+    ("InstallationMinterTarget", "r2.access", Show),
+    ("InstallationMinterTarget", "r2.parent", Show),
     ("KvStore", "groups[]", Show),
     ("KvStore", "max_versions", Show),
     ("KvStore", "cas_required", Show),
@@ -1070,6 +1075,12 @@ mod tests {
                 include_str!("../../../../schema/minter-bounds/v1/minter-bounds.schema.json"),
             ),
             (
+                "InstallationMinterTarget",
+                include_str!(
+                    "../../../../schema/installation-minter-target/v1/installation-minter-target.schema.json"
+                ),
+            ),
+            (
                 "BackupPlan",
                 include_str!("../../../../schema/backup-plan/v1/backup-plan.schema.json"),
             ),
@@ -1110,7 +1121,7 @@ mod tests {
             swept >= 40,
             "the sweep found {swept} keys: have the schemas changed shape?"
         );
-        assert_eq!(keys.len(), 16, "{:?}", keys.keys().collect::<Vec<_>>());
+        assert_eq!(keys.len(), 17, "{:?}", keys.keys().collect::<Vec<_>>());
 
         let readable: Vec<_> = sluis_registry::kinds()
             .iter()

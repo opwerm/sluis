@@ -127,7 +127,7 @@ func grantSubjects(g *typev2alpha1.Grant) (n int) {
 	return n
 }
 
-// mintTargetRE is the name of a target of MinterBounds.
+// mintTargetRE is the name of a mint target.
 var mintTargetRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 // mintOnly says whether a grant that names a target names nothing else: it is for one adapter and one target, and opens no key
