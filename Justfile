@@ -1630,6 +1630,13 @@ local-kv-smoke:
     CGO_ENABLED=0 go build -o dist/local/person ./tests/e2e/person
     SSL_CERT_FILE=.cache/local/ca/ca.pem dist/local/person kv
 
+# A program on Kubernetes gets a storage key (ADR 0107), against the running local installation (`just local-up` first): the
+# run declares a cluster of its own and a rule, asks /credentials/example-cache through entry with a token it signs, and checks
+# the key offline with the made-up parent key of the run. Cloudflare is not called. The job `smokes` of CI runs it.
+local-program-key-smoke:
+    CGO_ENABLED=0 go build -o dist/local/person ./tests/e2e/person
+    SSL_CERT_FILE=.cache/local/ca/ca.pem dist/local/person program-key
+
 # The smoke of exporter@'s backup job against the running local installation (`just local-up` first, with the identity
 # provider of `just local-idp`): alice writes a KV secret and revokes a session of her own, the run gets a BackupPlan with
 # two keys made for it, exporter@ is asked for an archive with SIGUSR1, and the archive, opened with the test key, is
