@@ -2610,7 +2610,10 @@ type R2Bound struct {
 	Prefixes []string `protobuf:"bytes,4,rep,name=prefixes,proto3" json:"prefixes,omitempty"`
 	Access   string   `protobuf:"bytes,5,opt,name=access,proto3" json:"access,omitempty"` // "read-write" allows both
 	// the longest life of a key of such a target, from 15 minutes to 12 hours. Absent is 1 hour
-	MaxLifetime   *durationpb.Duration `protobuf:"bytes,6,opt,name=max_lifetime,json=maxLifetime,proto3" json:"max_lifetime,omitempty"`
+	MaxLifetime *durationpb.Duration `protobuf:"bytes,6,opt,name=max_lifetime,json=maxLifetime,proto3" json:"max_lifetime,omitempty"`
+	// the parent keys, MinterSecret ids, that a target of this bucket may name. A parent key belongs to one service, so a target
+	// of one service cannot be given the key of another
+	Parents       []string `protobuf:"bytes,7,rep,name=parents,proto3" json:"parents,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2683,6 +2686,13 @@ func (x *R2Bound) GetAccess() string {
 func (x *R2Bound) GetMaxLifetime() *durationpb.Duration {
 	if x != nil {
 		return x.MaxLifetime
+	}
+	return nil
+}
+
+func (x *R2Bound) GetParents() []string {
+	if x != nil {
+		return x.Parents
 	}
 	return nil
 }
@@ -3502,7 +3512,7 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\fcas_required\x18\x03 \x01(\bR\vcasRequired\x12M\n" +
 	"\x15soft_delete_retention\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x13softDeleteRetention\"H\n" +
 	"\fMinterBounds\x128\n" +
-	"\x02r2\x18\x01 \x03(\v2\x1e.sluis.config.v2alpha1.R2BoundB\b\xbaH\x05\x92\x01\x02\x10@R\x02r2\"\xf2\x02\n" +
+	"\x02r2\x18\x01 \x03(\v2\x1e.sluis.config.v2alpha1.R2BoundB\b\xbaH\x05\x92\x01\x02\x10@R\x02r2\"\xc2\x03\n" +
 	"\aR2Bound\x122\n" +
 	"\aaccount\x18\x01 \x01(\tB\x18\xbaH\x15\xc8\x01\x01r\x102\x0e^[0-9a-f]{32}$R\aaccount\x128\n" +
 	"\fjurisdiction\x18\x02 \x01(\tB\x14\xbaH\x11r\x0fR\x00R\x02euR\afedrampR\fjurisdiction\x12C\n" +
@@ -3510,7 +3520,8 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\bprefixes\x18\x04 \x03(\tB\x13\xbaH\x10\x92\x01\r\x10\x10\x18\x01\"\ar\x05\x10\x01\x18\x80\x04R\bprefixes\x122\n" +
 	"\x06access\x18\x05 \x01(\tB\x1a\xbaH\x17\xc8\x01\x01r\x12R\x04readR\n" +
 	"read-writeR\x06access\x12O\n" +
-	"\fmax_lifetime\x18\x06 \x01(\v2\x19.google.protobuf.DurationB\x11\xbaH\x0e\xaa\x01\v\"\x04\b\xc0\xd1\x022\x03\b\x84\aR\vmaxLifetime\"\x9d\x01\n" +
+	"\fmax_lifetime\x18\x06 \x01(\v2\x19.google.protobuf.DurationB\x11\xbaH\x0e\xaa\x01\v\"\x04\b\xc0\xd1\x022\x03\b\x84\aR\vmaxLifetime\x12N\n" +
+	"\aparents\x18\a \x03(\tB4\xbaH1\xc8\x01\x01\x92\x01+\b\x01\x10@\x18\x01\"#r!\x1802\x1d^[a-z][a-z0-9]*(-[a-z0-9]+)*$R\aparents\"\x9d\x01\n" +
 	"\x18InstallationMinterTarget\x12H\n" +
 	"\blifetime\x18\x01 \x01(\v2\x19.google.protobuf.DurationB\x11\xbaH\x0e\xaa\x01\v\"\x04\b\xc0\xd1\x022\x03\b\x84\aR\blifetime\x127\n" +
 	"\x02r2\x18\x02 \x01(\v2\x1f.sluis.config.v2alpha1.R2TargetB\x06\xbaH\x03\xc8\x01\x01R\x02r2\"\xe5\x02\n" +

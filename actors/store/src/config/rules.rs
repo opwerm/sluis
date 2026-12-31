@@ -2055,10 +2055,39 @@ fn minter_bounds(m: &pb::MinterBounds) -> F {
             &b.access,
         )
         .and_then(|()| mint_life(b.max_lifetime.as_option(), "max_lifetime").map(|_| ()))
+        .and_then(|()| bound_parents(&b.parents))
         .map_err(|f| Fault {
             path: format!("r2[{i}].{}", f.path),
             rule: f.rule,
         })?;
+    }
+    Ok(())
+}
+
+/// The parent keys that an entry of the limits allows: at least one, each once, and each a name that a target can say.
+fn bound_parents(parents: &[String]) -> F {
+    if parents.is_empty() {
+        return no("parents", "names at least one parent key that a target may use");
+    }
+    if parents.len() > MINT_BOUNDS_MAX {
+        return no("parents", "too many items");
+    }
+    for (i, p) in parents.iter().enumerate() {
+        parent_key(p, &format!("parents[{i}]"))?;
+        if parents[..i].contains(p) {
+            return no(format!("parents[{i}]"), "is listed twice");
+        }
+    }
+    Ok(())
+}
+
+/// The id of a parent key. It is read under a name made of the id, so an id that makes no such name would give no key, ever.
+fn parent_key(id: &str, path: &str) -> F {
+    if secret_name(segment(PARENT_KEYS), id).is_none() {
+        return no(
+            path,
+            "cannot name its secret (minter-secret--<parent>): lower-case words of letters and digits joined by single hyphens, starting with a letter, at most 48 characters",
+        );
     }
     Ok(())
 }
@@ -2129,6 +2158,12 @@ fn r2_reach(
 
 /// The first thing of a target that an entry of the limits for its bucket does not allow.
 fn beyond(t: &pb::InstallationMinterTarget, r: &pb::R2Target, b: &pb::R2Bound) -> F {
+    if !b.parents.contains(&r.parent) {
+        return no(
+            "r2.parent",
+            "is not a parent key that MinterBounds lists for this bucket",
+        );
+    }
     if r.access == "read-write" && b.access != "read-write" {
         return no("r2.access", "MinterBounds allows read only here");
     }
@@ -2208,14 +2243,7 @@ fn r2_target(r: &pb::R2Target) -> F {
         &r.prefixes,
         &r.access,
     )?;
-    // The parent key is read under a name made of its id, so an id that makes no such name would give no key, ever.
-    if secret_name(segment(PARENT_KEYS), &r.parent).is_none() {
-        return no(
-            "parent",
-            "cannot name its secret (minter-secret--<parent>): lower-case words of letters and digits joined by single hyphens, starting with a letter, at most 48 characters",
-        );
-    }
-    Ok(())
+    parent_key(&r.parent, "parent")
 }
 
 /// The shortest and longest time between two archives, and between two copies of the audit log.
@@ -6967,6 +6995,7 @@ mod tests {
             bucket: "example-cache".into(),
             prefixes: vec!["linux/".into()],
             access: "read-write".into(),
+            parents: vec!["build-cache".into()],
             ..pb::R2Bound::default()
         }
     }
@@ -6996,6 +7025,26 @@ mod tests {
                     .unwrap_err()
                     .starts_with("r2[0].max_lifetime: "),
                 "{s}"
+            );
+        }
+        type Change = fn(&mut pb::R2Bound);
+        let parents: [(&str, Change); 3] = [
+            ("parents", |b| b.parents.clear()),
+            ("parents[1]", |b| b.parents.push("build-cache".into())),
+            ("parents[0]", |b| b.parents = vec!["../x".into()]),
+        ];
+        for (path, change) in parents {
+            let mut b = a_bound();
+            change(&mut b);
+            let m = pb::MinterBounds {
+                r2: vec![b],
+                ..pb::MinterBounds::default()
+            };
+            assert!(
+                said(minter_bounds(&m))
+                    .unwrap_err()
+                    .starts_with(&format!("r2[0].{path}: ")),
+                "{path}"
             );
         }
         assert!(of(|b| b.access = String::new()).is_err());
@@ -7028,6 +7077,27 @@ mod tests {
         passes(&local());
         // Less than the limits is within them.
         passes(&target(|_, r| r.access = "read".into()));
+        // The parent key is one that the entry lists: another service's key is refused, a listed one is not.
+        said(
+            &target(|_, r| r.parent = "another-service".into()),
+            "r2.parent: is not a parent key that MinterBounds lists",
+        );
+        let mut listed = target(|_, r| r.parent = "another-service".into());
+        edit(
+            &mut listed,
+            "MinterBounds",
+            SINGLETON_ID,
+            |m: &mut pb::MinterBounds| m.r2[0].parents.push("another-service".into()),
+        );
+        passes(&listed);
+        let mut without = local();
+        edit(
+            &mut without,
+            "MinterBounds",
+            SINGLETON_ID,
+            |m: &mut pb::MinterBounds| m.r2[0].parents.clear(),
+        );
+        refused(&without, "MinterBounds default: ", "r2[0].parents: names at least one");
         passes(&target(|_, r| r.prefixes = vec!["linux/amd64/".into()]));
         said(
             &target(|_, r| r.bucket = "another".into()),

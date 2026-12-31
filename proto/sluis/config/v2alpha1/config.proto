@@ -498,6 +498,12 @@ message R2Bound {
   string access = 5 [(buf.validate.field).required = true, (buf.validate.field).string = {in: ["read", "read-write"]}];  // "read-write" allows both
   // the longest life of a key of such a target, from 15 minutes to 12 hours. Absent is 1 hour
   google.protobuf.Duration max_lifetime = 6 [(buf.validate.field).duration = {gte: {seconds: 900}, lte: {seconds: 43200}}];
+  // the parent keys, MinterSecret ids, that a target of this bucket may name. A parent key belongs to one service, so a target
+  // of one service cannot be given the key of another
+  repeated string parents = 7 [(buf.validate.field).required = true, (buf.validate.field).repeated = {
+    min_items: 1, max_items: 64, unique: true,
+    items: {string: {pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", max_len: 48}}
+  }];
 }
 
 // InstallationMinterTarget is the kind InstallationMinterTarget (0107, 0113); id is the name of the target, which a request, a
