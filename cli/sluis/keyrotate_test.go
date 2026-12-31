@@ -379,3 +379,27 @@ func TestKeyRotateByPurposeSaysWhyItWasRefused(t *testing.T) {
 		}
 	}
 }
+
+// A rotation of an evidence key that is not finished has made a generation all the same, so the advice to take a backup is given too.
+// No other purpose gets it.
+//
+// verifies: REQ-KEYS-379
+func TestKeyRotateOfAnEvidenceKeyThatIsNotFinishedAsksForABackup(t *testing.T) {
+	for _, purpose := range []string{"evidence", "data"} {
+		t.Run(purpose, func(t *testing.T) {
+			f := &fakeRotation{resp: &keyv2alpha1.RotateStoreKeyResponse{Generation: 2, Above: 1001, Audited: true}}
+			sock := serveRotation(t, f)
+			ta := newTestApp(t)
+			if code := ta.do("key", "rotate", "--boundary", "prod", "--purpose", purpose, "--tenant", "acme", "--socket", sock); code != 6 {
+				t.Errorf("exit %d", code)
+			}
+			said := ta.err.String()
+			if !strings.Contains(said, "NOT finished") {
+				t.Errorf("standard error %q", said)
+			}
+			if got := strings.Contains(said, "Take a backup now and verify it: an older archive cannot be restored together with the audit log."); got != (purpose == "evidence") {
+				t.Errorf("standard error %q: the advice to take a backup is wrong", said)
+			}
+		})
+	}
+}

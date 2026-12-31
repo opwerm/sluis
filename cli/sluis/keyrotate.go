@@ -252,6 +252,10 @@ func (a *app) rotateStoreKey(ctx context.Context, socket string, req *keyv2alpha
 		if !o.Audited {
 			says += ". key@ could also not make the audit fact durable"
 		}
+		if o.Purpose == "evidence" {
+			// A new generation is there, so the advice holds although the rotation is not finished.
+			says += ".\n" + backupNow[:len(backupNow)-1] // without the trailing space
+		}
 		if far != "" {
 			says += "\n" + far
 		}
