@@ -264,7 +264,9 @@ Two points are open. On the serverless and Kubernetes runtimes `entry` has no so
 
 `sluis key rotate --boundary B --store NAME` gives one KV store a new data key ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)). `--program-key PROGRAM.KEY` in place of `--store` gives one to a key of a program, and `--purpose PURPOSE` to any other key that seals ([0115](/decisions/0115-every-data-key-that-seals-gets-new-generations-and-an-operator-retires-the-old-ones/)). Exactly one of the three names the key. The command runs on any one node of the boundary, as root, and asks key@ over its admin socket (`--socket PATH` names another) for the next generation of the key, wrapped for every recipient of the boundary. The older generations stay, so no value becomes unreadable. key@ lists and retires them on its admin socket ([ADR 0115](/decisions/0115-every-data-key-that-seals-gets-new-generations-and-an-operator-retires-the-old-ones/)); there is no `sluis` command for that yet.
 
-**Update every node before the first rotation.** A node of an older release goes on sealing at generation 1.
+**Update every node before the first rotation.** A node of an older release goes on sealing at generation 1. **Retire no generation while any node runs an older release:** what it writes would be lost.
+
+A generation says when it was made only when the kernel holds the clock of the board that made it to be synchronised, and a retirement waits from that time. When it does not, the command says so (`undated` in the JSON output): synchronise the clock and rotate once more.
 
 | `--purpose` | `--tenant` | What is sealed under the older generations |
 |---|---|---|
@@ -544,7 +546,7 @@ With `--log`, `prepare` checks each copy (the signature of the newest checkpoint
 - every item of a KV secret with a `kv.delete` or `kv.destroy` record left out: the secret and all its versions;
 - every passkey with a `person.passkey_remove` record of the outcome `success` left out ([0106](/decisions/0106-an-operator-takes-one-passkey-of-a-person-away/)).
 
-It prints, and does not write into the document: the keys to revoke; the nodes to withdraw; the secrets withheld; the passkeys withheld, each with its tenant and its id; the secrets written, their settings changed or undeleted since; the KV stores whose data key was rotated; the certificates installed; the other data keys that were rotated, each with its newest generation; the number of sign-ins and of passkeys added; and the number of records that no key of the archive opens because their tenant is newer than the archive, and how many of those may be deletions or revocations, which are not applied.
+It prints, and does not write into the document: the keys to revoke; the nodes to withdraw; the secrets withheld; the passkeys withheld, each with its tenant and its id; the secrets written, their settings changed or undeleted since; the KV stores whose data key was rotated; the certificates installed; the other data keys that were rotated, each with its newest generation; the data key generations that were retired after the archive, which it brings back ([retire them again](/operations/restore/)); the number of sign-ins and of passkeys added; and the number of records that no key of the archive opens because their tenant is newer than the archive, and how many of those may be deletions or revocations, which are not applied.
 
 The three flags of the new node are given together or not at all:
 
@@ -553,6 +555,8 @@ The three flags of the new node are given together or not at all:
 - `--for-archive` is the public pair of [`store restore pair`](#store-restore-pair), made on the board for this restore. The archive key is wrapped for it, and the board opens the archive with its private halves.
 
 A P-384 key alone is refused for `--for-node` and `--for-archive` (exit 3), and its thumbprint for `--for-node-thumbprint` (exit 2). A pair that [was withdrawn](#a-stolen-board) is refused for `--for-node` (exit 3), whether the audit log or an entry of the archive says so ([REQ-BACKUP-115](/requirements/backup/#REQ-BACKUP-115)): the restored store would withdraw it again, so make a new pair on the node.
+
+A compromised retirement that was made while the spool of the audit transport was full can be missing from the retired generations.
 
 **The wraps of a withdrawn node stay.** `prepare` warns about each withdrawn node that the archive has data key wraps for or by: its label, how many there are, and whether the audit log says that it was withdrawn or only an entry of the archive, which proves nothing (`withdrawn_with_wraps` in the JSON output). It leaves none of them out. For a node that was really stolen, give the label as `--without-recipient` to `plan` and `apply`.
 

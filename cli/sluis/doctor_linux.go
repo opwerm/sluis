@@ -8,8 +8,8 @@ import (
 	"unsafe"
 )
 
-// The bits of timex.status the observation reads (adjtimex(2)); the same reading as the audit writer's
-// (actors/writer/internal/writerd/clock_linux.go), which an executable cannot import.
+// The bits of timex.status the observation reads (adjtimex(2)); the same reading as kits/go/kernelclock, which the audit
+// writer and key@ use.
 const (
 	staUnsync = 0x0040 // STA_UNSYNC: the clock is not synchronised
 	staNano   = 0x2000 // STA_NANO: the offset is in nanoseconds

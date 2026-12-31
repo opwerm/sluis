@@ -111,9 +111,13 @@ type wrapItem struct {
 	Expires bool
 }
 
-// keyItem is the item of a new data key itself, with the time of its making, which a retirement waits from (retire.go).
+// keyItem is the item of a new data key itself, with the time of its making, which a retirement waits from (retire.go). A node whose
+// clock is not synchronised writes no time: a wrong one would be believed.
 func (s *Server) keyItem(ref keyRef, dataKey []byte) (wrapItem, error) {
-	it := wrapItem{ID: keyItemID(ref), Wrap: &keyv2alpha1.DataKeyWrap{Purpose: ref.purpose, Generation: ref.generation, Form: keyItemForm, MadeAt: timestamppb.New(s.now())}}
+	it := wrapItem{ID: keyItemID(ref), Wrap: &keyv2alpha1.DataKeyWrap{Purpose: ref.purpose, Generation: ref.generation, Form: keyItemForm}}
+	if s.clockSynced() {
+		it.Wrap.MadeAt = timestamppb.New(s.now())
+	}
 	return it, s.setCheck(ref, dataKey, it)
 }
 

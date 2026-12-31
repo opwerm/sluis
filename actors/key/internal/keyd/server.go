@@ -35,6 +35,7 @@ import (
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 	signerv2alpha1 "sluis.id/gen/go/sluis/signer/v2alpha1"
 	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	"sluis.id/kits/go/kernelclock"
 	"sluis.id/kits/go/pinrelease"
 	"sluis.id/kits/go/registry"
 	"sluis.id/kits/go/rpc"
@@ -74,6 +75,9 @@ type Config struct {
 	Auditor     Auditor
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// Clock says whether the kernel holds that clock to be synchronised; nil means kernelclock.Read. A data key gets a time of making,
+	// and a retirement is counted from one, only with a synchronised clock (retire.go).
+	Clock func() kernelclock.Observation
 	// RewrapEvery is the period of the rewrap pass; 0 means DefaultRewrapEvery.
 	RewrapEvery time.Duration
 	// RewrapOpenGap is the least time between two data keys a rewrap pass opens (rewrap.go); 0 means
@@ -120,6 +124,7 @@ type Server struct {
 	refusals atomic.Pointer[refusalLimiters]
 	cfg      Config
 	now      func() time.Time
+	clock    func() kernelclock.Observation
 	st       storev2alpha1connect.StoreServiceClient
 	driver   keyv1alpha1connect.KeyStoreServiceClient
 	// release is the card driver's PIN release, on a socket of its own beside the key-store one (pinrelease.go). A software
@@ -250,6 +255,10 @@ func newServer(cfg Config, st storev2alpha1connect.StoreServiceClient, driver ke
 	if now == nil {
 		now = time.Now
 	}
+	clock := cfg.Clock
+	if clock == nil {
+		clock = kernelclock.Read
+	}
 	// DataKeyWrap is tenant-scoped, and the boundary's own purposes have no tenant.
 	ws, err := store.New(st, "DataKeyWrap", func() *keyv2alpha1.DataKeyWrap { return &keyv2alpha1.DataKeyWrap{} }, store.OptionalTenant())
 	if err != nil {
@@ -281,7 +290,7 @@ func newServer(cfg Config, st storev2alpha1connect.StoreServiceClient, driver ke
 	}
 	rc, rurl := rpc.Dial(pinrelease.ReleaseSocket(cfg.DriverSocket)) // dials at the first call, not here
 	release := pinreleasev1alpha1connect.NewPinReleaseServiceClient(rc, rurl, rpc.ClientOptions()...)
-	srv := &Server{cfg: cfg, now: now, st: st, revocations: rev, ring: ring, driver: driver, release: release, wraps: ws, certs: certs, pinReqs: reqs, pinRels: rels,
+	srv := &Server{cfg: cfg, now: now, clock: clock, st: st, revocations: rev, ring: ring, driver: driver, release: release, wraps: ws, certs: certs, pinReqs: reqs, pinRels: rels,
 		adminAllow: rootOnly, allows: registry.KeyAllows,
 		plan:     &configKind[*configv2alpha1.KeyPlan]{kind: keyPlanKind, label: "KeyPlan", op: "keyplan", reason: reasonKeyPlan, file: planFile, decode: decodeKeyPlan},
 		boundary: &configKind[*configv2alpha1.Boundary]{kind: boundaryKind, label: "Boundary", op: "boundary", reason: reasonBoundary, file: boundaryFile, decode: decodeBoundary},

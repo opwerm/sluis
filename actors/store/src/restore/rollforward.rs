@@ -793,6 +793,12 @@ impl Findings {
             "data key generations that were retired, which an older archive brings back: retire them again: {}",
             self.retired.len()
         )?;
+        if !self.retired.is_empty() {
+            writeln!(
+                s,
+                "  where the archive has no higher generation: name one above the retired one in least_generations, rotate, wait again, then retire"
+            )?;
+        }
         for ((of, generation), compromised) in &self.retired {
             let how = if *compromised { " (compromised)" } else { "" };
             writeln!(s, "  {}, generation {generation}{how}", shown(of))?;

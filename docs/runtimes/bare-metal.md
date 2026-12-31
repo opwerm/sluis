@@ -433,7 +433,7 @@ The record is [0037](/decisions/0037-capacity-is-measured-before-it-is-promised/
 Every unit is generated (`just units-gen`) with the same sandbox: no capability and no new privilege, a read-only system, no devices, no home directories, a system-call filter, a keyring and a `/tmp` of its own, and no network at all unless the actor registry gives it an egress class. `just units-check` holds the units to it, and CI runs the same tests:
 
 - **The baseline.** Each directive of the sandbox stands in each unit exactly once with its value. A unit that drops, changes or overrides one fails the check. The list is `baseline` in `tools/gen/units/exposure_test.go`.
-- **The score.** `systemd-analyze security --offline=yes` of the systemd that `devbox.json` pins gives each unit an exposure score, lower is better. A unit with no network may score 0.6, a unit with network egress 1.5, and the audit writer, which reads the state of the kernel clock, 1.7. The exceptions stand in the same file with their reasons.
+- **The score.** `systemd-analyze security --offline=yes` of the systemd that `devbox.json` pins gives each unit an exposure score, lower is better. A unit with no network may score 0.6, a unit with network egress 1.5, and the audit writer and key@, which read the state of the kernel clock, 1.7. The exceptions stand in the same file with their reasons.
 
 The variant of key@ that a card board runs is checked like any other unit.
 
