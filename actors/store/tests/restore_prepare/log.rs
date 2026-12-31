@@ -961,3 +961,45 @@ async fn an_archive_from_after_a_rotation_of_an_evidence_key_reads_both_generati
         json!([{ "key": "purpose evidence of tenant acme", "generation": 2 }])
     );
 }
+
+/// A generation that was retired after the archive comes back with it: the findings name the key, the tenant and the
+/// generation, and say when it was retired as compromised.
+///
+/// verifies: REQ-BACKUP-085
+#[tokio::test]
+async fn a_retired_generation_of_a_data_key_is_listed_to_be_retired_again() {
+    let (lost, archive, _) = lost();
+    let signer = Signer::new();
+    let retired = |members: Value| record("acme", "key.data_key.retire", members);
+    let copy = Copy::new(
+        &signer,
+        &[
+            completed(&archive),
+            retired(
+                json!({ "purpose": "data", "generation": 1, "compromised": false, "values_moved": true }),
+            ),
+            retired(
+                json!({ "purpose": "chain", "generation": 2, "compromised": true, "values_moved": false }),
+            ),
+        ],
+    );
+    let findings = make(&lost, &archive, &copy.logs(&signer))
+        .unwrap()
+        .findings
+        .unwrap();
+    let said = findings.to_text();
+    for line in [
+        "data key generations that were retired, which an older archive brings back: retire them again: 2\n",
+        "  purpose chain of tenant acme, generation 2 (compromised)\n",
+        "  purpose data of tenant acme, generation 1\n",
+    ] {
+        assert!(said.contains(line), "{line}: {said}");
+    }
+    assert_eq!(
+        findings.to_json()["data_key_generations_retired"],
+        json!([
+            { "key": "purpose chain of tenant acme", "generation": 2, "compromised": true },
+            { "key": "purpose data of tenant acme", "generation": 1, "compromised": false },
+        ])
+    );
+}

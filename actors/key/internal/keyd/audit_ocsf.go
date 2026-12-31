@@ -114,7 +114,7 @@ func apiOf(ev Event) (caller, operation string, ok bool) {
 func entityOf(ev Event) (*audit.Entity, error) {
 	var kind string
 	switch ev.Action {
-	case ActionDataKeyMake:
+	case ActionDataKeyMake, ActionDataKeyRetire:
 		kind = "data_key"
 	case ActionWrapWrite, ActionWrapRemove:
 		kind = "key_wrap"

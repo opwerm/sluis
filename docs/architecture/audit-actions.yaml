@@ -437,6 +437,35 @@ actions:
       operation: RotateStoreKey
       sluis: {kv_store: dev, generation: 2, already: false, node: node1, peer_uid: 0}
 
+  # A person with root on the node had one generation of a data key deleted (actors/key/internal/keyd/retire.go, ADR 0115): the item
+  # of the key and then its wraps. The fact is durable before the first deletion; a call that was stopped and made again is a fact of its
+  # own. A restore from an older archive brings the generation back, and lists what was retired.
+  - name: key.data_key.retire
+    roll_forward: list
+    actor: key
+    class: 3004
+    activity: {id: 4}
+    outcomes: [success]
+    # The tenant whose key it is, when the key that the purpose names is a tenant's.
+    tenant: optional
+    entity: {type: data_key, name: true, version: true}
+    fields:
+      purpose: {type: ident, required: true}
+      generation: {type: uint, required: true}
+      # The wait was skipped, because the generation is compromised.
+      compromised: {type: bool, required: true}
+      # The operator said that no value is left under the generation; key@ cannot see it.
+      values_moved: {type: bool, required: true}
+      node: {type: ident, required: true}
+      peer_uid: {type: uint, required: true}
+      # The KV store the key is for, when the purpose is secret.
+      kv_store: {type: ident}
+      # The key's own name, <program>.<key>, when the purpose is program.
+      program_key: {type: ident}
+    example:
+      entity: {name: cookie, version: "1"}
+      sluis: {purpose: cookie, generation: 1, compromised: false, values_moved: false, node: node1, peer_uid: 0}
+
   # store@ (actors/store/src/audit.rs). `documents` has one member for each config kind in force.
   - name: store.start
     roll_forward: none

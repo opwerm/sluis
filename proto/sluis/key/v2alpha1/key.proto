@@ -37,6 +37,78 @@ service KeyAdminService {
   // seals, named by its purpose (ADR 0115). What is sealed from then on uses it, and the older generations stay and open what they sealed.
   // No declaration is needed: it takes nothing away.
   rpc RotateStoreKey(RotateStoreKeyRequest) returns (RotateStoreKeyResponse);
+  // ListKeyGenerations says which generations one data key has and what stands in the way of the retirement of each (ADR 0115). It
+  // changes nothing.
+  rpc ListKeyGenerations(ListKeyGenerationsRequest) returns (ListKeyGenerationsResponse);
+  // RetireKeyGeneration deletes one generation of a data key: the item of the key, then its wraps (ADR 0115). What is still sealed
+  // under it cannot be opened any more, and only a restore from an archive brings the key back. key@ refuses unless it is the lowest
+  // generation there is, a higher one opens on this node, least_generations of the KeyPlan is above it and the wait of its purpose has
+  // passed since a higher one was made.
+  rpc RetireKeyGeneration(RetireKeyGenerationRequest) returns (RetireKeyGenerationResponse);
+}
+
+// ListKeyGenerationsRequest names one data key as RotateStoreKeyRequest does: by exactly one of store, program_key and purpose.
+message ListKeyGenerationsRequest {
+  string store = 1;                  // the name of the KV store
+  string program_key = 2;            // the name of the program's key, <program>.<key>
+  string purpose = 3;                // grant, cookie, data, chain, credential or evidence
+  string tenant = 4;                 // the tenant whose key it is, as for a rotation
+}
+
+// KeyGeneration is one generation that has an item in the store.
+message KeyGeneration {
+  uint32 generation = 1;
+  // When the generation was made, as the item of the key says; unset when the item has no time, as one that an older release made.
+  google.protobuf.Timestamp made_at = 2;
+  // The store has the item of the key itself. Without it the generation is being retired or erased, or the item is gone.
+  bool item = 3;
+  // The store has a wrap of it for the node that answers, made by a node of the KeyPlan. Whether it opens was not tried.
+  bool wrapped_here = 4;
+  // When the wait is over, unset when it cannot be told: no higher generation says when it was made, or this one is never retired.
+  google.protobuf.Timestamp retirable_from = 5;
+  // Why a retirement of it would be refused now, with the reason of the refusal and the field it names; empty when nothing but
+  // values_moved, where the key needs it, is left to say. It is judged without compromised.
+  string refused = 6;
+  string refused_path = 7;
+}
+
+message ListKeyGenerationsResponse {
+  repeated KeyGeneration generations = 1;  // the lowest first
+  // The newest generation that this node opened in this call, 0 when none.
+  uint32 newest = 2;
+  // The generation that least_generations of the KeyPlan names for the key, 0 when none.
+  uint32 least_generation = 3;
+  // A retirement takes values_moved: key@ cannot see whether a value is still sealed under a generation of this key.
+  bool needs_values_moved = 4;
+  // compromised skips the wait for this key.
+  bool may_be_compromised = 5;
+  // What the operator has to have done before a retirement, in words to print.
+  string before_retiring = 6;
+}
+
+// RetireKeyGenerationRequest names the data key and the one generation to delete.
+message RetireKeyGenerationRequest {
+  string store = 1;
+  string program_key = 2;
+  string purpose = 3;
+  string tenant = 4;
+  uint32 generation = 5;             // required
+  // The generation is compromised: the wait is skipped, and every other condition holds. For grant, cookie and chain only.
+  bool compromised = 6;
+  // The operator says that no value that is still to be read is sealed under the generation. Required for data, credential, a KV
+  // store and a program: key@ cannot see it.
+  bool values_moved = 7;
+}
+
+message RetireKeyGenerationResponse {
+  uint32 generation = 1;
+  // There was nothing of the generation any more, and a higher one is there: nothing was deleted.
+  bool already = 2;
+  uint32 items_deleted = 3;          // the item of the key and the wraps that this call deleted
+  // The audit fact was made durable before the first deletion. False with already: nothing was done, and no fact was made.
+  bool audited = 4;
+  // As ListKeyGenerationsResponse says it, for the command to print after it too.
+  string before_retiring = 5;
 }
 
 // RotateStoreKeyRequest names one data key, by exactly one of store, program_key and purpose. A key that has no generation yet is
@@ -338,6 +410,9 @@ message DataKeyWrap {
   // whatever a wrap holds, and it makes a wrap of its own anew when the check of it is another. A wrap that a node opens
   // needs no check beside the proof of its maker.
   bytes check = 8;
+  // Of the item of the key itself: when the node that made the key wrote it, by its clock. Unset on a wrap, and on a key that an
+  // older release made. The check does not cover it. A retirement waits from it (ADR 0115).
+  google.protobuf.Timestamp made_at = 9;
 }
 
 // KeyCertificate is the kind KeyCertificate (0006 "Keys sign in place"): the public key of a key purpose and the

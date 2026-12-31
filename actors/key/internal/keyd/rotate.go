@@ -18,8 +18,8 @@ import (
 // The change of a data key, which root on a node starts (ADR 0047, ADR 0115; `sluis key rotate`): the key of a KV store, of a program,
 // or a key that seals named by its purpose, with the tenant for a tenant's. It makes the next generation and nothing else: a seal uses it
 // from then on (generationOf), and the older generations keep their wraps, because a value that is still sealed under one of them would be
-// lost with it. What moves older values is the actor that writes them: `kv` for a store (Rewrap of KvService), a program for its own. No
-// call of key@ retires a generation: key@ cannot see whether a value uses it.
+// lost with it. What moves older values is the actor that writes them: `kv` for a store (Rewrap of KvService), a program for its own. An
+// older generation is taken away by a call of its own (retire.go): key@ cannot see whether a value uses it.
 
 // The reasons of a refused rotation, both failed_precondition.
 const (
@@ -27,10 +27,18 @@ const (
 	reasonGeneration = "generation" // the generation asked for is neither the newest one nor the next
 )
 
+// keyNamer is a request of the admin socket that names one data key.
+type keyNamer interface {
+	GetStore() string
+	GetProgramKey() string
+	GetPurpose() string
+	GetTenant() string
+}
+
 // rotated is whose key the request names: one KV store, one key of a program, or one data key by its purpose. The rules are those of an
 // entry of least_generations (leastOwner), so that every key that can be rotated can be named by the plan. When there is no such key,
 // reason and path say which field is wrong, and of is what the refusal is audited under.
-func rotated(m *keyv2alpha1.RotateStoreKeyRequest) (of owner, reason, path string) {
+func rotated(m keyNamer) (of owner, reason, path string) {
 	of, at, rule := leastOwner(&configv2alpha1.LeastGeneration{Store: m.GetStore(), ProgramKey: m.GetProgramKey(), Purpose: m.GetPurpose(), Tenant: m.GetTenant()})
 	if rule == "" {
 		return of, "", ""
