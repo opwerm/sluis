@@ -1,0 +1,14 @@
+{
+  "example-cache": {
+    "lifetime": "3600s",
+    "r2": {
+      "account": "0123456789abcdef0123456789abcdef",
+      "bucket": "example-cache",
+      "prefixes": [
+        "linux/"
+      ],
+      "access": "read-write",
+      "parent": "example-cache"
+    }
+  }
+}

@@ -61,7 +61,7 @@ entity Workload = {
   service_account?: String,
 };
 
-// Something of the installation that a program gets a short-lived key for, named in `MinterBounds`, such as a bucket (ADR 0107).
+// Something of the installation that a program gets a short-lived key for, an `InstallationMinterTarget`, such as a bucket (ADR 0107).
 entity MintTarget in [Boundary];
 
 // A signing key of a boundary, named by its purpose, such as `release-signing`.

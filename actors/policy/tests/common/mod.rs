@@ -414,26 +414,17 @@ impl StoreService for Store {
                 ..ListResponse::default()
             });
         }
-        if req.kind == "minter-bounds" {
+        if req.kind == "installation-minter-target" {
             let targets = self.targets.lock().unwrap();
-            let v = cfg::MinterBounds {
-                targets: targets
-                    .keys()
-                    .map(|name| cfg::MintTarget {
-                        name: name.clone(),
-                        r2: cfg::R2Target::default().into(),
-                        ..cfg::MintTarget::default()
-                    })
-                    .collect(),
-                ..cfg::MinterBounds::default()
-            };
+            let items = targets.keys().map(|name| {
+                let v = cfg::InstallationMinterTarget {
+                    r2: cfg::R2Target::default().into(),
+                    ..cfg::InstallationMinterTarget::default()
+                };
+                item("installation-minter-target", name, v.encode_to_vec())
+            });
             return Response::ok(ListResponse {
-                // As from store@: no document is no item.
-                items: if targets.is_empty() {
-                    vec![]
-                } else {
-                    vec![item("minter-bounds", "default", v.encode_to_vec())]
-                },
+                items: items.collect(),
                 ..ListResponse::default()
             });
         }

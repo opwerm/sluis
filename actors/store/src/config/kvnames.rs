@@ -22,7 +22,7 @@ pub enum Named {
     Program,
     /// A key of a program, as `ProgramKey::"<program>.<key>"`.
     ProgramKey,
-    /// A target of `MinterBounds`, as `MintTarget::"<target>"` (ADR 0107): the same rule for the same reason.
+    /// A target of an `InstallationMinterTarget` document, as `MintTarget::"<target>"` (ADR 0107): the same rule for the same reason.
     Target,
 }
 

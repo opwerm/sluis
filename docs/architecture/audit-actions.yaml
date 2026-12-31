@@ -1440,7 +1440,7 @@ actions:
       # the token's issuer and jti, by which two uses of one token are found.
       workload:
         fields: {id: {type: text, required: true}, pod: {type: ident, required: true}, pod_uid: {type: ident, required: true}, proof_sha384: {type: hex96, required: true}}
-      # A key for a target of MinterBounds (ADR 0107): the target, and the end of the key in seconds since 1970. Never the key.
+      # A key for a mint target (ADR 0107): the target, and the end of the key in seconds since 1970. Never the key.
       key:
         fields: {target: {type: ident, required: true}, expires_at: {type: uint}}
     example:

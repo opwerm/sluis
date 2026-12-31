@@ -60,7 +60,7 @@ An integration has parts that are stored differently ([0004](/decisions/0004-the
 
 | Part | Class | Made by | Examples |
 |---|---|---|---|
-| **App definition** that serves the whole installation | Config, with its secret in a secret source | Hand or IaC, on the vendor's side and in a reviewed file | `Upstream` and `UpstreamSecret`; `SlackApp` and `SlackAppSecret`; `Integration` and `IntegrationSecret`; `MinterBounds` |
+| **App definition** that serves the whole installation | Config, with its secret in a secret source | Hand or IaC, on the vendor's side and in a reviewed file | `Upstream` and `UpstreamSecret`; `SlackApp` and `SlackAppSecret`; `Integration` and `IntegrationSecret`; `InstallationMinterTarget`, inside `MinterBounds` |
 | **Connection** of one tenant to a provider | Durable, per tenant, credential sealed | The tenant or the operator, through the UI or the API | `DirectoryConnection`, `EntraConnection`, `GitHubApp`, `GitHubInstallation`, `SlackConnection`, `MinterConnection` |
 | **Mint targets** of a tenant | Durable, tenant-adjustable, inside the bounds of `MinterBounds` | The tenant admin, through the UI or the API | `MinterTarget` |
 | **A flow in progress** | Temp | The adapter that runs the flow | `SlackInstallState`, `GitHubManifestState`, `EntraConsentState` |

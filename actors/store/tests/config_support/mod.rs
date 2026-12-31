@@ -12,7 +12,7 @@ use store::bootstrap::{Bootstrap, Destination};
 /// loads every config kind, and `{}` is a kind the boundary does not configure), in the order of the declarations. The
 /// items kinds are JSON in the Protobuf JSON mapping; `Policy` and `RegulatedPartyPolicy` are Cedar texts and
 /// `GrantVocabulary` is YAML, each the opaque payload of its one item.
-pub const LOCAL: [(&str, &str); 36] = [
+pub const LOCAL: [(&str, &str); 37] = [
     (
         "boundary",
         include_str!("../../../../tests/installations/local/config/boundary.json"),
@@ -108,6 +108,12 @@ pub const LOCAL: [(&str, &str); 36] = [
     (
         "minter-bounds",
         include_str!("../../../../tests/installations/local/config/minter-bounds.json"),
+    ),
+    (
+        "installation-minter-target",
+        include_str!(
+            "../../../../tests/installations/local/config/installation-minter-target.json"
+        ),
     ),
     (
         "exchange-trust",

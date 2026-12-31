@@ -55,7 +55,7 @@ pub struct Inputs {
     pub trust_domain: String,
     /// The programs of the `ProgramKeys` documents, with who may use their keys.
     pub programs: Programs,
-    /// The targets that the `MinterBounds` document names, with the adapter of each.
+    /// The targets that have an `InstallationMinterTarget` document, with the adapter of each.
     pub targets: Targets,
 }
 
@@ -632,7 +632,7 @@ impl Engine {
             problems.push("ProgramKeys: a name or a right of a document is not valid".into());
         }
         if !inputs.targets.keys().all(|t| mint::name_ok(t)) {
-            problems.push("MinterBounds: the name of a target is not valid".into());
+            problems.push("InstallationMinterTarget: the name of a target is not valid".into());
         }
         if !problems.is_empty() {
             return Err(LoadError(problems));

@@ -35,7 +35,7 @@ func (f *flags) add(fs *flag.FlagSet) {
 	fs.StringVar(&f.keySocket, "key-socket", "", "the socket of key@ for this actor (default /run/sluis/key/<boundary>/exchange/key.sock)")
 	fs.StringVar(&f.policySocket, "policy-socket", "", "the socket of policy (default /run/sluis/policy/<boundary>.sock)")
 	fs.StringVar(&f.signerSocket, "signer-socket", "", "the socket of signer (default /run/sluis/signer/<boundary>.sock)")
-	fs.StringVar(&f.cloudflareSocket, "adapter-cloudflare-socket", "", "the socket of adapter-cloudflare, asked only for a target of MinterBounds (default /run/sluis/adapter-cloudflare/<boundary>.sock)")
+	fs.StringVar(&f.cloudflareSocket, "adapter-cloudflare-socket", "", "the socket of adapter-cloudflare, asked only for a mint target (default /run/sluis/adapter-cloudflare/<boundary>.sock)")
 }
 
 func (f *flags) service(c cli.Flags) (*exchanged.Service, error) {
