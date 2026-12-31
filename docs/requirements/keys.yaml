@@ -1979,12 +1979,14 @@ requirements:
     rationale: "It runs over a store of any size in pages and is run again after a failure without harm; key@ has no access to the items, and pseudonym and evidence have no job (ADR 0041, ADR 0115)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     issues: [1366]
     runtimes: all
     standards: []
     features: ["design"]
+    tests:
+      - actors/session/internal/sessiond/persons_rewrap_test.go
     verification:
       - {kind: integration-test, ref: "stop the job half way and run it again: every person record and passkey of a tenant opens under the newest generation, and a second run moves nothing"}
   - id: REQ-KEYS-097

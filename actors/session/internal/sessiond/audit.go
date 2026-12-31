@@ -35,6 +35,8 @@ const (
 	ActionPersonHolds   = "person.holds"
 	// ActionPersonList is an operator's reading of who has signed in (ADR 0111).
 	ActionPersonList = "person.list"
+	// ActionPersonRewrap is one page of an operator's re-seal of the records of people (ADR 0115).
+	ActionPersonRewrap = "person.rewrap"
 	// ActionPersonPasskeys and ActionPersonPasskeyRemove are an operator's calls over another person's passkeys (ADR 0106).
 	ActionPersonPasskeys      = "person.passkeys"
 	ActionPersonPasskeyRemove = "person.passkey_remove"
@@ -82,6 +84,7 @@ var (
 	actionPersonRelease = audit.Action{Name: ActionPersonRelease, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person Release"}
 	actionPersonHolds   = audit.Action{Name: ActionPersonHolds, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person Holds"}
 	actionPersonList    = audit.Action{Name: ActionPersonList, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person List"}
+	actionPersonRewrap  = audit.Action{Name: ActionPersonRewrap, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person Rewrap"}
 
 	actionPersonPasskeys      = audit.Action{Name: ActionPersonPasskeys, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person Passkeys"}
 	actionPersonPasskeyRemove = audit.Action{Name: ActionPersonPasskeyRemove, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person Passkey Remove"}

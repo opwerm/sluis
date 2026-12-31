@@ -302,6 +302,31 @@ async fn the_grant_of_a_passkey_removal_deletes_no_other_kind() {
         assert!(f.get(kind, "acme", "x1").await.is_ok(), "{kind}");
     }
     f.write(vec![passkey()], &removal).await.unwrap();
+    // The grant of the re-seal writes the records of people again, and no other kind of the tenant (ADR 0115).
+    let rewrap = f.grant_with(|g| {
+        g.action = "person.rewrap".into();
+        g.store_verbs = vec!["list".into(), "update".into()];
+    });
+    let records = [
+        "person",
+        "person-hold",
+        "person-name",
+        "staff-passkey",
+        "upstream-link",
+    ];
+    for kind in others.into_iter().filter(|k| *k != "browser-session") {
+        let again = || {
+            let mut o = op(Verb::UPDATE, kind, "acme", "x1", &sealed_for(kind));
+            o.if_version = 1;
+            o
+        };
+        let r = f.write(vec![again()], &rewrap).await;
+        if records.contains(&kind) {
+            r.unwrap_or_else(|e| panic!("{kind}: {e:?}"));
+        } else {
+            refused(r, ErrorCode::PermissionDenied, "grant");
+        }
+    }
     // The end of a person's sessions deletes a browser session as before.
     let end = f.grant_with(|g| g.action = "session.end".into());
     f.write(

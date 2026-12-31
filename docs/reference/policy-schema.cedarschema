@@ -172,6 +172,14 @@ action "person.list" appliesTo {
   context: Authentication,
 };
 
+// An operator asks to seal the records of people again after a new generation of a data key (ADR 0115). It works on the
+// records of everybody, so the resource is the boundary. Without a rule nobody may.
+action "person.rewrap" appliesTo {
+  principal: Person,
+  resource: Boundary,
+  context: Authentication,
+};
+
 // An operator asks for the passkeys of another person, or to remove one of them (ADR 0106). The resource is the other
 // person, named as above; no rule can name one passkey. Without a rule nobody may do either.
 action "person.passkeys", "person.passkey_remove" appliesTo {

@@ -497,9 +497,10 @@ func (f *fakePolicy) Decide(ctx context.Context, req *connect.Request[policyv2al
 	// The holds are about everybody, so their resource is the boundary.
 	operator := slices.Contains([]string{
 		"session.list", "session.end", "person.hold", "person.release", "person.holds", "person.list", "person.passkeys", "person.passkey_remove",
+		"person.rewrap",
 	}, r.GetAction())
 	resource := "Account"
-	if r.GetAction() == "person.holds" || r.GetAction() == "person.list" {
+	if r.GetAction() == "person.holds" || r.GetAction() == "person.list" || r.GetAction() == "person.rewrap" {
 		resource = "Boundary"
 	}
 	// Root on a node (ADR 0105): the rules (decide) are not asked, and the question holds nothing about any other caller.
@@ -596,6 +597,36 @@ type fakeKey struct {
 	// failLabel, when it holds a string, makes every Mac with that label fail.
 	failLabel atomic.Value
 	made      map[string]bool
+	// generations are the newest generation of the key of a purpose and tenant that was rotated, under "purpose|tenant"; every
+	// other key has its first alone. gone is a generation that was taken away, under "purpose|tenant|generation".
+	generations map[string]uint32
+	gone        map[string]bool
+	// onSeal, when set, runs before every seal with no lock held: a test makes a key@ that changes its mind.
+	onSeal func()
+}
+
+// rotate makes the next generation of the key of a purpose and tenant, as `sluis key rotate` does.
+func (f *fakeKey) rotate(purpose, tenant string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.generations == nil {
+		f.generations = map[string]uint32{}
+	}
+	f.generations[purpose+"|"+tenant] = f.newestLocked(purpose, tenant) + 1
+}
+
+func (f *fakeKey) newestLocked(purpose, tenant string) uint32 {
+	return max(f.generations[purpose+"|"+tenant], 1)
+}
+
+// retire takes a generation away: what it sealed does not open from here on.
+func (f *fakeKey) retire(purpose, tenant string, generation uint32) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.gone == nil {
+		f.gone = map[string]bool{}
+	}
+	f.gone[fmt.Sprintf("%s|%s|%d", purpose, tenant, generation)] = true
 }
 
 // makes says whether the call may have the tenant's key of the purpose: it exists, or the grant names the tenant and the
@@ -637,8 +668,48 @@ func (f *fakeKey) called() []string {
 	return append([]string(nil), f.calls...)
 }
 
-func (f *fakeKey) aead(purpose, tenant string) cipher.AEAD {
-	k := sha512.Sum512_256([]byte("test key|" + purpose + "|" + tenant))
+// purposeByte is the purpose byte of the envelope of store-api.md.
+var purposeByte = map[string]byte{"data": 1, "cookie": 3, "chain": 5, "credential": 6}
+
+// seal makes an envelope of the layout of store-api.md under the newest generation of the key.
+func (f *fakeKey) seal(purpose string, a *typev2alpha1.Address, plaintext []byte) ([]byte, error) {
+	f.mu.Lock()
+	generation := f.newestLocked(purpose, a.GetTenant())
+	f.mu.Unlock()
+	g := f.aead(purpose, a.GetTenant(), generation)
+	nonce := make([]byte, g.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	env := binary.BigEndian.AppendUint32([]byte{1, purposeByte[purpose]}, generation)
+	env = append(env, nonce...)
+	return g.Seal(env, nonce, plaintext, aad(purpose, a)), nil
+}
+
+// open opens such an envelope under the generation that it names.
+func (f *fakeKey) open(purpose string, a *typev2alpha1.Address, e []byte) ([]byte, error) {
+	refused := refusal.New(connect.CodePermissionDenied, "open", "")
+	const header = 6
+	if len(e) < header || e[0] != 1 || e[1] != purposeByte[purpose] {
+		return nil, refused
+	}
+	generation := binary.BigEndian.Uint32(e[2:header])
+	f.mu.Lock()
+	gone := f.gone[fmt.Sprintf("%s|%s|%d", purpose, a.GetTenant(), generation)]
+	f.mu.Unlock()
+	g := f.aead(purpose, a.GetTenant(), generation)
+	if gone || len(e) < header+g.NonceSize()+g.Overhead() {
+		return nil, refused
+	}
+	pt, err := g.Open(nil, e[header:header+g.NonceSize()], e[header+g.NonceSize():], aad(purpose, a))
+	if err != nil {
+		return nil, refused
+	}
+	return pt, nil
+}
+
+func (f *fakeKey) aead(purpose, tenant string, generation uint32) cipher.AEAD {
+	k := sha512.Sum512_256([]byte(fmt.Sprintf("test key|%s|%s|%d", purpose, tenant, generation)))
 	b, err := aes.NewCipher(k[:])
 	if err != nil {
 		panic(err)
@@ -702,16 +773,16 @@ func (f *fakeKey) check(purpose string, a *typev2alpha1.Address, op string, gran
 func (f *fakeKey) Seal(_ context.Context, req *connect.Request[keyv2alpha1.SealRequest]) (*connect.Response[keyv2alpha1.SealResponse], error) {
 	m := req.Msg
 	f.record("seal " + m.GetPurpose())
+	if f.onSeal != nil {
+		f.onSeal()
+	}
 	if err := f.check(m.GetPurpose(), m.GetAddress(), "seal", m.GetGrant()); err != nil {
 		return nil, err
 	}
-	a := f.aead(m.GetPurpose(), m.GetAddress().GetTenant())
-	nonce := make([]byte, a.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
+	env, err := f.seal(m.GetPurpose(), m.GetAddress(), m.GetPlaintext())
+	if err != nil {
 		return nil, err
 	}
-	env := append([]byte{1}, nonce...)
-	env = a.Seal(env, nonce, m.GetPlaintext(), aad(m.GetPurpose(), m.GetAddress()))
 	return connect.NewResponse(&keyv2alpha1.SealResponse{Envelope: env}), nil
 }
 
@@ -722,14 +793,9 @@ func (f *fakeKey) Open(_ context.Context, req *connect.Request[keyv2alpha1.OpenR
 		if err := f.check(it.GetPurpose(), it.GetAddress(), "open", req.Msg.GetGrant()); err != nil {
 			return nil, err
 		}
-		a := f.aead(it.GetPurpose(), it.GetAddress().GetTenant())
-		e := it.GetEnvelope()
-		if len(e) < 1+a.NonceSize()+a.Overhead() || e[0] != 1 {
-			return nil, refusal.New(connect.CodePermissionDenied, "open", "")
-		}
-		pt, err := a.Open(nil, e[1:1+a.NonceSize()], e[1+a.NonceSize():], aad(it.GetPurpose(), it.GetAddress()))
+		pt, err := f.open(it.GetPurpose(), it.GetAddress(), it.GetEnvelope())
 		if err != nil {
-			return nil, refusal.New(connect.CodePermissionDenied, "open", "")
+			return nil, err
 		}
 		out = append(out, pt)
 	}
@@ -969,27 +1035,13 @@ func (f *fakeKey) sealForTest(purpose string, a *typev2alpha1.Address, m proto.M
 	if err != nil {
 		return nil, err
 	}
-	g := f.aead(purpose, a.GetTenant())
-	nonce := make([]byte, g.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
-	}
-	env := append([]byte{1}, nonce...)
-	return g.Seal(env, nonce, pt, aad(purpose, a)), nil
+	return f.seal(purpose, a, pt)
 }
 
 // openForTest opens an envelope as another actor that holds the purpose would (exchange, for the chain key). It does
 // not count as a call of session and is not subject to the rule of session.
 func (f *fakeKey) openForTest(purpose string, a *typev2alpha1.Address, e []byte) ([]byte, error) {
-	g := f.aead(purpose, a.GetTenant())
-	if len(e) < 1+g.NonceSize()+g.Overhead() || e[0] != 1 {
-		return nil, refusal.New(connect.CodePermissionDenied, "open", "")
-	}
-	pt, err := g.Open(nil, e[1:1+g.NonceSize()], e[1+g.NonceSize():], aad(purpose, a))
-	if err != nil {
-		return nil, refusal.New(connect.CodePermissionDenied, "open", "")
-	}
-	return pt, nil
+	return f.open(purpose, a, e)
 }
 
 func ecdsaKey() (*ecdsa.PrivateKey, error) { return ecdsa.GenerateKey(elliptic.P384(), rand.Reader) }

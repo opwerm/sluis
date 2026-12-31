@@ -168,6 +168,36 @@ fn the_list_of_people_is_a_right_of_its_own() {
     assert_eq!(caps("person.list"), Some((&["list"][..], &["open"][..])));
 }
 
+/// The re-seal of the records of people needs a rule of its own, which no other right of an operator gives, and its grant
+/// creates and deletes nothing.
+///
+/// verifies: REQ-SUBJ-106
+#[test]
+fn the_re_seal_is_a_right_of_its_own() {
+    let rewrap = ask("person.rewrap", OPERATOR, ("Boundary", "dev"));
+    assert!(allows(&engine(&local_inputs()), &rewrap));
+    assert!(!allows(
+        &engine(&local_inputs()),
+        &ask("person.rewrap", OTHER, ("Boundary", "dev"))
+    ));
+    let mut i = local_inputs();
+    i.policies = vec![PolicyDoc {
+        file: "rules".into(),
+        cedar: "@id(\"others\")\npermit (principal is Person, action in [Action::\"person.holds\", Action::\"person.list\"], resource is Boundary);".into(),
+    }];
+    assert!(!allows(&engine(&i), &rewrap));
+    assert_eq!(
+        caps("person.rewrap"),
+        Some((&["list", "update"][..], &["seal", "open"][..]))
+    );
+    assert!(!tightening("person.rewrap"));
+    for ty in ["Person", "Account"] {
+        let r = ask("person.rewrap", OPERATOR, (ty, OTHER));
+        let refused = engine(&local_inputs()).decide("session", &r).unwrap_err();
+        assert_eq!(refused.path, "resource.type", "{ty}");
+    }
+}
+
 #[test]
 fn the_right_to_hold_can_be_wider_than_the_right_to_release() {
     let mut i = local_inputs();

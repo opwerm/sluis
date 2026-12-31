@@ -35,7 +35,7 @@ struct Spec {
     /// Whether the question is a workload's about keys of programs ([`crate::program`]).
     program: bool,
     /// Whether the question is a person's about other people (ADR 0098, ADR 0099, ADR 0106): the resource is one of them, named by
-    /// an account, or the boundary for [`HOLDS`] and [`PEOPLE`], which are about everybody. The asker's grant names are found first
+    /// an account, or the boundary for [`HOLDS`], [`PEOPLE`] and [`REWRAP_PEOPLE`], which are about everybody. The asker's grant names are found first
     /// here too.
     account: bool,
     /// The most a grant of this action may allow, whatever the asker asks and the registry gives
@@ -92,8 +92,12 @@ pub(crate) const HOLDS: &str = "person.holds";
 /// The action that lists everybody who has signed in (ADR 0111): about everybody, as [`HOLDS`].
 pub(crate) const PEOPLE: &str = "person.list";
 
+/// The action that seals the records of people again after a new generation of a data key (ADR 0115): about everybody, as
+/// [`HOLDS`].
+pub(crate) const REWRAP_PEOPLE: &str = "person.rewrap";
+
 /// The operator's actions that are about everybody: their resource is the boundary and never an account.
-const ABOUT_EVERYBODY: [&str; 2] = [HOLDS, PEOPLE];
+const ABOUT_EVERYBODY: [&str; 3] = [HOLDS, PEOPLE, REWRAP_PEOPLE];
 
 /// The action that holds a person, the one whose allow only tightens.
 pub(crate) const HOLD: &str = "person.hold";
@@ -133,7 +137,7 @@ const fn operator_action(
 
 /// The actions this build decides: the ones whose facts the contract carries (policy.proto). The
 /// others of the schema (`artifact.sign`, `policy.link`) get their facts with their first asker.
-const ACTIONS: [Spec; 25] = [
+const ACTIONS: [Spec; 26] = [
     // A server in front exchanges an agent's token for the server behind it (ADR 0097 "The second server"): asked beside
     // `token.exchange`, and both must allow. No rule that existed before permits it, so a pair of servers that no rule names
     // is refused. The allow hands out nothing: `exchange` uses no grant of it.
@@ -157,6 +161,9 @@ const ACTIONS: [Spec; 25] = [
     operator_action("person.release", &["update", "delete"], &["open"]),
     operator_action(HOLDS, &["list"], &["open"]),
     operator_action(PEOPLE, &["list"], &["open"]),
+    // `session` seals every record of people again: it lists, and updates what it listed. Nothing is created or deleted, and
+    // store@ takes this grant for the kinds of those records and for no other (actors/store/src/grant.rs).
+    operator_action(REWRAP_PEOPLE, &["list", "update"], &["seal", "open"]),
     // `session` opens a passkey by rule, so `open` is for the link alone here. A removal seals nothing and writes nothing: it
     // deletes, and store@ takes this grant for the kind `StaffPasskey` and for no other (actors/store/src/grant.rs).
     operator_action(PASSKEYS, &["list"], &["open"]),

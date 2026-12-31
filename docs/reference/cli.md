@@ -271,8 +271,8 @@ Two points are open. On the serverless and Kubernetes runtimes `entry` has no so
 | `grant` | not allowed | Nothing to do: a grant lives a minute |
 | `cookie` | not allowed | Nothing to do: it lasts a day at most |
 | `chain` | required | Nothing to do: a session chain runs out by itself, after 90 days at most |
-| `data` | the tenant whose key it is; left out, the boundary's own `data` key, which is another key | It stays until it is written again. No command seals all of it again yet, so the older generation must not be taken away |
-| `credential` | required | A passkey stays until it is written again. No command seals them all again yet, so the older generation must not be taken away |
+| `data` | the tenant whose key it is; left out, the boundary's own `data` key, which is another key | Of a tenant: [`sluis persons rewrap`](#after-a-new-generation-of-a-data-key) seals the records of its people again. Of the boundary's own: no command does, so the older generation must not be taken away |
+| `credential` | required | [`sluis persons rewrap`](#after-a-new-generation-of-a-data-key) seals the passkeys again |
 | `evidence` | required | It stays, and the older generation is never taken away |
 
 `mac` and `pseudonym` get no new generation. One tenant is named for each call.
@@ -284,7 +284,7 @@ A key that has no generation yet is refused with `no-key`: its first use makes i
 **When a node refuses to seal** because the newest generation is gone (`key.refuse` with `what: generation-gone`), run the command on that node. Another one may never have opened the generation that is gone, and could make its number again with another key. When the node is away, first set `least_generations` in the `KeyPlan` to the number that is gone. The same fact is also reported for a data key of a tenant whose keys were erased. Such a key has no item left, so the command answers `no-key` unless `least_generations` names that key; restart key@ on that node instead.
 
 1. **Start the generation** with the command. It prints the number: `store dev: generation 2 of its key is made.` `--generation N` names the number that is wanted, so that a repeat makes no second key: the number that is the newest one already is answered as `was there already`, and nothing is made. Without it, each call makes one more.
-2. **Move the older values** of a store or of a program; for a `--purpose`, see the table above. A program does it itself, when it opens a value and seals it again. For a KV store use [`sluis kv rewrap NAME --generation N`](#the-key-value-store), as a person whom policy allows `kv.rewrap` on the store. Wait before it until key@ of every node knows the new generation: at its next pass over the wraps, after one minute at the most, or, when a pass fails, when its cache ends (`cache_ttl` of the `KeyPlan`). Until then another node may still seal a write under the older generation, which stays readable. With `--generation` the command exits 1 when a page was sealed under another one. After an older one, run it again. After a newer one that you did not make, somebody else can have its key: the command says whether its number goes into `least_generations`, as for exit 6, or is too far above for that.
+2. **Move the older values** of a store or of a program; for a `--purpose`, see the table above. A program does it itself, when it opens a value and seals it again. For the `data` and `credential` keys of a tenant see [below](#after-a-new-generation-of-a-data-key). For a KV store use [`sluis kv rewrap NAME --generation N`](#the-key-value-store), as a person whom policy allows `kv.rewrap` on the store. Wait before it until key@ of every node knows the new generation: at its next pass over the wraps, after one minute at the most, or, when a pass fails, when its cache ends (`cache_ttl` of the `KeyPlan`). Until then another node may still seal a write under the older generation, which stays readable. With `--generation` the command exits 1 when a page was sealed under another one. After an older one, run it again. After a newer one that you did not make, somebody else can have its key: the command says whether its number goes into `least_generations`, as for exit 6, or is too far above for that.
 
 3. **Name the generation in the `KeyPlan`** with [`least_generations`](/reference/signed-config/#the-least-generation-of-a-key), so that no board that starts later goes back to an older key.
 
@@ -453,6 +453,23 @@ All three take `--boundary`, as `token` does. They take no `--secret-fd`, becaus
 - **When the answer is lost,** run `passkeys` to see whether the passkey is still there.
 - **The last passkey can be removed.** The person then signs in at the identity provider, and can add a new one.
 - **An older backup still has the passkey.** [`store restore prepare`](#store-restore-prepare) leaves it out when it reads the audit log.
+
+### After a new generation of a data key
+
+sluis keeps the records of the people of a tenant sealed: the holds, the people, their links to upstream accounts and their names under the tenant's `data` key, and their passkeys under its `credential` key. After [`sluis key rotate`](#sluis-key-rotate) what is written uses the new generation, and what was there stays under the older one. `sluis persons rewrap` has `session` seal it all again ([0115](/decisions/0115-every-data-key-that-seals-gets-new-generations-and-an-operator-retires-the-old-ones/#who-re-seals)). [Policy](/reference/policy/) decides with the action `person.rewrap`; without a rule it is refused. It takes the sign-in of an operator: there is no `--local` form.
+
+| Command | Does | Exit codes |
+|---|---|---|
+| `sluis persons rewrap [--data-generation N] [--credential-generation N] [--issuer URL]` | Goes through every record of the people of your tenant and seals again each one that is under an older generation | 0, 1, 2, 3 |
+
+- **Name the generations** that `sluis key rotate` printed. The command then exits 1 when a page was sealed under an older one, which happens while a node does not know the new generation yet: after one pass over the wraps, a minute at the most, or, when a pass fails, when its cache ends (`cache_ttl` of the `KeyPlan`). Without them a node that is behind goes unnoticed when it serves the whole run.
+- **Run it until it seals nothing** and reports nothing as changed or unreadable. A run that stops is started again: what it did stays done.
+- **It writes over nothing that changed under it.** A hold, a passkey or a name that somebody writes or removes while the run goes on is counted as changed and left as it is, and the command exits 1. A person who is held stays held all the time.
+- **A record that does not open is left as it is,** and counted, with its kind and no name. The command exits 1. Do not retire the older generation of its key while there is one.
+- **A call that runs at the same moment can be refused once:** a release of a hold, which says that the hold was changed, and a sign-in with a passkey, which the audit log then records as a reused one. Both work when repeated.
+- **Each page is recorded** under your name, with counts and generations and nothing about a person.
+- **It seals the records of your own tenant,** one tenant for each sign-in.
+- **What was copied before stays readable** to whoever has the old key.
 
 ### Which programs were told
 

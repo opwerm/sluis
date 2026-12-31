@@ -37,6 +37,10 @@
    "verbs": ["list"],
    "ops": ["open"]
   },
+  "person.rewrap": {
+    "verbs": ["list", "update"],
+    "ops": ["open", "seal"]
+  },
   "person.passkeys": {
    "verbs": ["list"],
    "ops": ["open"]

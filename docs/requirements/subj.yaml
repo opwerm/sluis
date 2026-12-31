@@ -1447,3 +1447,45 @@ requirements:
     tests: [actors/session/internal/sessiond/console_caller_test.go]
     verification:
       - {kind: integration-test, ref: "every procedure of every service on the socket, called as the console, against a list in the test"}
+  - id: REQ-SUBJ-104
+    area: SUBJ
+    statement: "session MUST seal a record of a person again only under a newer generation of its key, as the same bytes at the same address and with the same indexes."
+    rationale: "A re-seal replaces the key and nothing else, and a passkey without its index is not found at a sign-in (ADR 0115)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [1366]
+    tests: [actors/session/internal/sessiond/persons_rewrap_test.go, cli/sluis/persons_rewrap_test.go]
+    verification:
+      - {kind: integration-test, ref: "every record opens to the same bytes with the same indexes, a passkey signs in with the older generation gone, a second run writes nothing, and a key@ that goes back a generation gets nothing written"}
+  - id: REQ-SUBJ-105
+    area: SUBJ
+    statement: "session MUST leave as it is, and count, a record of a person that was changed or removed while the re-seal worked on it or that does not open."
+    rationale: "A re-seal must not undo a release, a removal or a later sign-in, and what it could not move stops the retirement of the older generation (ADR 0115)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [1366]
+    tests: [actors/session/internal/sessiond/persons_rewrap_test.go, cli/sluis/persons_rewrap_test.go]
+    verification:
+      - {kind: integration-test, ref: "a removed passkey stays removed, a new name and a hold that was set again stay, a held person stays held, and a record that does not open is counted by kind while the others are moved"}
+  - id: REQ-SUBJ-106
+    area: SUBJ
+    statement: "session MUST re-seal the records of people only for an operator whom policy allows person.rewrap, with each page recorded as counts alone."
+    rationale: "The call works on the records of everybody, so it is a right of its own, and its record needs no name (ADR 0115)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [1366]
+    tests: [actors/session/internal/sessiond/persons_rewrap_test.go, actors/policy/tests/persons.rs, cli/sluis/persons_rewrap_test.go]
+    verification:
+      - {kind: integration-test, ref: "refused without the rule, without a token, to an agent's token and to root on a node; the record holds no account, name or subject; no answer without the record"}

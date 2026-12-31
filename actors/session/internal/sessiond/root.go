@@ -121,6 +121,11 @@ func (r rootCalls) ListPeople(context.Context, *connect.Request[personsv2alpha1.
 	return nil, refusal.New(connect.CodeUnimplemented, "method", "ListPeople")
 }
 
+// Rewrap is not served to root: the re-seal of the records of people is an operator's, who is signed in (ADR 0115).
+func (r rootCalls) Rewrap(context.Context, *connect.Request[personsv2alpha1.RewrapRequest]) (*connect.Response[personsv2alpha1.RewrapResponse], error) {
+	return nil, refusal.New(connect.CodeUnimplemented, "method", "Rewrap")
+}
+
 // ListPasskeys says which passkeys a person has.
 func (r rootCalls) ListPasskeys(ctx context.Context, req *connect.Request[personsv2alpha1.ListPasskeysRequest]) (*connect.Response[personsv2alpha1.ListPasskeysResponse], error) {
 	return r.s.listPasskeys(ctx, req.Msg, r.s.asRoot(req.Header()))
