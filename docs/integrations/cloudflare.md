@@ -111,7 +111,7 @@ The SDK then asks sluis for a key, and again before the key ends. The program mu
 Two limits hold back a program that asks in a loop. Both answer 429 with `Retry-After`.
 
 - **Each service account,** by cluster, namespace and name, after its token is checked: 300 requests at once, and after that one more every second. So 50 pods of one service account can start together and ask six times each. An SDK asks once when it starts and again before the key ends. The limit is fixed, and each instance of `exchange` counts on its own.
-- **Each source address,** at `entry`, before the token is looked at: 300 requests a minute, `credentials_address` in `RateBound`. It counts all targets together and all programs behind one address, so raise it where many pods share an address.
+- **Each source address,** at `entry`, before the token is looked at: 300 requests a minute, `credentials_address` in `RateBound`. It counts all targets together and all programs behind one address, so raise it where many pods share an address. It counts a request before the token is checked, also one that has no token or a bad one: **one program that asks in a loop without a good token gets every program behind the same address the answer 429,** until it stops. Raising the limit does not cure that. Look for the program that asks.
 
 ### When it does not work
 
