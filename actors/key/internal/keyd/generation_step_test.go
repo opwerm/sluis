@@ -211,8 +211,8 @@ func TestAValueOfABoardWithoutTheRuleOpens(t *testing.T) {
 	const far = 9000
 	_, old, updated := twoNodes(t)
 	newGeneration(t, old, "team", far)
-	old.srv.cache.putNewest(owner{store: "team"}, far) // what a board without the rule takes
-	old.srv.cache.raise(owner{store: "team"}, far)
+	old.srv.cache.putNewest(owner{purpose: secretPurpose, store: "team"}, far) // what a board without the rule takes
+	old.srv.cache.raise(owner{purpose: secretPurpose, store: "team"}, far)
 	runPass(t, updated)
 	wantSeals(t, "without the rule", far, old)
 	grant := old.storeGrant("kv", []string{"team"}, sealOpen, time.Minute)
@@ -424,7 +424,7 @@ func TestASealTakesNoGenerationOfAWithdrawnMaker(t *testing.T) {
 	m.settle(t)
 	newGeneration(t, m.c, "team", 2)
 	m.a.revokeAnyway(t, withdrawal([]string{m.gone}))
-	m.a.srv.cache.forgetNewest(owner{store: "team"}) // as after its time to live: the seal looks the newest one up
+	m.a.srv.cache.forgetNewest(owner{purpose: secretPurpose, store: "team"}) // as after its time to live: the seal looks the newest one up
 	wantSeals(t, "after the withdrawal", 1, m.a)
 	if _, tried := m.a.srv.shutAt.Load(teamKey(2)); tried {
 		t.Error("the seal tried the stolen board's generation first")

@@ -356,7 +356,7 @@ func (s *Server) lookAtNewest(ctx context.Context, p *pass, all []wrapItem) erro
 	s.cache.setNewest(newest)
 	for of, g := range newest {
 		// A value was opened under it before the generations below it were looked at.
-		if s.cache.get(keyRef{purpose: of.purpose(), generation: g, store: of.store, program: of.program}) != nil {
+		if s.cache.get(keyRef{purpose: of.purpose, generation: g, store: of.store, program: of.program}) != nil {
 			s.cache.raise(of, g)
 		}
 	}

@@ -134,7 +134,7 @@ func grantSubjects(g *typev2alpha1.Grant) (n int) {
 // key is made. The purposes `data`, `evidence`, `secret` and `program` check the grant before anything else; the others pass
 // it here.
 func (s *Server) mayMake(ctx context.Context, st *grantState, caller, op string, of owner) (bool, error) {
-	if of == (owner{}) {
+	if of.tenant == "" && of.scope() == "" {
 		return true, nil
 	}
 	return s.grantOK(ctx, st, caller, op, of)
@@ -251,7 +251,7 @@ func (s *Server) SealGrant(ctx context.Context, req *connect.Request[keyv2alpha1
 		return e
 	})
 	if err != nil {
-		return nil, s.keyFailure(ctx, caller, "seal", "grant", owner{}, err, false)
+		return nil, s.keyFailure(ctx, caller, "seal", "grant", owner{purpose: "grant"}, err, false)
 	}
 	out := binary.BigEndian.AppendUint16(nil, uint16(len(id))) //nolint:gosec // bounded above
 	out = append(out, id...)
@@ -274,7 +274,7 @@ func (s *Server) OpenGrant(ctx context.Context, req *connect.Request[keyv2alpha1
 	case errors.Is(err, errBadGrant):
 		return nil, s.refuse(ctx, caller, "open", "grant", "", connect.CodePermissionDenied, reasonGrant, "sealed_grant")
 	case err != nil:
-		return nil, s.keyFailure(ctx, caller, "open", "grant", owner{}, err, false)
+		return nil, s.keyFailure(ctx, caller, "open", "grant", owner{purpose: "grant"}, err, false)
 	}
 	if !s.grantBounded(g) {
 		return nil, s.refuse(ctx, caller, "open", "grant", "", connect.CodePermissionDenied, reasonGrant, "sealed_grant")

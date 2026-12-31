@@ -18,7 +18,9 @@ type keyRef struct {
 }
 
 // owner is whose key the ref names.
-func (r keyRef) owner() owner { return owner{tenant: r.tenant, store: r.store, program: r.program} }
+func (r keyRef) owner() owner {
+	return owner{purpose: r.purpose, tenant: r.tenant, store: r.store, program: r.program}
+}
 
 // newest is the newest generation of the key of a KV store or of a program, as this node last saw it.
 type newest struct {
