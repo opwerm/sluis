@@ -1370,7 +1370,7 @@ var callees = map[string][]string{
 	"adapter-upstream-oidc": []string{"key", "policy", "store", "transport"},
 	"ca":                    []string{"key", "store", "transport"},
 	"console":               []string{"session", "store"},
-	"entry":                 []string{"adapter-cloudflare", "adapter-github", "adapter-slack", "adapter-upstream-oidc", "console", "exchange", "key", "kv", "session", "ssh-ca", "store", "transport"},
+	"entry":                 []string{"adapter-github", "console", "exchange", "key", "kv", "session", "ssh-ca", "store", "transport"},
 	"exchange":              []string{"adapter-cloudflare", "adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "key", "policy", "signer", "store", "transport"},
 	"exporter":              []string{"key", "policy", "store", "transport"},
 	"indexer":               []string{"key", "policy", "store", "transport"},
@@ -1390,10 +1390,10 @@ var callees = map[string][]string{
 
 // callers: callee to the sorted callers.
 var callers = map[string][]string{
-	"adapter-cloudflare":    []string{"entry", "exchange"},
+	"adapter-cloudflare":    []string{"exchange"},
 	"adapter-github":        []string{"entry", "exchange"},
-	"adapter-slack":         []string{"entry", "exchange"},
-	"adapter-upstream-oidc": []string{"entry", "exchange", "session"},
+	"adapter-slack":         []string{"exchange"},
+	"adapter-upstream-oidc": []string{"exchange", "session"},
 	"ca":                    []string{"exchange"},
 	"console":               []string{"entry"},
 	"exchange":              []string{"entry", "session"},
@@ -1427,7 +1427,7 @@ var driverOwners = map[string]string{
 }
 
 var actors = []Actor{
-	{Name: "entry", Family: "work", Language: "Rust", Holder: false, Ports: []string{"data", "keys", "audit-emit", "listener"}, Calls: []string{"session", "exchange", "console", "kv", "ssh-ca", "adapter-<vendor>"}, Egress: nil},
+	{Name: "entry", Family: "work", Language: "Rust", Holder: false, Ports: []string{"data", "keys", "audit-emit", "listener"}, Calls: []string{"session", "exchange", "console", "kv", "ssh-ca", "adapter-github"}, Egress: nil},
 	{Name: "session", Family: "work", Language: "Go", Holder: false, Ports: []string{"data", "keys", "audit-emit", "fetch"}, Calls: []string{"policy", "signer", "exchange", "adapter-upstream-oidc"}, Egress: []string{"client-document-hosts", "client-logout-uris"}},
 	{Name: "console", Family: "work", Language: "Rust", Holder: false, Ports: []string{"data"}, Calls: []string{"session"}, Egress: nil},
 	{Name: "exchange", Family: "work", Language: "Go", Holder: false, Ports: []string{"data", "keys", "audit-emit", "fetch"}, Calls: []string{"policy", "signer", "ca", "adapter-<vendor>"}, Egress: []string{"proof-issuer-keys"}},
