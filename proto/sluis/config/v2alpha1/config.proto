@@ -487,7 +487,8 @@ message R2Bound {
   string jurisdiction = 2 [(buf.validate.field).string = {in: ["", "eu", "fedramp"]}];  // the bucket's, absent for one without
   string bucket = 3 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$"];
   // each prefix of a target begins with one of these; none allows the whole bucket, and so a target with no prefix. They are
-  // compared as strings, so each ends in "/"; none has an empty part (a leading "/" or "//") or a part "." or ".." (the loader)
+  // compared as strings, so each ends in "/"; none has an empty part (a leading "/" or "//") or a part "." or "..", and none
+  // holds a double quote or a backslash (the loader)
   repeated string prefixes = 4 [(buf.validate.field).repeated = {max_items: 16, unique: true, items: {string: {min_len: 1, max_len: 512, pattern: "/$"}}}];
   string access = 5 [(buf.validate.field).required = true, (buf.validate.field).string = {in: ["read", "read-write"]}];  // "read-write" allows both
   // the longest life of a key of such a target, from 15 minutes to 12 hours. Absent is 1 hour
@@ -517,7 +518,7 @@ message R2Target {
   string bucket = 3 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$"];
   // the beginnings of the object names that the key reaches, such as "cache/", each at most 512 bytes (the loader); none means
   // the whole bucket. Each is a string prefix and not a folder: "cache" also reaches "cache-old/x". None has an empty part (a
-  // leading "/" or "//") or a part "." or ".." (the loader)
+  // leading "/" or "//") or a part "." or "..", and none holds a double quote or a backslash (the loader)
   repeated string prefixes = 4 [(buf.validate.field).repeated = {max_items: 16, unique: true, items: {string: {min_len: 1, max_len: 512}}}];
   string access = 5 [(buf.validate.field).required = true, (buf.validate.field).string = {in: ["read", "read-write"]}];  // objects only, never the bucket itself
   // the id of the MinterSecret that holds the parent key of the service that the target is for. One parent key belongs to one service, so that Cloudflare's log names it

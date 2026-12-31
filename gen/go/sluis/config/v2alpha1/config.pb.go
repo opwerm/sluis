@@ -2586,7 +2586,8 @@ type R2Bound struct {
 	Jurisdiction string                 `protobuf:"bytes,2,opt,name=jurisdiction,proto3" json:"jurisdiction,omitempty"` // the bucket's, absent for one without
 	Bucket       string                 `protobuf:"bytes,3,opt,name=bucket,proto3" json:"bucket,omitempty"`
 	// each prefix of a target begins with one of these; none allows the whole bucket, and so a target with no prefix. They are
-	// compared as strings, so each ends in "/"; none has an empty part (a leading "/" or "//") or a part "." or ".." (the loader)
+	// compared as strings, so each ends in "/"; none has an empty part (a leading "/" or "//") or a part "." or "..", and none
+	// holds a double quote or a backslash (the loader)
 	Prefixes []string `protobuf:"bytes,4,rep,name=prefixes,proto3" json:"prefixes,omitempty"`
 	Access   string   `protobuf:"bytes,5,opt,name=access,proto3" json:"access,omitempty"` // "read-write" allows both
 	// the longest life of a key of such a target, from 15 minutes to 12 hours. Absent is 1 hour
@@ -2742,7 +2743,7 @@ type R2Target struct {
 	Bucket       string `protobuf:"bytes,3,opt,name=bucket,proto3" json:"bucket,omitempty"`
 	// the beginnings of the object names that the key reaches, such as "cache/", each at most 512 bytes (the loader); none means
 	// the whole bucket. Each is a string prefix and not a folder: "cache" also reaches "cache-old/x". None has an empty part (a
-	// leading "/" or "//") or a part "." or ".." (the loader)
+	// leading "/" or "//") or a part "." or "..", and none holds a double quote or a backslash (the loader)
 	Prefixes []string `protobuf:"bytes,4,rep,name=prefixes,proto3" json:"prefixes,omitempty"`
 	Access   string   `protobuf:"bytes,5,opt,name=access,proto3" json:"access,omitempty"` // objects only, never the bucket itself
 	// the id of the MinterSecret that holds the parent key of the service that the target is for. One parent key belongs to one service, so that Cloudflare's log names it
