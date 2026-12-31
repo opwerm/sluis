@@ -2974,7 +2974,7 @@ pub(crate) static CALLEES: &[(&str, &[&str])] = &[
     ("adapter-upstream-oidc", &["key", "policy", "store", "transport"]),
     ("ca", &["key", "store", "transport"]),
     ("console", &["session", "store"]),
-    ("entry", &["adapter-cloudflare", "adapter-github", "adapter-slack", "adapter-upstream-oidc", "console", "exchange", "key", "kv", "session", "ssh-ca", "store", "transport"]),
+    ("entry", &["adapter-github", "console", "exchange", "key", "kv", "session", "ssh-ca", "store", "transport"]),
     ("exchange", &["adapter-cloudflare", "adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "key", "policy", "signer", "store", "transport"]),
     ("exporter", &["key", "policy", "store", "transport"]),
     ("indexer", &["key", "policy", "store", "transport"]),
@@ -2994,10 +2994,10 @@ pub(crate) static CALLEES: &[(&str, &[&str])] = &[
 
 // callee to the sorted callers.
 pub(crate) static CALLERS: &[(&str, &[&str])] = &[
-    ("adapter-cloudflare", &["entry", "exchange"]),
+    ("adapter-cloudflare", &["exchange"]),
     ("adapter-github", &["entry", "exchange"]),
-    ("adapter-slack", &["entry", "exchange"]),
-    ("adapter-upstream-oidc", &["entry", "exchange", "session"]),
+    ("adapter-slack", &["exchange"]),
+    ("adapter-upstream-oidc", &["exchange", "session"]),
     ("ca", &["exchange"]),
     ("console", &["entry"]),
     ("exchange", &["entry", "session"]),
@@ -3037,7 +3037,7 @@ pub(crate) static ACTORS: &[Actor] = &[
         language: "Rust",
         holder: false,
         ports: &["data", "keys", "audit-emit", "listener"],
-        calls: &["session", "exchange", "console", "kv", "ssh-ca", "adapter-<vendor>"],
+        calls: &["session", "exchange", "console", "kv", "ssh-ca", "adapter-github"],
         egress: &[],
     },
     Actor {

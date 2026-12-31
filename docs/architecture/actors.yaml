@@ -141,8 +141,9 @@ actors:
     language_note: "The fallback candidate, if a gate fails, is Go first."
     placement: { scope: per-boundary, instances: any, runtimes: [bare-metal, serverless, kubernetes], note: "The only actor reachable from outside: a Unix socket on bare-metal and Kubernetes, loopback TCP on serverless." }
     ports: [data, keys, audit-emit, listener]
-    calls: [signin, exchange, console, kv, ssh-ca, adapter-<vendor>]
-    call_owners: { ssh-ca: 'addon:pki' }
+    calls: [signin, exchange, console, kv, ssh-ca, adapter-github]
+    # Of the adapters only the one that a push of its vendor reaches (ADR 0025, ADR 0042): no sign-in and no key goes this way.
+    call_owners: { ssh-ca: 'addon:pki', adapter-github: 'addon:github' }
     egress: []
     key_purposes:
       - { purpose: mac, ops: [mac] }

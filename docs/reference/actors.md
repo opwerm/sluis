@@ -62,7 +62,7 @@ Parses each request, validates it against closed parameter lists generated from 
 - **Language:** Rust, as the [language record](/decisions/0012-the-language-follows-the-executable/#per-actor-table) says. Gated by the spikes S1, S3, S10. The fallback candidate, if a gate fails, is Go first.
 - **Placement:** one per boundary; any number of instances; on bare-metal, serverless, kubernetes. The only actor reachable from outside: a Unix socket on bare-metal and Kubernetes, loopback TCP on serverless.
 - **Ports:** `data`, `keys`, `audit-emit`, `listener`.
-- **Calls:** `signin`, `exchange`, `console`, `kv`, `ssh-ca` (an edge of the pki add-on), any adapter.
+- **Calls:** `signin`, `exchange`, `console`, `kv`, `ssh-ca` (an edge of the pki add-on), `adapter-github` (an edge of the github add-on).
 - **Egress:** none.
 - **Key purposes:** `mac` (mac), `pseudonym` (mac).
 - **Decisions:** [ADR 0002](/decisions/0002-families-of-actors/), [ADR 0003](/decisions/0003-units-transports-and-fusion/), [ADR 0008](/decisions/0008-boundaries-and-tenants/), [ADR 0011](/decisions/0011-runtimes-and-installations/), [ADR 0012](/decisions/0012-the-language-follows-the-executable/), [ADR 0017](/decisions/0017-identity-and-sign-in/).
