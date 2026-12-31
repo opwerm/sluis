@@ -265,9 +265,109 @@ func TestKeyRotateSaysWhatWentWrong(t *testing.T) {
 		{"key", "rotate", "--store", "team"},
 		{"key", "rotate", "--boundary", "prod", "--store", "team", "extra"},
 		{"key", "rotate", "--boundary", "prod", "--store", "team", "--generation", "4294967296"},
+		{"key", "rotate", "--boundary", "prod", "--store", "team", "--purpose", "cookie"},
+		{"key", "rotate", "--boundary", "prod", "--program-key", "photos.root", "--purpose", "cookie"},
+		{"key", "rotate", "--boundary", "prod", "--store", "team", "--tenant", "acme"},
+		{"key", "rotate", "--boundary", "prod", "--tenant", "acme"},
 	} {
 		if code := newTestApp(t).do(args...); code != cli.ExitUsage {
 			t.Errorf("%v: exit %d, want a usage error", args, code)
+		}
+	}
+}
+
+// A key that is named by its purpose is asked for so, and what the command says to do next is that of the purpose. It names no
+// command that there is not.
+//
+// verifies: REQ-KEYS-379
+func TestKeyRotateByPurposeSaysWhatComesNext(t *testing.T) {
+	for _, c := range []struct {
+		purpose, tenant, name, next string
+	}{
+		{"grant", "", "purpose grant: generation 2", "nothing more is needed: a grant lives a minute"},
+		{"cookie", "", "purpose cookie: generation 2", "nothing more is needed: what an older generation sealed lasts a day at most"},
+		{"chain", "acme", "purpose chain of tenant acme: generation 2", "runs out by itself"},
+		{"data", "acme", "purpose data of tenant acme: generation 2", "do not take an older generation away"},
+		{"data", "", "purpose data of the boundary: generation 2", "do not take an older generation away"},
+		{"credential", "acme", "purpose credential of tenant acme: generation 2", "a passkey stays under an older generation"},
+		{"evidence", "acme", "purpose evidence of tenant acme: generation 2", "never taken away"},
+	} {
+		t.Run(c.purpose+" "+c.tenant, func(t *testing.T) {
+			f := &fakeRotation{resp: &keyv2alpha1.RotateStoreKeyResponse{Generation: 2, Far: 2049, Audited: true, Finished: true}}
+			sock := serveRotation(t, f)
+			args := []string{"key", "rotate", "--boundary", "prod", "--purpose", c.purpose, "--socket", sock}
+			again := "sluis key rotate --boundary prod --purpose " + c.purpose
+			if c.tenant != "" {
+				args = append(args, "--tenant", c.tenant)
+				again += " --tenant " + c.tenant
+			}
+			ta := newTestApp(t)
+			if code := ta.do(args...); code != cli.ExitOK {
+				t.Fatalf("exit %d: %s", code, ta.err.String())
+			}
+			out := ta.out.String()
+			for _, want := range []string{c.name, c.next, "least_generations", again + " --generation 2."} {
+				if !strings.Contains(out, want) {
+					t.Errorf("%q does not hold %q", out, want)
+				}
+			}
+			for _, not := range []string{"rewrap", "key retire", "key generations"} {
+				if strings.Contains(out, not) {
+					t.Errorf("%q holds %q", out, not)
+				}
+			}
+			if got := f.got[0]; got.GetPurpose() != c.purpose || got.GetTenant() != c.tenant || got.GetStore() != "" || got.GetProgramKey() != "" {
+				t.Errorf("key@ was asked %v", got)
+			}
+			ta = newTestApp(t)
+			ta.do(append(args, "--output", "json")...)
+			r, _ := ta.object(t)["rotate"].(map[string]any)
+			_, hasTenant := r["tenant"]
+			_, hasStore := r["store"]
+			if r["purpose"] != c.purpose || hasTenant != (c.tenant != "") || hasTenant && r["tenant"] != c.tenant || hasStore {
+				t.Errorf("the object: %v", r)
+			}
+
+			f.resp = &keyv2alpha1.RotateStoreKeyResponse{Generation: 2, Already: true, Audited: true, Finished: true}
+			ta = newTestApp(t)
+			if code := ta.do(args...); code != cli.ExitOK {
+				t.Fatalf("exit %d: %s", code, ta.err.String())
+			}
+			for _, want := range []string{"was there already", "nothing was made", "Of the older values: ", c.next} {
+				if !strings.Contains(ta.out.String(), want) {
+					t.Errorf("%q does not hold %q", ta.out.String(), want)
+				}
+			}
+		})
+	}
+}
+
+// A refusal of a rotation by purpose is said in words, with the reason and the field as they came.
+//
+// verifies: REQ-KEYS-379
+func TestKeyRotateByPurposeSaysWhyItWasRefused(t *testing.T) {
+	for _, c := range []struct {
+		code               connect.Code
+		reason, path, want string
+	}{
+		{connect.CodeInvalidArgument, "purpose", "purpose", "mac and pseudonym get no new generation"},
+		{connect.CodeInvalidArgument, "tenant", "tenant", "required with chain, credential and evidence"},
+		{connect.CodeFailedPrecondition, "no-key", "purpose", "There is no key of that purpose and tenant yet"},
+		{connect.CodeInvalidArgument, "schema", "store", "key@ on this board is older than this command"},
+		{connect.CodeFailedPrecondition, "recipient", "keyplan.recipients", "recipient, keyplan.recipients"},
+	} {
+		sock := serveRotation(t, &fakeRotation{err: krefusal.New(c.code, c.reason, c.path)})
+		ta := newTestApp(t)
+		if code := ta.do("key", "rotate", "--boundary", "prod", "--purpose", "mac", "--socket", sock); code != cli.ExitRefused {
+			t.Errorf("%s: exit %d", c.reason, code)
+		}
+		if !strings.Contains(ta.err.String(), c.want) || !strings.Contains(ta.err.String(), "refused: "+c.reason) {
+			t.Errorf("%s: standard error %q does not hold %q", c.reason, ta.err.String(), c.want)
+		}
+		ta = newTestApp(t)
+		ta.do("key", "rotate", "--boundary", "prod", "--purpose", "mac", "--socket", sock, "--output", "json")
+		if reasons, _ := ta.object(t)["reasons"].([]any); len(reasons) == 0 || reasons[0] != c.reason {
+			t.Errorf("%s: the reasons of the object are %v", c.reason, reasons)
 		}
 	}
 }

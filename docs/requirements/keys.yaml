@@ -2133,7 +2133,7 @@ requirements:
       - {kind: integration-test, ref: "the owner node of a revoked key tries to make it active and to sign: both refused"}
   - id: REQ-KEYS-260
     area: KEYS
-    statement: "key@ MUST make the data, evidence, chain or credential key of a tenant that has none only under a grant that names that tenant, the caller and the operation."
+    statement: "key@ MUST make the data, evidence, chain or credential key of a tenant that has none only under a grant that names that tenant, the caller and the operation, or in a rotation by root that least_generations of the KeyPlan allows."
     rationale: "A name that nobody checked must not get a key, a wrap and audit facts by being named in a call; the key of a tenant that exists is used by rule where the purpose is checked by rule, so a refresh needs no new decision; the pseudonym key is not covered, because the audit emitter of every actor makes it and none holds a grant (ADR 0006, ADR 0007)."
     level: MUST
     source: design-decision
@@ -4736,8 +4736,8 @@ requirements:
       - {kind: integration-test, ref: "a wrap of a recovery recipient, of another node and of the node itself that is not as it was made is found, reported and made anew"}
   - id: REQ-KEYS-339
     area: KEYS
-    statement: "key@ MUST refuse to seal for a KV store or a key of a program while the newest generation of its data key that opens is below the one in least_generations of the KeyPlan, or below one that this process has opened."
-    rationale: "New values are sealed under the newest generation of a key and not under one that was given up (ADR 0047, ADR 0101)."
+    statement: "key@ MUST refuse to seal under a data key while the newest generation of it that opens is below the one in least_generations of the KeyPlan, or below one that this process has opened."
+    rationale: "New values are sealed under the newest generation of a key and not under one that was given up (ADR 0047, ADR 0101, ADR 0115)."
     level: MUST
     source: design-decision
     status: done
@@ -4751,11 +4751,12 @@ requirements:
       - actors/key/internal/keyd/putright_test.go
       - actors/key/internal/keyd/generation_step_test.go
       - actors/key/internal/keyd/foundlog_test.go
+      - actors/key/internal/keyd/newest_purpose_test.go
     verification:
       - {kind: integration-test, ref: "the newest generation is gone or incomplete, for a node that knows it and for a new one; a least generation that was never made is refused, and no key is made; the journal line names the key"}
   - id: REQ-KEYS-340
     area: KEYS
-    statement: "A rotation of the key of a KV store or of a program MUST make the first generation that has no item and is above the newest one that this node takes and opens, above the least one of the KeyPlan and above each one within the rule of REQ-KEYS-354 that this process has opened."
+    statement: "A rotation of a data key MUST make the first generation that has no item and is above the newest one that this node takes and opens, above the least one of the KeyPlan and above each one within the rule of REQ-KEYS-354 that this process has opened."
     rationale: "The number of a generation is used for one key only, a number that is taken does not stop a rotation, and one that this node does not open does not move it up (ADR 0047)."
     level: MUST
     source: design-decision
@@ -5109,7 +5110,7 @@ requirements:
       - {kind: integration-test, ref: "key@ is killed at each step: the fact arrives once, under one id; a transport that was down gets it later; a document taken again at each reload is one fact; a bad file is put aside and stops no start"}
   - id: REQ-KEYS-361
     area: KEYS
-    statement: "A rotation of the key of a KV store or of a program MUST name the highest generation, by 1024 at most above the one it made, that has an item in the store, in its answer, its audit fact and the log, and the command ends with exit code 6 and that number."
+    statement: "A rotation of a data key MUST name the highest generation, by 1024 at most above the one it made, that has an item in the store, in its answer, its audit fact and the log, and the command ends with exit code 6 and that number."
     rationale: "Another node may open that generation and bring it back, so that all seal under a key that a withdrawn node made; an item alone stops no rotation (ADR 0112)."
     level: MUST
     source: design-decision
@@ -5126,7 +5127,7 @@ requirements:
       - {kind: integration-test, ref: "a withdrawn node's generation that another node wraps later: the rotation names it, and one more with that least generation ends above it; an unknown item stops nothing"}
   - id: REQ-KEYS-363
     area: KEYS
-    statement: "A rotation of the key of a KV store or of a program MUST name also the lowest generation more than 1024 above the one it made that has an item in the store, apart from the number of REQ-KEYS-361, with the words that it has no place in the KeyPlan and how to find a node that is still on it."
+    statement: "A rotation of a data key MUST name also the lowest generation more than 1024 above the one it made that has an item in the store, apart from the number of REQ-KEYS-361, with the words that it has no place in the KeyPlan and how to find a node that is still on it."
     rationale: "A node that runs may have taken that generation by one between the two that is gone now, and seals under it until it starts again; a node that starts passes it over (ADR 0112)."
     level: MUST
     source: design-decision
@@ -5143,7 +5144,7 @@ requirements:
       - {kind: integration-test, ref: "two far generations whose lower one is gone: the rotation names the higher one, the other node refuses the new number, and says after its restart that it was there already"}
   - id: REQ-KEYS-364
     area: KEYS
-    statement: "The command MUST take a rotation of the key of a KV store or of a program as finished only when the answer says so in a field of its own, which key@ sets when it listed the generations after its write and names none of REQ-KEYS-361."
+    statement: "The command MUST take a rotation of a data key as finished only when the answer says so in a field of its own, which key@ sets when it listed the generations after its write and names none of REQ-KEYS-361."
     rationale: "key@ of an older release does not look for a generation above the new one, and its silence must not read as done (ADR 0112)."
     level: MUST
     source: design-decision
@@ -5215,13 +5216,16 @@ requirements:
     rationale: "A key that may have leaked has to be replaced on the day, one scope at a time (ADR 0115)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: ["bare-metal"]
     actors: [key]
     standards: []
     issues: [1366]
     features: ["design"]
+    tests:
+      - actors/key/internal/keyd/rotate_purpose_test.go
+      - cli/sluis/keyrotate_test.go
     verification:
       - {kind: integration-test, ref: "per purpose: a rotation makes the next generation of the named scope and of no other; mac and pseudonym are refused"}
   - id: REQ-KEYS-380

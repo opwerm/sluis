@@ -10,55 +10,74 @@ import (
 
 	"atoom.id/common/refusal"
 	"sluis.id/actors/key/internal/wrap"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 	"sluis.id/kits/go/store"
 )
 
-// The change of the data key of a KV store or of a key of a program, which root on a node starts (ADR 0047; `sluis key rotate`). It
-// makes the next generation and nothing else: a seal uses it from then on (generationOf), `kv` moves the older values of a store to it
-// (Rewrap of KvService) and a program seals its own again, and the older generations keep their wraps, because a value that is still
-// sealed under one of them would be lost with it. No call of key@ retires a generation: key@ cannot see whether a value uses it.
+// The change of a data key, which root on a node starts (ADR 0047, ADR 0115; `sluis key rotate`): the key of a KV store, of a program,
+// or a key that seals named by its purpose, with the tenant for a tenant's. It makes the next generation and nothing else: a seal uses it
+// from then on (generationOf), and the older generations keep their wraps, because a value that is still sealed under one of them would be
+// lost with it. What moves older values is the actor that writes them: `kv` for a store (Rewrap of KvService), a program for its own. No
+// call of key@ retires a generation: key@ cannot see whether a value uses it.
 
 // The reasons of a refused rotation, both failed_precondition.
 const (
-	reasonNoKey      = "no-key"     // the store or the program has no key of that name yet, or there is no such one
+	reasonNoKey      = "no-key"     // there is no key of that name, purpose or tenant yet, or there is no such one
 	reasonGeneration = "generation" // the generation asked for is neither the newest one nor the next
 )
 
-// rotated is whose key the request names: one KV store, or one key of a program. path is the field that is wrong when there is none.
-func rotated(m *keyv2alpha1.RotateStoreKeyRequest) (of owner, path string) {
-	store, program := m.GetStore(), m.GetProgramKey()
-	none := owner{purpose: secretPurpose} // a refused request is audited under the purpose of a KV store
-	switch {
-	case program != "" && store != "":
-		return none, "program_key"
-	case program != "":
-		if !validProgramKey(program) {
-			return none, "program_key"
-		}
-		return owner{purpose: programPurpose, program: program}, ""
-	case !validStore(store):
-		return none, "store"
+// rotated is whose key the request names: one KV store, one key of a program, or one data key by its purpose. The rules are those of an
+// entry of least_generations (leastOwner), so that every key that can be rotated can be named by the plan. When there is no such key,
+// reason and path say which field is wrong, and of is what the refusal is audited under.
+func rotated(m *keyv2alpha1.RotateStoreKeyRequest) (of owner, reason, path string) {
+	of, at, rule := leastOwner(&configv2alpha1.LeastGeneration{Store: m.GetStore(), ProgramKey: m.GetProgramKey(), Purpose: m.GetPurpose(), Tenant: m.GetTenant()})
+	if rule == "" {
+		return of, "", ""
 	}
-	return owner{purpose: secretPurpose, store: store}, ""
+	asked := owner{purpose: secretPurpose} // a refused request with no purpose is audited under the purpose of a KV store
+	if m.GetPurpose() != "" {
+		asked.purpose = m.GetPurpose() // refuseFor takes it in the form of a name only (safeName)
+	}
+	switch at {
+	case ".purpose":
+		return asked, reasonPurpose, "purpose"
+	case ".tenant":
+		return asked, reasonTenant, "tenant"
+	}
+	return asked, reasonSchema, namedBy(m.GetProgramKey(), m.GetPurpose())
 }
 
-// RotateStoreKey makes the next generation of the key of a KV store or of a program. It is made above each generation that this node
+// namedBy is the field of a request that says which key is meant: the one of a program, a purpose, or else the store.
+func namedBy(program, purpose string) string {
+	switch {
+	case program != "":
+		return "program_key"
+	case purpose != "":
+		return "purpose"
+	}
+	return "store"
+}
+
+// RotateStoreKey makes the next generation of one data key (rotated). It is made above each generation that this node
 // has opened and above the least one of the KeyPlan, but not above one that is too far above the others (maxGenerationStep). When
 // every number that the nodes would take has an item already, none is made: a higher least generation is the way out.
 // Of one that only another node has opened, this node may know nothing: the node that refuses to seal is the one to ask. One whose item stands
 // above the new generation is in the answer, because the rotation is not finished then, or another node may seal under it until it starts again (standAbove).
 //
+// A key of which there is no generation is not made, unless least_generations of the KeyPlan names it, or this process has opened one
+// that is gone. A tenant's key too is then made by this call with no grant, on the word of root and of the reviewed plan.
+//
 // It is refused while the KeyPlan does not list this node: the new key would have no wrap that this node opens. Every
 // listed recipient has its key in the plan, so the new key opens for all of them.
 func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2alpha1.RotateStoreKeyRequest]) (*connect.Response[keyv2alpha1.RotateStoreKeyResponse], error) {
 	want := req.Msg.GetGeneration()
-	of, wrong := rotated(req.Msg)
+	of, wrong, field := rotated(req.Msg)
 	refuse := func(code connect.Code, reason, path string) error {
 		return s.refuseFor(ctx, adminCaller, "rotate-store-key", of.purpose, of, code, reason, path)
 	}
 	if wrong != "" {
-		return nil, refuse(connect.CodeInvalidArgument, reasonSchema, wrong)
+		return nil, refuse(connect.CodeInvalidArgument, wrong, field)
 	}
 	// One at a time, so that the second of two calls sees what the first one made.
 	s.rotateMu.Lock()
@@ -75,7 +94,7 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 		s.audit(wctx, ev)
 	}
 	if !set.self {
-		slog.Warn("no new key is made: this node's pair is not in the KeyPlan recipients", "key", of.scope(), "pair_label", s.pairLabel)
+		slog.Warn("no new key is made: this node's pair is not in the KeyPlan recipients", "purpose", of.purpose, "tenant", of.tenant, "key", of.scope(), "pair_label", s.pairLabel)
 		return nil, refuse(connect.CodeFailedPrecondition, reasonRecipient, "keyplan.recipients")
 	}
 	// Read before the listing: a generation that another node made meanwhile, and that this one opened, is the next one and not one to
@@ -90,16 +109,12 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 		return nil, refuse(connect.CodeUnavailable, reasonWrap, "")
 	}
 	if !exists && least == 0 {
-		path := "store"
-		if of.program != "" {
-			path = "program_key"
-		}
-		return nil, refuse(connect.CodeFailedPrecondition, reasonNoKey, path)
+		return nil, refuse(connect.CodeFailedPrecondition, reasonNoKey, namedBy(req.Msg.GetProgramKey(), req.Msg.GetPurpose()))
 	}
 	if !opens {
 		// The number of an item is no reason to go above it: it may leave no room for the next ones.
 		if least == 0 {
-			slog.Warn("no new generation is made: this node opens none of the key", "key", of.scope())
+			slog.Warn("no new generation is made: this node opens none of the key", "purpose", of.purpose, "tenant", of.tenant, "key", of.scope())
 			return nil, refuse(connect.CodeUnavailable, reasonWrap, "")
 		}
 		newest = 0
@@ -134,7 +149,7 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 	if unread != nil {
 		// The generation stands, so this is no refusal: a repeat would make one more. The answer says that nobody looked.
 		slog.Error("the new generation is made, but the store could not be read after it: nobody knows if another one stands above it. Ask again for the same number",
-			"key", of.scope(), "generation", newest, "err", unread)
+			"purpose", of.purpose, "tenant", of.tenant, "key", of.scope(), "generation", newest, "err", unread)
 	} else {
 		out.Above, out.Far = standAbove(items, of, newest)
 		out.Finished = out.Above == 0 // said in words of its own: an answer of a release that does not look says nothing
@@ -142,16 +157,19 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 	fields := map[string]any{"generation": int64(newest), "already": already, "node": s.cfg.Node, "peer_uid": int64(peer)}
 	if out.Far != 0 {
 		slog.Error("a generation stands more than 1024 above the new one. This node passes it over, and so does every node that starts. One that runs may seal under it: "+
-			"ask each one for the new generation, and restart the one that refuses. Do not put the number into the KeyPlan", "key", of.scope(), "generation", newest, "far", out.Far)
+			"ask each one for the new generation, and restart the one that refuses. Do not put the number into the KeyPlan", "purpose", of.purpose, "tenant", of.tenant, "key", of.scope(), "generation", newest, "far", out.Far)
 	}
 	if out.Above != 0 {
 		fields["above"] = int64(out.Above)
 		slog.Error("a rotation is not finished: a generation that this rotation did not go above stands above the new one, and the nodes that open it seal under it. "+
-			"Put its number into least_generations of the KeyPlan, and rotate again directly after", "key", of.scope(), "generation", newest, "above", out.Above)
+			"Put its number into least_generations of the KeyPlan, and rotate again directly after", "purpose", of.purpose, "tenant", of.tenant, "key", of.scope(), "generation", newest, "above", out.Above)
 	}
 	// The new key stands whatever the audit transport does, and the answer says when its fact is not durable.
-	out.Audited = s.auditBlocking(wctx, Event{Action: ActionStoreKeyRotate, BestEffort: true, Fields: withScope(fields, of)}) == nil
-	slog.Warn("the key of a KV store or of a program was rotated", "key", of.scope(), "generation", newest, "already", already, "peer_uid", peer, "audited", out.Audited)
+	if of.scope() == "" {
+		fields["purpose"] = of.purpose // a key of the boundary or of a tenant: the tenant is that of the record
+	}
+	out.Audited = s.auditBlocking(wctx, Event{Action: ActionStoreKeyRotate, Tenant: of.tenant, BestEffort: true, Fields: withScope(fields, of)}) == nil
+	slog.Warn("a data key was rotated", "purpose", of.purpose, "tenant", of.tenant, "key", of.scope(), "generation", newest, "already", already, "peer_uid", peer, "audited", out.Audited)
 	return connect.NewResponse(out), nil
 }
 
@@ -196,6 +214,9 @@ func (s *Server) newestOpened(ctx context.Context, of owner, items []wrapItem, m
 		ref := keyRef{tenant: of.tenant, purpose: of.purpose, generation: newest, store: of.store, program: of.program}
 		key, err := s.openOwn(ctx, ref)
 		if err == nil {
+			if of.tenant != "" {
+				s.tenants.Store(of.tenant, struct{}{}) // the rewrap pass of this node looks after it from now on
+			}
 			s.cache.put(ref, key, s.plannedLeast(of))
 			s.cache.raise(of, newest)
 			return newest, true, true, nil

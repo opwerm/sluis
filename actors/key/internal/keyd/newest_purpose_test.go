@@ -152,6 +152,7 @@ func TestAKeySealsAtItsNewestGeneration(t *testing.T) {
 // refused.
 //
 // verifies: REQ-KEYS-378
+// verifies: REQ-KEYS-339
 func TestAnErasedGenerationOfAKeyIsNotMadeAgain(t *testing.T) {
 	for _, k := range sealingKeys {
 		t.Run(k.String(), func(t *testing.T) {

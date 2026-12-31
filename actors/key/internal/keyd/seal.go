@@ -188,9 +188,15 @@ func (s *Server) withNewest(ctx context.Context, of owner, purpose string, creat
 	var lastFirst bool
 	var failed error
 	for range sealTries {
-		generation, first, err := s.generationOf(ctx, of)
+		generation, first, none, err := s.generationOf(ctx, of)
 		if err != nil {
 			return err
+		}
+		// The listing just made has no item of the purpose for this tenant, and the call may not make the key: looking for its
+		// wraps would cost the store reads and find the same (REQ-KEYS-260). One that another node makes this moment is found by
+		// the next call, because no number is remembered for a key that was not listed.
+		if none && !create {
+			return errNoKey
 		}
 		if generation == last && first == lastFirst {
 			return failed // there is no other

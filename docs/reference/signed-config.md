@@ -164,7 +164,7 @@ default:
 
 While the newest generation that opens is below the entry, or below what the process has opened, key@ refuses to seal for that key with `unavailable`, and writes `key.refuse` with `what: generation-gone`. Older values still open ([REQ-KEYS-339](/requirements/keys/#REQ-KEYS-339)). It makes no key for an entry that names a generation that never was.
 
-**Name a purpose only once its key has that generation.** [`sluis key rotate`](/reference/cli/#sluis-key-rotate) does not take a purpose yet, so an entry above the first generation of such a key stops every seal under it. An entry for `grant` stops more: without a grant, no tenant's `data` or `evidence`, no KV store and no key of a program can be used.
+**Name a purpose once its key has that generation, or rotate directly after.** An entry above the newest generation of a key stops every seal under it until [`sluis key rotate --purpose`](/reference/cli/#sluis-key-rotate) has made a generation that is not below the entry. For a key that has no generation yet, the entry is also what lets that command make one, above the entry. An entry for `grant` stops more: without a grant, no tenant's `data` or `evidence`, no KV store and no key of a program can be used.
 
 **Update every node before the first entry with `purpose`.** An older release does not know `purpose` and `tenant` and refuses the whole `KeyPlan`, not the entry alone. A key@ that runs keeps the plan it holds, so it takes no later change of the document either, and one that starts does not start. store@ keeps its configuration set on a reload and refuses a cold start, and the card driver gives no PIN for such a plan.
 

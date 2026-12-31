@@ -33,16 +33,23 @@ service KeyAdminService {
   // answers and the store. It withdraws nothing. With wait_seconds it makes the wraps that key@ makes in any case, now instead of within the
   // hour, and counts after that. A node that Revoke would refuse to withdraw is refused here with the same reason.
   rpc DescribeNode(DescribeNodeRequest) returns (DescribeNodeResponse);
-  // RotateStoreKey makes the next generation of the data key of one KV store (ADR 0047) or of one key of a program (ADR 0093). What is sealed from then on uses it, and
-  // the older generations stay and open what they sealed. No declaration is needed: it takes nothing away.
+  // RotateStoreKey makes the next generation of one data key: of a KV store (ADR 0047), of a key of a program (ADR 0093), or a key that
+  // seals, named by its purpose (ADR 0115). What is sealed from then on uses it, and the older generations stay and open what they sealed.
+  // No declaration is needed: it takes nothing away.
   rpc RotateStoreKey(RotateStoreKeyRequest) returns (RotateStoreKeyResponse);
 }
 
-// RotateStoreKeyRequest names the store, or the key of a program: one of the two. One that has no key yet is refused: its first write
-// makes the first generation.
+// RotateStoreKeyRequest names one data key, by exactly one of store, program_key and purpose. A key that has no generation yet is
+// refused, its first use makes the first one, unless least_generations of the KeyPlan names it.
 message RotateStoreKeyRequest {
   string store = 1;                  // the name of the KV store
   string program_key = 3;            // the name of the program's key, <program>.<key>
+  // The purpose of a key that seals and is neither a store's nor a program's: grant, cookie, data, chain, credential or evidence. mac
+  // and pseudonym get no new generation.
+  string purpose = 4;
+  // The tenant whose key it is, one for each call. Required for chain, credential and evidence, not allowed for grant and cookie.
+  // With data it names the tenant's data key, and left empty the boundary's own, which is another key.
+  string tenant = 5;
   // The generation to make, which is the newest one plus 1; when it is the newest one already, nothing is made, so a repeat
   // with a number is safe. 0 makes the one after the newest, whatever that is. The number is one that a rotation made, never one that an
   // answer named as above or far.
