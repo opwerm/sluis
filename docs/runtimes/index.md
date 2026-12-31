@@ -186,4 +186,5 @@ For each, `sluis config check` applies the same rules as for a tested installati
 - [Bare-metal](/runtimes/bare-metal/): physical hosts, virtual machines and local Docker, the units, the call graph, the card and the board capacity.
 - [Serverless](/runtimes/serverless/): AWS Lambda, a function per actor and per holder.
 - [Kubernetes](/runtimes/kubernetes/): a pod per actor, drivers as sidecars, one chart.
-- [The local installation](/runtimes/local/): try sluis on one workstation. How it is put together is on [The local test harness](/contributing/local-harness/).
+- [Try sluis](/runtimes/trial/): start it on one Linux computer from a release, with one command.
+- [The local installation](/runtimes/local/): sluis on one workstation from a checkout. How it is put together is on [The local test harness](/contributing/local-harness/).
