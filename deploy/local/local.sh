@@ -321,6 +321,9 @@ config_source() {
 	[ ! -s "$state/backup-plan.json" ] || cp "$state/backup-plan.json" "$state/config/backup-plan.json"
 	# The same for the clients: the person smoke adds one with a public key of its own.
 	[ ! -s "$state/installation-client.json" ] || cp "$state/installation-client.json" "$state/config/installation-client.json"
+	# The ExchangeTrust and the policy of the program key smoke, which names a cluster and a rule of its own.
+	[ ! -s "$state/exchange-trust.json" ] || cp "$state/exchange-trust.json" "$state/config/exchange-trust.json"
+	[ ! -s "$state/policy.cedar" ] || cp "$state/policy.cedar" "$state/config/policy.cedar"
 	# And for the Boundary: the person smoke takes the console away from it for a moment.
 	[ ! -s "$state/boundary.json" ] || cp "$state/boundary.json" "$state/config/boundary.json"
 	# The least generation of the KV store dev, once `least-generation` has named one.
@@ -402,6 +405,10 @@ prepare() {
 			[ -s "$state/client-$c" ] || head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=' >"$state/client-$c"
 			cp "$state/client-$c" "$seed/credentials/store/installation-client-secret--$c"
 		done
+		# A made-up parent key of R2 for the target of the local configuration (ADR 0107): it opens nothing anywhere.
+		[ -s "$state/minter-parent" ] || printf '{"access_key_id":"%s","secret_access_key":"%s"}' \
+			"$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')" "$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')" >"$state/minter-parent"
+		cp "$state/minter-parent" "$seed/credentials/store/minter-secret--example-cache"
 	)
 	chmod -R go-rwx "$state/ca" "$seed/credentials"
 	chmod 0644 "$seed/ca/ca.pem" "$seed/ca/leaf.pem"
