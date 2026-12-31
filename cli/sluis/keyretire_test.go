@@ -288,3 +288,19 @@ func TestKeyRetireNamesTheNodesBehind(t *testing.T) {
 		t.Errorf("a refusal at the deletion: exit %d, %s", code, ta.err.String())
 	}
 }
+
+func TestKeyRetirePointsToTheRewrapOfPeople(t *testing.T) {
+	for _, c := range []struct{ purpose, tenant, want string }{
+		{"data", "acme", "--data-generation"},
+		{"credential", "acme", "--credential-generation"},
+		{"data", "", ""},
+		{"chain", "acme", ""},
+	} {
+		if got := personsRewrapFlag(c.purpose, c.tenant); got != c.want {
+			t.Errorf("%s of %q: %q, want %q", c.purpose, c.tenant, got, c.want)
+		}
+	}
+	if got := retireMeans("values", ""); !strings.Contains(got, "sluis persons rewrap") {
+		t.Errorf("the refusal says %q", got)
+	}
+}
