@@ -86,7 +86,7 @@ flowchart LR
 - **Calls between boundaries use mutual TLS with SPIFFE IDs** ([Identity](/concepts/identity/#trust-domains)). The target decides again with its own policy and never takes the caller's decision as its own.
 - **A sensitive boundary verifies the person's passkey assertion itself,** against its own challenge, so a compromised front cannot act there on a person's behalf.
 - **Each installation runs its own `entry`.** The front never holds another boundary's keys.
-- **What is shared:** the front, the console, the roots (held by [ritueel](https://ritueel.id)) and the operator.
+- **What is shared:** the front, the console, the roots ([ritueel](https://ritueel.id) plans and records each use of a root key) and the operator.
 - **Accepted risks:** a compromise of the roots; the operator who deploys sluis and the cluster administrators; a compromise of a boundary's `ca`, which reaches the workloads of every tenant in that boundary; a bug in a shared policy definition; data held outside sluis. See the [threat model](/security/threat-model/#accepted-risks).
 - **A test installation is separate.** It serves no real user and trusts nothing of the federation.
 

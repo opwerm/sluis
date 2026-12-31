@@ -646,7 +646,7 @@ terms:
     category: shared
     shared: true
     see: ["0024-root-custody-and-the-signing-api#sluis-holds-no-root"]
-    notes: "sluis holds no root: roots are ritueel's, and sluis holds intermediates."
+    notes: "sluis holds no root, only intermediates. ritueel plans and records each use of a root key."
 
   - term: root key
     definition: "One key of a root. Across bundles it is written with the bundle's name, such as `acme/A`; inside a bundle it is `A`."
@@ -654,7 +654,7 @@ terms:
     shared: true
     see: ["0024-root-custody-and-the-signing-api", "0024-root-custody-and-the-signing-api#sluis-holds-no-root"]
     avoid: ["root (for one key)"]
-    notes: "ritueel makes and keeps root keys; sluis holds none."
+    notes: "ritueel: plans and records each use of a root key; sluis holds none."
 
   - term: delegated key
     definition: "A key that a root certifies, binds or lists for daily work: an X.509 intermediate, an OpenPGP subkey or an SSH CA key. The system that holds it is the requester."

@@ -174,7 +174,7 @@ key@ has the card to itself: its card driver runs as a dedicated user, and no ot
 
 ## Roots and certification
 
-sluis holds **no root**. The roots, their ceremonies and every transition between root stores belong to [ritueel](https://ritueel.id); sluis holds intermediates and signs with them every day. The two exchange standard formats, fixed by ritueel's [hand-off contract, version 1](https://ritueel.id/reference/hand-off-contract/) and not repeated here ([ADR 0024](/decisions/0024-root-custody-and-the-signing-api/#the-hand-off)):
+sluis holds **no root**. [ritueel](https://ritueel.id) plans and records each use of a root key; the ceremonies and every transition between root stores are its part. sluis holds intermediates and signs with them every day. The two exchange standard formats, fixed by ritueel's [hand-off contract, version 1](https://ritueel.id/reference/hand-off-contract/) and not repeated here ([ADR 0024](/decisions/0024-root-custody-and-the-signing-api/#the-hand-off)):
 
 1. **Request.** `sluis key request` creates the key if it does not exist, on the board's card or in KMS, and writes a PKCS#10 request with a proof of where the key lives: the card's attestation chain, or the KMS key's full ARN.
 2. **Certify.** In a ceremony at ritueel, ritueel checks the proof and a root key signs. The root is not in the answer.
