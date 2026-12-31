@@ -24,7 +24,7 @@ use store::restore::rollforward::Logs;
 use tempfile::TempDir;
 use zeroize::Zeroizing;
 
-use super::{Lost, add, assert_no_key, key_file, plan_file, store, wrap_of};
+use super::{Lost, add, assert_no_key, key_file, plan_file, store, wrap_of, wrap_of_generation};
 use crate::{BOUNDARY, Key, sha384, thumbprint};
 
 const ORIGIN: &str = "example.test/dev/sluis/audit/main";
@@ -41,6 +41,8 @@ const SPKI_P256_PREFIX: [u8; 26] = [
 
 /// The evidence keys of the tenants that the archive knows: one of its own, and one of a tenant.
 const EVIDENCE: [(&str, [u8; 32]); 2] = [("-", [0xe1; 32]), ("acme", [0xe2; 32])];
+/// The second generation of the evidence key of the tenant `acme`, after a rotation.
+const ROTATED: [u8; 32] = [0xe3; 32];
 /// The `mac` key of the archive, as [`super::KEYS`] has it.
 const MAC: [u8; 32] = [0xa2; 32];
 
@@ -92,6 +94,8 @@ struct Record {
     /// `status_id`: 1 is a success, 2 a failure.
     status: u8,
     release: &'static str,
+    /// The generation of the evidence key that the record is sealed under.
+    generation: u8,
     members: Value,
 }
 
@@ -112,6 +116,7 @@ fn record(tenant: &'static str, action: &'static str, members: Value) -> Record 
         },
         status: 1,
         release: "2.0.0",
+        generation: 1,
         members,
     }
 }
@@ -125,17 +130,21 @@ fn evidence(tenant: &str) -> DataKey {
     DataKey::from_bytes(Zeroizing::new(key))
 }
 
-/// The envelope of a record of generation 1, bound to its address.
-fn seal(tenant: &str, uid: &str, text: &[u8]) -> Vec<u8> {
+/// The envelope of a record, bound to its address.
+fn seal(tenant: &str, generation: u8, uid: &str, text: &[u8]) -> Vec<u8> {
     let id = seal_id("sluis", "audit", LOG, uid);
-    let header = [1u8, sluis_backup::envelope::EVIDENCE, 0, 0, 0, 1];
+    let header = [1u8, sluis_backup::envelope::EVIDENCE, 0, 0, 0, generation];
+    let key = match generation {
+        1 => evidence(tenant),
+        _ => DataKey::from_bytes(Zeroizing::new(ROTATED)),
+    };
     let mut aad = [&b"sluis-seal-v1"[..], &header].concat();
     for part in [BOUNDARY, tenant, SEAL_KIND, &id] {
         aad.extend(u16::try_from(part.len()).unwrap().to_be_bytes());
         aad.extend(part.as_bytes());
     }
     let mut sealed = text.to_vec();
-    let nonce = RandomizedNonceKey::new(&AES_256_GCM, evidence(tenant).as_bytes())
+    let nonce = RandomizedNonceKey::new(&AES_256_GCM, key.as_bytes())
         .unwrap()
         .seal_in_place_append_tag(Aad::from(aad), &mut sealed)
         .unwrap();
@@ -158,7 +167,7 @@ fn entry(n: usize, r: &Record) -> Vec<u8> {
         "time": r.at_ms, "class_uid": r.class, "activity_id": r.activity, "status_id": r.status, "actor": { "user": { "type_id": 3 } },
         "metadata": metadata, "unmapped": { "sluis": r.members },
     });
-    let sealed = seal(r.tenant, &uid, text.to_string().as_bytes());
+    let sealed = seal(r.tenant, r.generation, &uid, text.to_string().as_bytes());
     json!({
         "entry": "record", "time": r.at_ms, "class_uid": r.class, "activity_id": r.activity, "status_id": r.status,
         "actor": { "user": { "type_id": 3 } }, "metadata": clear, "sealed": STANDARD.encode(sealed),
@@ -881,4 +890,74 @@ async fn a_record_that_is_not_opened_and_may_withdraw_is_said() {
         "{said}"
     );
     assert!(!said.contains("tenant other, "), "{said}");
+}
+
+/// The record of the rotation of the evidence key of `acme` to generation 2, and a deletion that is sealed under the new key.
+fn after_a_rotation(archive: &[u8]) -> [Record; 4] {
+    let rotation = record(
+        "acme",
+        "key.store_key.rotate",
+        json!({ "purpose": "evidence", "generation": 2 }),
+    );
+    let mut delete = record("acme", "kv.delete", kv("db/password"));
+    delete.generation = 2;
+    [
+        completed(archive),
+        rotation,
+        record("acme", "kv.write", kv("api/token")),
+        delete,
+    ]
+}
+
+/// An archive from before a rotation of an evidence key cannot open what was recorded after it, and that record can hold a
+/// withdrawal: the log is refused, and the refusal says which key is missing and what to do.
+///
+/// verifies: REQ-BACKUP-085
+#[tokio::test]
+async fn an_archive_from_before_a_rotation_of_an_evidence_key_is_refused_with_the_way_out() {
+    let (lost, archive, _) = lost();
+    let signer = Signer::new();
+    let copy = Copy::new(&signer, &after_a_rotation(&archive));
+    let said = why(make(&lost, &archive, &copy.logs(&signer)));
+    for part in [
+        "generation 2 of the data key of the purpose evidence of the tenant acme",
+        "the newest generation that the archive has is 1",
+        "use an archive taken after the rotation",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+}
+
+/// An archive from after the rotation has both generations, and a log with records under both makes a document.
+///
+/// verifies: REQ-BACKUP-085
+#[tokio::test]
+async fn an_archive_from_after_a_rotation_of_an_evidence_key_reads_both_generations() {
+    let (mut lost, _, gone) = lost();
+    add(
+        &mut lost.content,
+        [&lost.w.recovery, &lost.w.node].map(|holder| {
+            let maker = &lost.w.node;
+            wrap_of_generation(
+                2, "acme", "evidence", "acme", "evidence", ROTATED, holder, maker,
+            )
+        }),
+    );
+    let archive = lost.archive();
+    let signer = Signer::new();
+    let copy = Copy::new(&signer, &after_a_rotation(&archive));
+    let made = make(&lost, &archive, &copy.logs(&signer)).unwrap();
+    assert_eq!(made.input.withhold, gone);
+    let findings = made.findings.unwrap();
+    let said = findings.to_text();
+    for line in [
+        "other data keys that were rotated: 1\n  purpose evidence of tenant acme, generation 2\n",
+        "  dev/api/token\n",
+    ] {
+        assert!(said.contains(line), "{line}: {said}");
+    }
+    assert_eq!(
+        findings.to_json()["data_keys_rotated"],
+        json!([{ "key": "purpose evidence of tenant acme", "generation": 2 }])
+    );
 }

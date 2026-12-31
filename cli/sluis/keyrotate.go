@@ -79,8 +79,20 @@ var olderByPurpose = map[string]string{
 	"evidence":   "what is recorded stays under the generation that sealed it, and an older generation of this key is never taken away",
 }
 
+// backupNow opens what comes next after a rotation of an evidence key: what is recorded from then on is sealed under a key that an
+// older archive does not have.
+const backupNow = "Take a backup now and verify it: an older archive cannot be restored together with the audit log. "
+
 // whatNext is the end of the text of a rotation that is finished.
 func (o *rotateOut) whatNext() string {
+	if o.Purpose == "evidence" {
+		return backupNow + o.next()
+	}
+	return o.next()
+}
+
+// next is what comes next for the key and for what its older generations sealed.
+func (o *rotateOut) next() string {
 	name, older := "store "+o.Store, fmt.Sprintf("sluis kv rewrap %s --generation %d moves the older ones", o.Store, o.Generation)
 	switch {
 	case o.ProgramKey != "":

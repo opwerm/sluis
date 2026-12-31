@@ -311,6 +311,10 @@ func TestKeyRotateByPurposeSaysWhatComesNext(t *testing.T) {
 					t.Errorf("%q does not hold %q", out, want)
 				}
 			}
+			backup := "Take a backup now and verify it: an older archive cannot be restored together with the audit log. " + c.name
+			if got := strings.Contains(out, backup); got != (c.purpose == "evidence") || !got && strings.Contains(out, "backup") {
+				t.Errorf("%q: the advice to take a backup is wrong", out)
+			}
 			for _, not := range []string{"rewrap", "key retire", "key generations"} {
 				if strings.Contains(out, not) {
 					t.Errorf("%q holds %q", out, not)

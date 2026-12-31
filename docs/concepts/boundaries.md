@@ -41,7 +41,7 @@ A **tenant** is a scope inside a boundary with its own settings, clients (resour
 
 Tenants of one boundary share its actors, its authority keys and its fate: a flaw in shared code reaches every tenant of the boundary. That is the accepted L0 risk, and a tenant that cannot accept it is **promoted** to a boundary of its own. Promotion moves the tenant's kinds to the new boundary and rewraps its data keys for the new boundary's wrapping key; the tenant keeps its name, its clients' names and its settings ([ADR 0008](/decisions/0008-boundaries-and-tenants/#promotion)). Until the runbook that tests it has run, no installation relies on a promotion.
 
-A tenant's life is create, suspend and erase. Suspending is a tightening and takes effect at once. Erasing deletes the tenant's `data`, `pseudonym`, `chain` and `credential` wraps, which is the crypto-shred, then its plain items; its `evidence` wrap goes when the evidence retention ends ([ADR 0008](/decisions/0008-boundaries-and-tenants/#tenant-lifecycle)).
+A tenant's life is create, suspend and erase. Suspending is a tightening and takes effect at once. Erasing deletes the tenant's `data`, `pseudonym`, `chain` and `credential` wraps, which is the crypto-shred, then its plain items; its `evidence` wrap goes when the evidence retention ends ([ADR 0008](/decisions/0008-boundaries-and-tenants/#tenant-lifecycle)). An entry of [`least_generations`](/reference/signed-config/#the-least-generation-of-a-key) that is left for a key of that tenant still lets [`sluis key rotate`](/reference/cli/#sluis-key-rotate) make the key again, so remove the entry.
 
 ### The audit scope
 
