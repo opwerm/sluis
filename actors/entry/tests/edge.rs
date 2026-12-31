@@ -6392,6 +6392,21 @@ async fn what_is_no_request_for_a_storage_key_ends_at_the_edge() {
     assert!(up.fake.calls.lock().unwrap().key.is_empty());
 }
 
+/// The answer of `exchange` to a program over its limit reaches it with the time to wait.
+// verifies: REQ-EXCH-050
+#[tokio::test]
+async fn the_limit_of_a_caller_reaches_the_program_with_the_time_to_wait() {
+    let up = up().await;
+    *up.fake.reply.lock().unwrap() = Some(reply(429, &[("Retry-After", "1")]));
+    let r = http(&up, "GET", "/credentials/build-cache", &[], b"").await;
+    assert_eq!(
+        (r.status, r.h("retry-after")),
+        (429, Some("1")),
+        "{}",
+        r.text()
+    );
+}
+
 /// Every target is one bucket for a source address, and another address is not refused for it.
 #[tokio::test]
 async fn a_flood_for_storage_keys_from_one_address_is_refused_after_its_limit() {

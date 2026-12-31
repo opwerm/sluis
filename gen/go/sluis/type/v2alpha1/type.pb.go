@@ -143,7 +143,7 @@ func (x *Header) GetValue() string {
 type HttpReply struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Status         int32                  `protobuf:"varint,1,opt,name=status,proto3" json:"status,omitempty"`                                        // the HTTP status code
-	Headers        []*Header              `protobuf:"bytes,2,rep,name=headers,proto3" json:"headers,omitempty"`                                       // only Location, Set-Cookie, Content-Type, Cache-Control, Pragma, WWW-Authenticate; entry refuses others
+	Headers        []*Header              `protobuf:"bytes,2,rep,name=headers,proto3" json:"headers,omitempty"`                                       // only Location, Set-Cookie, Content-Type, Cache-Control, Pragma, WWW-Authenticate, Retry-After; entry refuses others
 	Body           []byte                 `protobuf:"bytes,3,opt,name=body,proto3" json:"body,omitempty"`                                             // the response body
 	FormPostOrigin string                 `protobuf:"bytes,4,opt,name=form_post_origin,json=formPostOrigin,proto3" json:"form_post_origin,omitempty"` // the web origin (scheme, host, port) of the redirect URI that an auto-submitting form_post page posts to; entry makes it the form-action of that page's Content-Security-Policy. Empty for every other reply
 	Page           string                 `protobuf:"bytes,5,opt,name=page,proto3" json:"page,omitempty"`                                             // the page word of a reply that needs a policy of its own: "passkey" (the registration page) or "passkey-signin" (the sign-in page), each with one inline script that entry allows by its hash. Empty for every other reply; entry refuses a word it does not know
