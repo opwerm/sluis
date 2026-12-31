@@ -63,7 +63,7 @@ Without sluis or without Cloudflare's API there is no new token, and tokens that
 3. After a theft, delete **every token that you do not know,** and check the members of the account.
 4. Roll the R2 parent keys one by one (0107).
 
-Removing a target stops new tokens at the next load.
+Removing a target stops new tokens when a configuration without it loads. The configuration loads as a whole: removing a target that a rule of `policy` still names, or tightening the limits so that a target that is still there no longer fits, refuses the **whole** new configuration, and the old one stays in force. So a rule and its target, or a limit and its target, change in the same change.
 
 ### What this replaces
 

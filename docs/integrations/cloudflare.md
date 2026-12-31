@@ -121,6 +121,15 @@ sluis answers each refusal with the same 403, so a program cannot find out which
 
 One key cannot be taken back. It ends by itself, after an hour when the target says nothing else, and after 12 hours at most. To stop everything of one service at once, roll its parent key at Cloudflare and give sluis the new one: the keys that were made from the old one stop (measured once: within seconds), and the programs fetch new ones.
 
+### Removing a target, or tightening the limits
+
+The configuration loads as a whole, and one fault refuses all of it: **the old one stays in force**, with the target and the wider limits, and no other change of that configuration applies either. Two changes need a second one with them:
+
+- **To remove a target,** remove the rules that name it in the same change. A rule that names a target that no document declares refuses the configuration.
+- **To tighten the limits,** change or remove each target that no longer fits in the same change. That includes taking a parent key out of `parents`.
+
+Run `sluis config check` before you publish, and check after the load that the new configuration is in force. To stop keys at once, do not wait for a change: roll the parent key at Cloudflare.
+
 ### What is recorded
 
 `exchange.key` has the program, its pod, the target, the decision and the end of the key. `cloudflare.key` has the same decision, the account and jurisdiction, the bucket, the prefixes, the access and the parent key's name. No record holds a key, its session token or the parent's secret.
