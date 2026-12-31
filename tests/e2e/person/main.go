@@ -3,7 +3,8 @@
 // sign-in alone, and `just local-kv-smoke` for
 // the key-value store (kv.go), `just local-backup-smoke` for the backup job (backup.go), and `just local-restore-smoke` for
 // a restore, which deletes the run's data (restore.go), and `just local-lost-node-smoke` for a restore onto a new node
-// after the whole node was deleted (lostnode.go).
+// after the whole node was deleted (lostnode.go), and `just local-program-key-smoke` for the storage key of a program
+// (programkey.go).
 //
 // It runs the real `sluis` executable of the build: `sluis login --issuer https://sluis.dev.local.test` goes through the
 // forwarder to entry, session, the upstream adapter and the identity provider, and a harness fills in the identity
@@ -38,6 +39,8 @@ func main() {
 	switch cmd {
 	case "smoke":
 		err = smoke()
+	case "program-key":
+		err = programKeySmoke()
 	case "kv":
 		err = kvSmoke()
 	case "backup":
@@ -51,7 +54,7 @@ func main() {
 	case "step":
 		err = runStep(args)
 	default:
-		fmt.Fprintln(os.Stderr, "usage: person [smoke | kv | backup | restore | lost-node [stolen | withdrawn] | login USER | step NAME ...]")
+		fmt.Fprintln(os.Stderr, "usage: person [smoke | program-key | kv | backup | restore | lost-node [stolen | withdrawn] | login USER | step NAME ...]")
 		os.Exit(2)
 	}
 	if err != nil {

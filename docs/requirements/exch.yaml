@@ -644,7 +644,7 @@ requirements:
     runtimes: all
     standards: []
     issues: [817]
-    tests: [actors/exchange/internal/exchanged/mint_test.go]
+    tests: [actors/exchange/internal/exchanged/mint_test.go, tests/e2e/person/programkey.go]
     verification:
       - {kind: integration-test, ref: "a program that a rule names, each token that is not good, a person's token, and a denial"}
   - id: REQ-EXCH-045
