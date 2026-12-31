@@ -54,10 +54,11 @@ The adapters are actors. atoom's drivers install at `/usr/bin/atoom-<id>`.
 | `sluis-cli` | The command-line tool at `/usr/bin/sluis`. No dependency on systemd, so a workstation installs it alone | Built |
 | `sluis` | The foundation's `policy` and `entry` with the units of `entry`, the timer of `sluis trust sync` ([Identity](/concepts/identity/)) and their units; depends on `sluis-cli` and on systemd | Built |
 | `sluis-store`, `sluis-key`, `sluis-exporter` | The foundation: each holder with its units | Built |
-| `sluis-identity` | The work actors other than `policy`, `entry`, `console`, `kv` and `programs`, the first-party adapters included | Built |
+| `sluis-identity` | The work actors other than `policy`, `entry`, `console`, `kv`, `programs` and `adapter-cloudflare`, the other first-party adapters included | Built |
 | `sluis-kv` | The key-value service, so that a host without it does not install it | Built |
 | `sluis-programs` | The actor that serves [keys for other programs](/integrations/program-keys/) on a TCP port, so that a host without it does not install it | Built |
 | `sluis-console` | The actor `console`, so that a host without it does not install it, and the console's pages at `/usr/share/sluis/console`, with the licence texts of the packages in them. The front that serves the pages is a unit of `sluis`; an update of this package restarts it when it runs | Built |
+| `sluis-adapter-cloudflare` | The actor `adapter-cloudflare`, which signs [keys for buckets of R2](/integrations/cloudflare/). It is an add-on, so a host without Cloudflare does not install it | Built |
 | `sluis-node` | The node agent | Planned |
 | `sluis-host` | The root host service, mainly for [SSH](/integrations/infrastructure-access/#ssh); it never listens on the network | Planned |
 | `sluis-install-boards` | The meta-package of the boards installation | Planned |

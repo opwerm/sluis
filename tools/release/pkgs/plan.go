@@ -163,7 +163,8 @@ func PlanFiles(images, actors, units string) ([]Spec, []Actor, error) {
 }
 
 // actorPackage is the package an actor's executable belongs to. The foundation is the base package `sluis` (the CLI, policy and
-// entry) and the data and keys families, one package each; the console, kv, programs and quota are a module each; the other work actors are the identity module; the audit
+// entry) and the data and keys families, one package each; the console, kv, programs,
+// quota and the adapter for Cloudflare, an add-on, are a module each; the other work actors are the identity module; the audit
 // family splits into the writer (the writer and the witness) and the search (the indexer and the reader) (ADR 0013, "Packaging per
 // runtime"). Its names are the ones of the generated units (tools/gen/units packageOf).
 func actorPackage(a Actor) (pkg string, role Role, err error) {
@@ -174,7 +175,7 @@ func actorPackage(a Actor) (pkg string, role Role, err error) {
 	case "data", "keys":
 		return "sluis-" + a.Name, RoleFoundation, nil
 	case "work":
-		if a.Name == "console" || a.Name == "kv" || a.Name == "programs" || a.Name == "quota" {
+		if a.Name == "console" || a.Name == "kv" || a.Name == "programs" || a.Name == "quota" || a.Name == "adapter-cloudflare" {
 			return "sluis-" + a.Name, RoleModule, nil
 		}
 		return "sluis-identity", RoleModule, nil
@@ -304,6 +305,8 @@ func describe(pkg string) string {
 		return "sluis exporter actor: the holder of the export destinations"
 	case "sluis-identity":
 		return "sluis identity module: the work actors other than policy and entry, and the first-party adapters"
+	case "sluis-adapter-cloudflare":
+		return "sluis Cloudflare module: short-lived keys for buckets of R2"
 	case "sluis-audit-writer":
 		return "sluis audit module: the writer and the witness"
 	case "sluis-audit-search":
