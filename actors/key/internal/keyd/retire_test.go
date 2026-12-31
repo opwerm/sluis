@@ -908,3 +908,30 @@ func TestACompromisedRetirementDoesNotAskForTheTimeOfAWrap(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A time in the future is not written over: the retirement is refused until it has passed, and the wait counts from it.
+//
+// verifies: REQ-KEYS-381
+func TestAnOwnWrapWithATimeInTheFutureIsLeftAlone(t *testing.T) {
+	k := sealingKey{purpose: "cookie", kind: "cookie", actor: "session"}
+	e, a, b, _ := twoGenerations(t, k)
+	ref := k.ref(2)
+	e.clock.advance(25 * time.Hour)
+	ahead := e.clock.now().Add(48 * time.Hour)
+	e.change(t, ref, ownItemID(ref, b), func(w *keyv2alpha1.DataKeyWrap) { w.MadeAt = timestamppb.New(ahead) })
+	before, _ := e.ownWrapItem(t, ref, b)
+	for range 3 {
+		runPass(t, b)
+	}
+	if after, _ := e.ownWrapItem(t, ref, b); after != before {
+		t.Errorf("a pass wrote over a time in the future: version %d, then %d", before, after)
+	}
+	m := k.retirement(1)
+	wantNotRetired(t, e, a, "a time in the future", m, connect.CodeFailedPrecondition, reasonMadeAt)
+	e.clock.advance(48 * time.Hour)
+	wantNotRetired(t, e, a, "the time has passed, the wait has not", m, connect.CodeFailedPrecondition, reasonWait)
+	e.clock.advance(retirable(t)[k])
+	if _, err := a.retire(m); err != nil {
+		t.Fatal(err)
+	}
+}

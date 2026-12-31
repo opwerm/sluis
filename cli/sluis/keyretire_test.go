@@ -125,12 +125,13 @@ func TestKeyRetireAsksBeforeItDeletes(t *testing.T) {
 		said     string
 	}{
 		{"dry run", []string{"--values-moved", "--dry-run"}, false, "", cli.ExitOK, false, "dry run: nothing was deleted"},
-		{"no statement", []string{"--confirm-generation", "1"}, false, "", cli.ExitRefused, false, "Say --values-moved"},
-		{"no terminal", []string{"--values-moved"}, false, "", cli.ExitUsage, false, "--confirm-generation"},
-		{"another number", []string{"--values-moved", "--confirm-generation", "2"}, false, "", cli.ExitUsage, false, "nothing was done"},
-		{"typed wrong", []string{"--values-moved"}, true, "yes\n", cli.ExitUsage, false, "nothing was done"},
-		{"typed", []string{"--values-moved"}, true, "1\n", cli.ExitOK, true, "generation 1 is retired, 4 items deleted"},
-		{"given", []string{"--values-moved", "--confirm-generation", "1"}, false, "", cli.ExitOK, true, "A restore from an archive"},
+		{"no statement", []string{"--confirm", "store/dev/1"}, false, "", cli.ExitRefused, false, "Say --values-moved"},
+		{"no terminal", []string{"--values-moved"}, false, "", cli.ExitUsage, false, "--confirm store/dev/1"},
+		{"another number", []string{"--values-moved", "--confirm", "store/dev/2"}, false, "", cli.ExitUsage, false, "the confirmation is not store/dev/1: nothing was done"},
+		{"the number alone", []string{"--values-moved", "--confirm", "1"}, false, "", cli.ExitUsage, false, "nothing was done"},
+		{"typed wrong", []string{"--values-moved"}, true, "1\n", cli.ExitUsage, false, "Type store/dev/1 to go on"},
+		{"typed", []string{"--values-moved"}, true, "store/dev/1\n", cli.ExitOK, true, "generation 1 is retired, 4 items deleted"},
+		{"given", []string{"--values-moved", "--confirm", "store/dev/1"}, false, "", cli.ExitOK, true, "A restore from an archive"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := &fakeAdmin{list: listOf("", true, false), retired: &keyv2alpha1.RetireKeyGenerationResponse{Generation: 1, ItemsDeleted: 4, Audited: true}}
@@ -168,11 +169,11 @@ func TestKeyRetireOfACompromisedGeneration(t *testing.T) {
 		code := ta.do(append([]string{"key", "retire", "--boundary", "prod", "--purpose", "cookie", "--generation", "1", "--socket", sock}, more...)...)
 		return f, ta, code
 	}
-	f, ta, code := cookie("--confirm-generation", "1")
+	f, ta, code := cookie("--confirm", "cookie/1")
 	if code != cli.ExitRefused || len(f.asked) != 0 || !strings.Contains(ta.err.String(), "wait until") {
 		t.Errorf("without --compromised: exit %d, %s", code, ta.err.String())
 	}
-	f, ta, code = cookie("--compromised", "--confirm-generation", "1")
+	f, ta, code = cookie("--compromised", "--confirm", "cookie/1")
 	if code != cli.ExitOK || len(f.asked) != 1 || !f.asked[0].GetCompromised() {
 		t.Fatalf("exit %d: %s", code, ta.err.String())
 	}
@@ -183,7 +184,7 @@ func TestKeyRetireOfACompromisedGeneration(t *testing.T) {
 	g := &fakeAdmin{list: listOf("wait", true, false)}
 	sock := serveKeyAdminStandIn(t, g)
 	ta = newTestApp(t)
-	if code := ta.do(retireArgs(sock, "--compromised", "--values-moved", "--confirm-generation", "1")...); code != cli.ExitRefused || len(g.asked) != 0 {
+	if code := ta.do(retireArgs(sock, "--compromised", "--values-moved", "--confirm", "store/dev/1")...); code != cli.ExitRefused || len(g.asked) != 0 {
 		t.Errorf("a store key: exit %d, %s", code, ta.err.String())
 	}
 }
@@ -219,7 +220,7 @@ func TestKeyRetireExitCodes(t *testing.T) {
 			c.set(f)
 			sock := serveKeyAdminStandIn(t, f)
 			ta := newTestApp(t)
-			if code := ta.do(retireArgs(sock, "--values-moved", "--confirm-generation", "1", "--output", "json")...); code != c.exit {
+			if code := ta.do(retireArgs(sock, "--values-moved", "--confirm", "store/dev/1", "--output", "json")...); code != c.exit {
 				t.Errorf("exit %d: %s", code, ta.out.String())
 			}
 			o := ta.object(t)
@@ -255,7 +256,7 @@ func TestKeyRetireNamesTheNodesBehind(t *testing.T) {
 	f := &fakeAdmin{list: list, retired: &keyv2alpha1.RetireKeyGenerationResponse{Generation: 1, ItemsDeleted: 2, Audited: true, NodesBehind: []string{"node2"}}}
 	sock := serveKeyAdminStandIn(t, f)
 	ta := newTestApp(t)
-	args := []string{"key", "retire", "--boundary", "prod", "--purpose", "cookie", "--generation", "1", "--socket", sock, "--confirm-generation", "1"}
+	args := []string{"key", "retire", "--boundary", "prod", "--purpose", "cookie", "--generation", "1", "--socket", sock, "--confirm", "cookie/1"}
 	if code := ta.do(args...); code != cli.ExitRefused || len(f.asked) != 0 || !strings.Contains(ta.err.String(), "node2") {
 		t.Errorf("without --compromised: exit %d, %s", code, ta.err.String())
 	}
@@ -283,7 +284,7 @@ func TestKeyRetireNamesTheNodesBehind(t *testing.T) {
 	g := &fakeAdmin{list: listOf("", false, true), retireErr: refusal}
 	sock = serveKeyAdminStandIn(t, g)
 	ta = newTestApp(t)
-	if code := ta.do("key", "retire", "--boundary", "prod", "--purpose", "cookie", "--generation", "1", "--socket", sock, "--confirm-generation", "1"); code != cli.ExitRefused ||
+	if code := ta.do("key", "retire", "--boundary", "prod", "--purpose", "cookie", "--generation", "1", "--socket", sock, "--confirm", "cookie/1"); code != cli.ExitRefused ||
 		!strings.Contains(ta.err.String(), "Behind: node3") {
 		t.Errorf("a refusal at the deletion: exit %d, %s", code, ta.err.String())
 	}
@@ -302,5 +303,35 @@ func TestKeyRetirePointsToTheRewrapOfPeople(t *testing.T) {
 	}
 	if got := retireMeans("values", ""); !strings.Contains(got, "sluis persons rewrap") {
 		t.Errorf("the refusal says %q", got)
+	}
+}
+
+// The confirmation names the tenant, the key and the number; a node without a time is not called a node behind.
+//
+// verifies: REQ-KEYS-381
+func TestKeyRetireConfirmationNamesTheKey(t *testing.T) {
+	for _, c := range []struct {
+		k    keySelector
+		want string
+	}{
+		{keySelector{store: "dev"}, "store/dev/1"},
+		{keySelector{program: "photos.root"}, "program/photos.root/1"},
+		{keySelector{purpose: "data", tenant: "acme"}, "acme/data/1"},
+		{keySelector{purpose: "cookie"}, "cookie/1"},
+	} {
+		if got := confirmation(&c.k, 1); got != c.want {
+			t.Errorf("%q, want %q", got, c.want)
+		}
+	}
+	list := listOf("made-at", false, true)
+	list.Generations[0].NodesBehind = []string{"node2"}
+	f := &fakeAdmin{list: list, retired: &keyv2alpha1.RetireKeyGenerationResponse{Generation: 1, ItemsDeleted: 2, Audited: true}}
+	sock := serveKeyAdminStandIn(t, f)
+	ta := newTestApp(t)
+	if code := ta.do("key", "retire", "--boundary", "prod", "--purpose", "cookie", "--generation", "1", "--socket", sock, "--compromised", "--confirm", "cookie/1"); code != cli.ExitOK {
+		t.Fatalf("exit %d: %s", code, ta.err.String())
+	}
+	if said := ta.err.String(); !strings.Contains(said, "NODES WITHOUT A TIME: node2") || strings.Contains(said, "NODES BEHIND") {
+		t.Errorf("before the deletion: %q", said)
 	}
 }

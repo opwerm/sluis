@@ -77,7 +77,7 @@ type retirement struct {
 const unseen = "key@ cannot see whether a value is still sealed under this generation, and a value that is cannot be opened after the retirement. "
 
 // afterRestore ends each text: an archive holds what was retired after it was made.
-const afterRestore = " A restore from an archive that is older than the retirement brings the generation back: retire it again."
+const afterRestore = " A restore from an archive that is older than the retirement brings the generation back: move the values again until a run moves nothing, and only then retire it again."
 
 // retirementOf is the retirement of a key, and false for one whose generations are never retired: `evidence` is append-only and kept
 // for its retention, and `mac` and `pseudonym` seal nothing (REQ-KEYS-383).

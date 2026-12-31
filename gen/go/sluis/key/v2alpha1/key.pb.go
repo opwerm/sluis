@@ -2426,7 +2426,7 @@ type DataKeyWrap struct {
 	// needs no check beside the proof of its maker.
 	Check []byte `protobuf:"bytes,8,opt,name=check,proto3" json:"check,omitempty"`
 	// When the node that made the item wrote it, by its clock, which the kernel held to be synchronised: of the item of a key, and of the
-	// wrap that a node made for itself, which a later pass dates when it has no time. Unset on a wrap for another, and on an item that an
+	// wrap that a node made for itself, which a later pass dates when it has no time (a time in the future is left as it is). Unset on a wrap for another, and on an item that an
 	// older release made. The check does not cover it. A retirement waits from it (ADR 0115).
 	MadeAt        *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=made_at,json=madeAt,proto3" json:"made_at,omitempty"`
 	unknownFields protoimpl.UnknownFields

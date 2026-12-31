@@ -790,13 +790,13 @@ impl Findings {
         }
         writeln!(
             s,
-            "data key generations that were retired, which an older archive brings back: retire them again: {}",
+            "data key generations that were retired, which an older archive brings back: retire them again, after their values are moved: {}",
             self.retired.len()
         )?;
         if !self.retired.is_empty() {
             writeln!(
                 s,
-                "  where the archive has no higher generation: name one above the retired one in least_generations, rotate, wait again, then retire"
+                "  first move the values again until a run moves nothing (sluis kv rewrap, sluis persons rewrap, the program itself), and only then retire: the archive can hold values under the old generation, and its times can let key@ ask for no wait\n  where the archive has no higher generation: name one above the retired one in least_generations, rotate, move the values, wait again, move them once more, then retire"
             )?;
         }
         for ((of, generation), compromised) in &self.retired {

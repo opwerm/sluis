@@ -989,7 +989,8 @@ async fn a_retired_generation_of_a_data_key_is_listed_to_be_retired_again() {
         .unwrap();
     let said = findings.to_text();
     for line in [
-        "data key generations that were retired, which an older archive brings back: retire them again: 2\n",
+        "data key generations that were retired, which an older archive brings back: retire them again, after their values are moved: 2\n",
+        "  first move the values again until a run moves nothing (sluis kv rewrap, sluis persons rewrap, the program itself), and only then retire",
         "  purpose chain of tenant acme, generation 2 (compromised)\n",
         "  purpose data of tenant acme, generation 1\n",
     ] {
