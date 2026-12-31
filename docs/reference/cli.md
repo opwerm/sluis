@@ -463,11 +463,11 @@ sluis keeps the records of the people of a tenant sealed: the holds, the people,
 | `sluis persons rewrap [--data-generation N] [--credential-generation N] [--issuer URL]` | Goes through every record of the people of your tenant and seals again each one that is under an older generation | 0, 1, 2, 3 |
 
 - **Name the generations** that `sluis key rotate` printed. The command then exits 1 when a page was sealed under an older one, which happens while a node does not know the new generation yet: after one pass over the wraps, a minute at the most, or, when a pass fails, when its cache ends (`cache_ttl` of the `KeyPlan`). Without them a node that is behind goes unnoticed when it serves the whole run.
-- **Run it until it seals nothing** and reports nothing as changed or unreadable. A run that stops is started again: what it did stays done.
-- **It writes over nothing that changed under it.** A hold, a passkey or a name that somebody writes or removes while the run goes on is counted as changed and left as it is, and the command exits 1. A person who is held stays held all the time.
+- **Retire an older generation only after a run that ends with exit 0 and seals nothing.** While a run reports records as changed or unreadable, or pages under an older generation, do not retire the old one: run it again. A run that stops is started again: what it did stays done.
+- **It writes over nothing that changed under it.** A hold, a passkey or a name that somebody writes or removes while the run goes on is counted as changed and left as it is, and the command exits 1. A person who is held stays held all the time. A hold that is released and set again at the very moment of its write may keep the old reason, operator and time.
 - **A record that does not open is left as it is,** and counted, with its kind and no name. The command exits 1. Do not retire the older generation of its key while there is one.
 - **A call that runs at the same moment can be refused once:** a release of a hold, which says that the hold was changed, and a sign-in with a passkey, which the audit log then records as a reused one. Both work when repeated.
-- **Each page is recorded** under your name, with counts and generations and nothing about a person.
+- **Each page is recorded** under your name, with counts and generations and nothing about a person. When that record cannot be made, the call fails and the writes of the page stay, with unchanged content.
 - **It seals the records of your own tenant,** one tenant for each sign-in.
 - **What was copied before stays readable** to whoever has the old key.
 
