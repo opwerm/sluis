@@ -34,9 +34,12 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"sluis.id/actors/key/internal/envelope"
 	"sluis.id/actors/key/internal/wrap"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 	spin "sluis.id/kits/go/pinrelease"
 	"sluis.id/kits/go/store"
 )
@@ -433,6 +436,9 @@ func (s *Server) rewrapOne(ctx context.Context, p *pass, ref keyRef, got *keyIte
 	s.dropOther(ctx, ref, got.key)
 	at, closed := s.shutAt.Load(ref)
 	if !suspect && !closed && s.inOrder(p, ref, got) {
+		if dated, err := s.dateOwn(ctx, p, ref, got); dated || err != nil {
+			return err
+		}
 		return s.removeUnlisted(ctx, p, ref, got)
 	}
 	// One that did not open is tried again before the next walk when its items are not those that did not.
@@ -708,7 +714,33 @@ func (s *Server) rewrapKey(ctx context.Context, p *pass, ref keyRef) (err error)
 		return err
 	}
 	s.setChecked(ref, k.digest())
-	return nil
+	_, err = s.dateOwn(ctx, p, ref, k)
+	return err
+}
+
+// dateOwn writes the time into this node's own wrap of a data key that has none, or one that is not to be believed: the wrap of an older
+// release, or one that was made while the clock was not synchronised. A retirement waits from it (waitedSince). The check of the wrap
+// does not cover it, so nothing is opened. It writes once: a time that it wrote is believed from then on. It says whether it tried.
+func (s *Server) dateOwn(ctx context.Context, p *pass, ref keyRef, k *keyItems) (bool, error) {
+	own, ok := k.of(ref, s.pairLabel, s.pairLabel)
+	if !ok || own.Expires || !s.clockSynced() {
+		return false, nil
+	}
+	if _, dated := s.believable(own.Wrap.GetMadeAt()); dated {
+		return false, nil
+	}
+	as := proto.Clone(own.Wrap).(*keyv2alpha1.DataKeyWrap)
+	as.MadeAt = timestamppb.New(s.now())
+	next := own
+	next.Wrap = as
+	p.cut = true // what else there is to do is for the next pass
+	if err := s.wraps.UpdateWhile(ctx, []store.Kept[wrapMessage]{keptWrap(ref.tenant, k.key)}, []store.Kept[wrapMessage]{keptWrap(ref.tenant, next)}); err != nil {
+		return true, s.passMoved(p, ref, err)
+	}
+	if s.checked[ref] == k.digest() {
+		s.setChecked(ref, k.with([]wrapItem{next}).digest())
+	}
+	return true, nil
 }
 
 func (s *Server) auditClosed(ctx context.Context, ref keyRef, o opened) {

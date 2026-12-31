@@ -657,15 +657,26 @@ func TestARetirementWaitsForEveryNode(t *testing.T) {
 			_, err := a.retire(k.retirement(1))
 			wantRefusalNamed(t, "an own wrap with another content", err, connect.CodeFailedPrecondition, reasonNodes)
 		})
-		t.Run(k.String()+"/it catches up", func(t *testing.T) {
-			_, a, b, sealed := behindTwo(t, k, noWrapFor)
+		t.Run(k.String()+"/it catches up late", func(t *testing.T) {
+			e, a, b, sealed := behindTwo(t, k, noWrapFor)
 			_, err := a.retire(k.retirement(1))
 			wantRefusalNamed(t, "behind", err, connect.CodeFailedPrecondition, reasonNodes)
-			// The next pass of node-1 gives node-2 its wrap, and that of node-2 makes its own.
+			// The next pass of node-1 gives node-2 its wrap, and that of node-2 makes its own. Until then node-2 sealed under the old
+			// generation, so the wait starts here and not when the new generation was made, 91 days ago.
 			for range 3 {
 				runPass(t, a)
 				runPass(t, b)
 			}
+			took := e.clock.now()
+			wait := retirable(t)[k]
+			row := a.generations(t, &keyv2alpha1.ListKeyGenerationsRequest{Purpose: k.purpose, Tenant: k.tenant}).GetGenerations()[0]
+			if row.GetRefused() != reasonWait || !row.GetRetirableFrom().AsTime().Equal(took.Add(wait)) {
+				t.Errorf("the list says %v, want retirable from %v", row, took.Add(wait))
+			}
+			wantNotRetired(t, e, a, "it has only just caught up", k.retirement(1), connect.CodeFailedPrecondition, reasonWait)
+			e.clock.advance(wait - time.Minute)
+			wantNotRetired(t, e, a, "a minute early", k.retirement(1), connect.CodeFailedPrecondition, reasonWait)
+			e.clock.advance(time.Minute)
 			if _, err := a.retire(k.retirement(1)); err != nil {
 				t.Fatal(err)
 			}
@@ -763,6 +774,9 @@ func TestARetirementNeedsASynchronisedClock(t *testing.T) {
 	if err != nil || got.GetUndated() || got.GetGeneration() != 3 {
 		t.Fatalf("a rotation with a synchronised clock: %v, %v", got, err)
 	}
+	// The node's own wrap of the second generation was made with the clock not synchronised: the next pass writes its time.
+	wantNotRetired(t, e, a, "its own wrap has no time", k.retirement(1), connect.CodeFailedPrecondition, reasonMadeAt)
+	runPass(t, a)
 	wantNotRetired(t, e, a, "the wait from the dated generation", k.retirement(1), connect.CodeFailedPrecondition, reasonWait)
 	e.clock.advance(25 * time.Hour)
 	if _, err := a.retire(k.retirement(1)); err != nil {
@@ -799,6 +813,98 @@ func TestANodeThatIsNotARecipientRetiresNothing(t *testing.T) {
 	e.unlistNode(b)
 	wantNotRetired(t, e, b, "it is not listed", k.retirement(1), connect.CodeFailedPrecondition, reasonRecipient)
 	if _, err := a.retire(k.retirement(1)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ownItemID is the item id of the wrap that a node made for itself.
+func ownItemID(ref keyRef, n *node) string {
+	return keyItemID(ref) + "/" + n.srv.pairLabel + "/" + n.srv.pairLabel
+}
+
+// ownWrapItem reads the item of a node's own wrap: its version and the time in it.
+func (e *testEnv) ownWrapItem(t *testing.T, ref keyRef, n *node) (version uint64, dated bool) {
+	t.Helper()
+	found := false
+	e.eachItem(ref, func(_, id string, it *storev2alpha1.Item) {
+		if id != ownItemID(ref, n) {
+			return
+		}
+		w := &keyv2alpha1.DataKeyWrap{}
+		if err := proto.Unmarshal(it.Value, w); err != nil {
+			t.Fatal(err)
+		}
+		version, dated, found = it.Version, w.GetMadeAt() != nil, true
+	})
+	if !found {
+		t.Fatalf("no own wrap of %s", n.srv.pairLabel)
+	}
+	return version, dated
+}
+
+// undatedWrapOfSecond is two nodes past a rotation whose second one has no time in its own wrap of the new generation, a day and more on.
+func undatedWrapOfSecond(t *testing.T, k sealingKey) (e *testEnv, a, b *node) {
+	t.Helper()
+	e, a, b, _ = twoGenerations(t, k)
+	e.change(t, k.ref(2), ownItemID(k.ref(2), b), func(w *keyv2alpha1.DataKeyWrap) { w.MadeAt = nil })
+	e.clock.advance(25 * time.Hour)
+	return e, a, b
+}
+
+func TestAnOwnWrapWithoutATimeIsDatedAtALaterPass(t *testing.T) {
+	k := sealingKey{purpose: "cookie", kind: "cookie", actor: "session"}
+	e, a, b := undatedWrapOfSecond(t, k)
+	ref := k.ref(2)
+	m := k.retirement(1)
+	_, err := a.retire(m)
+	wantRefusalNamed(t, "a wrap without a time", err, connect.CodeFailedPrecondition, reasonMadeAt)
+	if got := behindNodes(t, err); !slices.Equal(got, []string{b.srv.pairLabel}) {
+		t.Errorf("the refusal names %v, want %s", got, b.srv.pairLabel)
+	}
+	row := a.generations(t, &keyv2alpha1.ListKeyGenerationsRequest{Purpose: k.purpose}).GetGenerations()[0]
+	if row.GetRefused() != reasonMadeAt || row.GetRetirableFrom() != nil || !slices.Equal(row.GetNodesBehind(), []string{b.srv.pairLabel}) {
+		t.Errorf("the list says %v", row)
+	}
+	// Without a synchronised clock the node writes nothing.
+	b.unsynced.Store(true)
+	before, _ := e.ownWrapItem(t, ref, b)
+	runPass(t, b)
+	if after, dated := e.ownWrapItem(t, ref, b); dated || after != before {
+		t.Fatalf("an unsynchronised node wrote its wrap: version %d, then %d, dated %v", before, after, dated)
+	}
+	b.unsynced.Store(false)
+	runPass(t, b)
+	filled, dated := e.ownWrapItem(t, ref, b)
+	if !dated {
+		t.Fatal("the pass did not write the time")
+	}
+	at := e.clock.now()
+	// It is written once.
+	for range 3 {
+		e.clock.advance(time.Minute)
+		runPass(t, b)
+		runPass(t, a)
+	}
+	if again, _ := e.ownWrapItem(t, ref, b); again != filled {
+		t.Errorf("a later pass wrote the wrap again: version %d, then %d", filled, again)
+	}
+	row = a.generations(t, &keyv2alpha1.ListKeyGenerationsRequest{Purpose: k.purpose}).GetGenerations()[0]
+	if row.GetRefused() != reasonWait || !row.GetRetirableFrom().AsTime().Equal(at.Add(retirable(t)[k])) {
+		t.Errorf("the list says %v, want retirable from %v", row, at.Add(retirable(t)[k]))
+	}
+	wantNotRetired(t, e, a, "the wait from the filled time", m, connect.CodeFailedPrecondition, reasonWait)
+	e.clock.advance(retirable(t)[k])
+	if _, err := a.retire(m); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestACompromisedRetirementDoesNotAskForTheTimeOfAWrap(t *testing.T) {
+	k := sealingKey{purpose: "cookie", kind: "cookie", actor: "session"}
+	_, a, _ := undatedWrapOfSecond(t, k)
+	m := k.retirement(1)
+	m.Compromised = true
+	if _, err := a.retire(m); err != nil {
 		t.Fatal(err)
 	}
 }

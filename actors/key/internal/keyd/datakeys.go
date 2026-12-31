@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"sluis.id/actors/key/internal/envelope"
 	"sluis.id/actors/key/internal/wrap"
@@ -524,6 +525,9 @@ func (s *Server) wrapFor(ctx context.Context, ref keyRef, to []recipient, dataKe
 			if !same {
 				return nil, errors.New("keyd: the wrap that this node made for itself holds another key")
 			}
+		}
+		if r.label == s.pairLabel && s.clockSynced() {
+			w.MadeAt = timestamppb.New(s.now()) // a retirement waits from it too (waitedSince); without it a later pass writes it (dateOwn)
 		}
 		it := wrapItem{ID: wrapID(ref, r.label, s.pairLabel), Wrap: w}
 		if err := s.setCheck(ref, dataKey, it); err != nil {

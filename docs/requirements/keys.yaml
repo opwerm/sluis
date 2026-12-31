@@ -5252,7 +5252,7 @@ requirements:
       - {kind: test-vectors, ref: "tests/testdata/signed-config/plan-pair-cases.json: which entries of least_generations are read and which are refused, by both judges with the same words"}
   - id: REQ-KEYS-381
     area: KEYS
-    statement: "key@ MUST refuse to retire a generation of a data key unless it is the lowest one, a higher one opens, least_generations is above it, every node of the KeyPlan has made itself a wrap of a higher one, the clock is synchronised and the wait of its purpose, at least 2 hours, has passed since a higher one was made."
+    statement: "key@ MUST refuse to retire a generation of a data key unless it is the lowest one, a higher one opens, least_generations is above it, every node of the KeyPlan has made itself a wrap of a higher one, the clock is synchronised and the wait of its purpose, at least 2 hours, has passed since a higher one was made and since each node of the KeyPlan made its wrap of one."
     rationale: "A retired generation cannot be brought back without an archive (ADR 0115)."
     level: MUST
     source: design-decision

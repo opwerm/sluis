@@ -354,7 +354,7 @@ It exits 0 when the generation is retired, when it was gone already, and for a d
 | `nodes` | A node of the `KeyPlan` has not taken a newer generation; the message names it | Let it run, read the `KeyPlan` and open the new key, or take it out of the `KeyPlan` |
 | `clock` | The clock of this node is not synchronised | Synchronise it, and run the command again |
 | `wait` | The wait is not over | Wait until the time that `key generations` names |
-| `made-at` | No higher generation says when it was made | Rotate once more, and wait from then |
+| `made-at` | No higher generation says when it was made, or the message names a node that does not say when it took one | Rotate once more, and wait from then. A named node writes the time at a later pass, once its clock is synchronised |
 | `values` | `--values-moved` is missing | Give it only when the values are moved |
 | `recipient` | The `KeyPlan` does not list this node | Run it on a node that it lists |
 

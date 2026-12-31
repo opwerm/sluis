@@ -23,7 +23,7 @@ import (
 // wraps, and nothing brings them back but a restore from an archive. So it is refused unless all of this holds: it is the lowest
 // generation that has an item, a higher one opens on this node, least_generations of the KeyPlan is above it, every node of the plan
 // has made itself a wrap of a higher one, the clock of this node is synchronised, and the wait of its purpose has passed since a higher
-// one was made.
+// one was made and since each node made that wrap (waitedSince).
 //
 // A node that cannot open a higher generation keeps sealing under the old one, and what it sealed would open nowhere after the deletion.
 // The wrap that a node made for itself says that it has opened the higher one. compromised does not ask for the last three conditions:
@@ -43,7 +43,7 @@ const (
 	reasonNewest      = "newest"      // no higher generation is there
 	reasonLeast       = "least"       // least_generations of the KeyPlan is not above it
 	reasonWait        = "wait"        // the wait of the purpose is not over
-	reasonMadeAt      = "made-at"     // no higher generation says when it was made
+	reasonMadeAt      = "made-at"     // no higher generation, or the own wrap of a node, says when it was made
 	reasonNodes       = "nodes"       // a node of the KeyPlan has no wrap of a higher generation by itself
 	reasonClock       = "clock"       // the clock of this node is not synchronised
 )
@@ -162,23 +162,51 @@ func (s *Server) openNewest(ctx context.Context, of owner, items []wrapItem, mak
 	return newest, nil
 }
 
-// waitFrom is when the lowest higher generation, up to the newest, that says so was made. A time before madeAtFloor or after now is
-// none: it never shortens a wait.
+// believable is the time of a made_at, and false for none and for one that no node with a synchronised clock wrote: before madeAtFloor
+// or after now. Such a time never shortens a wait.
+func (s *Server) believable(at *timestamppb.Timestamp) (time.Time, bool) {
+	if at == nil || at.CheckValid() != nil {
+		return time.Time{}, false
+	}
+	t := at.AsTime()
+	return t, !t.Before(madeAtFloor) && !t.After(s.now())
+}
+
+// waitFrom is when the lowest higher generation, up to the newest, that says so was made.
 func (s *Server) waitFrom(g generationItems, generation, newest uint32) (time.Time, bool) {
 	for _, h := range g.sorted {
 		k := g.all[h]
 		if h <= generation || h > newest || !k.made() {
 			continue
 		}
-		at := k.key.Wrap.GetMadeAt()
-		if at == nil || at.CheckValid() != nil {
-			continue
-		}
-		if t := at.AsTime(); !t.Before(madeAtFloor) && !t.After(s.now()) {
+		if t, ok := s.believable(k.key.Wrap.GetMadeAt()); ok {
 			return t, true
 		}
 	}
 	return time.Time{}, false
+}
+
+// waitedSince is what the wait of a generation counts from: the latest of the time of waitFrom and, for each node of the plan, the time
+// at which it made itself its wrap of the lowest higher generation that it has one of. A node that took the new key late may have sealed
+// under the old one until then. It is not known while a node has no such wrap, or one without a time; undated names the latter.
+func (s *Server) waitedSince(g generationItems, have reached, generation, newest uint32) (from time.Time, known bool, undated []string) {
+	from, known = s.waitFrom(g, generation, newest)
+	for _, n := range have.nodes {
+		own, caughtUp := have.first(n.label, generation)
+		if !caughtUp {
+			known = false
+			continue
+		}
+		t, ok := s.believable(own.at)
+		switch {
+		case !ok:
+			undated = append(undated, have.name(n.label))
+		case t.After(from):
+			from = t
+		}
+	}
+	slices.Sort(undated)
+	return from, known && len(undated) == 0, undated
 }
 
 // clockSynced says whether the kernel holds the clock of this node to be synchronised.
@@ -187,43 +215,60 @@ func (s *Server) clockSynced() bool {
 	return o.Observed && o.Synced
 }
 
+// ownWrap is a wrap that a node made for itself: its generation and the time that it says.
+type ownWrap struct {
+	generation uint32
+	at         *timestamppb.Timestamp
+}
+
 // reached is how far each node of the KeyPlan has come: the generations of which it made itself a wrap.
 type reached struct {
-	nodes  []recipient
-	names  map[string]string
-	newest map[string]uint32 // by label: the highest generation, at least the least one, of which the node has its own wrap
+	nodes []recipient
+	names map[string]string
+	own   map[string][]ownWrap // by label, the lowest generation first
+}
+
+// name is the name of a node in the slot map, or the label of its pair.
+func (r reached) name(label string) string { return cmp.Or(r.names[label], label) }
+
+// first is the wrap of the lowest generation above this one that the node has made itself.
+func (r reached) first(label string, generation uint32) (ownWrap, bool) {
+	for _, w := range r.own[label] {
+		if w.generation > generation {
+			return w, true
+		}
+	}
+	return ownWrap{}, false
 }
 
 // behind names the nodes that have no wrap of their own of a generation above this one, sorted.
 func (r reached) behind(generation uint32) (out []string) {
 	for _, n := range r.nodes {
-		if r.newest[n.label] > generation {
-			continue
+		if _, ok := r.first(n.label, generation); !ok {
+			out = append(out, r.name(n.label))
 		}
-		out = append(out, cmp.Or(r.names[n.label], n.label))
 	}
 	slices.Sort(out)
 	return out
 }
 
-// reachedBy looks at the generations from the highest one down to least, until every node of the plan is found: the wrap has to be at
-// the address of the node by itself, and to carry the check of a holder of the data key. A generation that this node does not open is
-// passed over, which leaves a node behind and never lets one through.
+// reachedBy looks at the generations from least up, above the lowest one: the wrap of a node has to be at the address of the node by
+// itself, and to carry the check of a holder of the data key. A generation that this node does not open is passed over, which leaves a
+// node behind and never lets one through.
 func (s *Server) reachedBy(ctx context.Context, of owner, g generationItems, least uint32, set recipientSet) (reached, error) {
-	out := reached{names: set.names, newest: map[string]uint32{}}
+	out := reached{names: set.names, own: map[string][]ownWrap{}}
 	for _, r := range set.wrap {
 		if r.node {
 			out.nodes = append(out.nodes, r)
 		}
 	}
-	missing := slices.Clone(out.nodes)
-	for _, h := range slices.Backward(g.sorted) {
-		if least == 0 || h < least || len(missing) == 0 { // with no least generation nothing is retired at all
-			break
+	for _, h := range g.sorted {
+		if least == 0 || h < least || h == g.sorted[0] { // with no least generation nothing is retired at all
+			continue
 		}
 		k := g.all[h]
 		ref := keyRef{tenant: of.tenant, purpose: of.purpose, generation: h, store: of.store, program: of.program}
-		if !k.made() || !slices.ContainsFunc(missing, func(n recipient) bool { _, ok := k.of(ref, n.label, n.label); return ok }) {
+		if !k.made() || !slices.ContainsFunc(out.nodes, func(n recipient) bool { _, ok := k.of(ref, n.label, n.label); return ok }) {
 			continue
 		}
 		key, err := s.openOwn(ctx, ref)
@@ -237,13 +282,11 @@ func (s *Server) reachedBy(ctx context.Context, of owner, g generationItems, lea
 		}
 		genuine := s.genuine(ref, key, k)
 		clear(key)
-		missing = slices.DeleteFunc(missing, func(n recipient) bool {
-			_, ok := genuine.of(ref, n.label, n.label)
-			if ok {
-				out.newest[n.label] = h
+		for _, n := range out.nodes {
+			if it, ok := genuine.of(ref, n.label, n.label); ok {
+				out.own[n.label] = append(out.own[n.label], ownWrap{generation: h, at: it.Wrap.GetMadeAt()})
 			}
-			return ok
-		})
+		}
 	}
 	return out, nil
 }
@@ -268,7 +311,7 @@ func (s *Server) standsInTheWay(r retirement, g generationItems, have reached, g
 	case !s.clockSynced():
 		return connect.CodeFailedPrecondition, reasonClock, ""
 	}
-	from, known := s.waitFrom(g, generation, newest)
+	from, known, _ := s.waitedSince(g, have, generation, newest)
 	switch {
 	case !known:
 		return connect.CodeFailedPrecondition, reasonMadeAt, "generation"
@@ -342,12 +385,16 @@ func (s *Server) ListKeyGenerations(ctx context.Context, req *connect.Request[ke
 		if !retirable {
 			row.Refused, row.RefusedPath = reasonPurpose, "purpose"
 		} else {
-			if from, known := s.waitFrom(have, g, newest); known {
+			from, known, undated := s.waitedSince(have, nodes, g, newest)
+			if known {
 				row.RetirableFrom = timestamppb.New(from.Add(r.wait))
 			}
 			_, row.Refused, row.RefusedPath = s.standsInTheWay(r, have, nodes, g, newest, least, false)
-			if row.Refused == reasonNodes {
+			switch row.Refused {
+			case reasonNodes:
 				row.NodesBehind = nodes.behind(g)
+			case reasonMadeAt:
+				row.NodesBehind = undated
 			}
 		}
 		out.Generations = append(out.Generations, row)
@@ -421,8 +468,13 @@ func (s *Server) RetireKeyGeneration(ctx context.Context, req *connect.Request[k
 	}
 	if code, reason, path := s.standsInTheWay(r, have, nodes, generation, newest, least, m.GetCompromised()); reason != "" {
 		err := refuse(code, reason, path)
-		if reason == reasonNodes {
+		switch reason {
+		case reasonNodes:
 			err = withNodes(err, nodes.behind(generation))
+		case reasonMadeAt:
+			if _, _, undated := s.waitedSince(have, nodes, generation, newest); len(undated) > 0 {
+				err = withNodes(err, undated)
+			}
 		}
 		return nil, err
 	}

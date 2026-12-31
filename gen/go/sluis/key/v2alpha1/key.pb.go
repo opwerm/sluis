@@ -104,14 +104,16 @@ type KeyGeneration struct {
 	Item bool `protobuf:"varint,3,opt,name=item,proto3" json:"item,omitempty"`
 	// The store has a wrap of it for the node that answers, made by a node of the KeyPlan. Whether it opens was not tried.
 	WrappedHere bool `protobuf:"varint,4,opt,name=wrapped_here,json=wrappedHere,proto3" json:"wrapped_here,omitempty"`
-	// When the wait is over, unset when it cannot be told: no higher generation says when it was made, or this one is never retired.
+	// When the wait is over. It counts from the latest of the time of the higher generation and the times at which the nodes of the KeyPlan
+	// made themselves their wrap of it. Unset when it cannot be told: one of these times is missing, or this one is never retired.
 	RetirableFrom *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=retirable_from,json=retirableFrom,proto3" json:"retirable_from,omitempty"`
 	// Why a retirement of it would be refused now, with the reason of the refusal and the field it names; empty when nothing but
 	// values_moved, where the key needs it, is left to say. It is judged without compromised.
 	Refused     string `protobuf:"bytes,6,opt,name=refused,proto3" json:"refused,omitempty"`
 	RefusedPath string `protobuf:"bytes,7,opt,name=refused_path,json=refusedPath,proto3" json:"refused_path,omitempty"`
-	// With refused "nodes": the nodes of the KeyPlan that have no wrap of a higher generation by themselves, by their name in the slot
-	// map, or by the label of their pair when it has none.
+	// With refused "nodes": the nodes of the KeyPlan that have no wrap of a higher generation by themselves. With refused "made-at":
+	// those whose own wrap of it has no time, none when it is the generation that has none. By their name in the slot map, or by the label
+	// of their pair when it has none.
 	NodesBehind   []string `protobuf:"bytes,8,rep,name=nodes_behind,json=nodesBehind,proto3" json:"nodes_behind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -479,10 +481,10 @@ func (x *RetireKeyGenerationResponse) GetNodesBehind() []string {
 	return nil
 }
 
-// NodesBehind is the detail of the refusal "nodes" of a retirement.
+// NodesBehind is the detail of the refusal "nodes" of a retirement, and of "made-at" when nodes are the reason.
 type NodesBehind struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The nodes of the KeyPlan that have no wrap of a higher generation by themselves, named as in KeyGeneration.nodes_behind.
+	// The nodes that the refusal is about, named as in KeyGeneration.nodes_behind.
 	Nodes         []string `protobuf:"bytes,1,rep,name=nodes,proto3" json:"nodes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2423,7 +2425,8 @@ type DataKeyWrap struct {
 	// whatever a wrap holds, and it makes a wrap of its own anew when the check of it is another. A wrap that a node opens
 	// needs no check beside the proof of its maker.
 	Check []byte `protobuf:"bytes,8,opt,name=check,proto3" json:"check,omitempty"`
-	// Of the item of the key itself: when the node that made the key wrote it, by its clock. Unset on a wrap, and on a key that an
+	// When the node that made the item wrote it, by its clock, which the kernel held to be synchronised: of the item of a key, and of the
+	// wrap that a node made for itself, which a later pass dates when it has no time. Unset on a wrap for another, and on an item that an
 	// older release made. The check does not cover it. A retirement waits from it (ADR 0115).
 	MadeAt        *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=made_at,json=madeAt,proto3" json:"made_at,omitempty"`
 	unknownFields protoimpl.UnknownFields

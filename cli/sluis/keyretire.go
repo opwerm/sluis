@@ -96,7 +96,8 @@ type generationOut struct {
 	// Refused and RefusedPath are key@'s reason against a retirement now; empty when only --values-moved, where needed, is left.
 	Refused     string `json:"refused,omitempty"`
 	RefusedPath string `json:"refused_path,omitempty"`
-	// NodesBehind are the nodes of the KeyPlan that have not taken a higher generation, with Refused "nodes".
+	// NodesBehind are the nodes of the KeyPlan that have not taken a higher generation, with Refused "nodes", or that do not say when they
+	// took it, with "made-at".
 	NodesBehind []string `json:"nodes_behind,omitempty"`
 	// Next says in words where the generation stands and what to do.
 	Next string `json:"next"`
@@ -169,6 +170,9 @@ func (a *app) nextOf(k *keySelector, list *keyv2alpha1.ListKeyGenerationsRespons
 	case "wrap":
 		return "this node opens no higher generation at or above least_generations: run the command on another node, or look at key@'s log"
 	case "made-at":
+		if len(row.GetNodesBehind()) > 0 {
+			return "these nodes do not say when they took a newer generation: " + strings.Join(row.GetNodesBehind(), ", ") + ". " + howToDate + orCompromised(list)
+		}
 		return fmt.Sprintf("no higher generation says when it was made: rotate once more (`sluis key rotate %s`), and wait from then", k.flagsOfKey(a.boundary))
 	case "wait":
 		return "wait until " + when(row.GetRetirableFrom()) + orCompromised(list)
@@ -184,6 +188,9 @@ func (a *app) nextOf(k *keySelector, list *keyv2alpha1.ListKeyGenerationsRespons
 // howToCatchUp is what to do about a node that is behind.
 const howToCatchUp = "Each has to run, read the KeyPlan and open the new key (look at key@ there), which it says within a minute or so; " +
 	"a node that is gone for good has to leave the KeyPlan"
+
+// howToDate is what to do about a node whose own wrap has no time.
+const howToDate = "Each writes the time within a minute or so, once its clock is synchronised and it runs this release"
 
 // orCompromised adds the shorter way, for a key that takes it.
 func orCompromised(list *keyv2alpha1.ListKeyGenerationsResponse) string {
@@ -264,7 +271,8 @@ func retireMeans(reason, path string) string {
 	case "wait":
 		return "The wait of this purpose is not over: `sluis key generations` says from when"
 	case "made-at":
-		return "No higher generation says when it was made: rotate once more, and wait from then"
+		return "No higher generation, or a node that is named, says when it was made. For a generation: rotate once more, and wait from then. For a node: it " +
+			"writes the time at a later pass, once its clock is synchronised"
 	case "nodes":
 		return "A node of the KeyPlan has not taken a newer generation and may still seal under this one. " + howToCatchUp
 	case "clock":
@@ -320,7 +328,11 @@ func retireCallError(command, socket string, err error) error {
 		e := retireRefusal(reason, p)
 		var r *refusal
 		if names := nodesBehind(err); len(names) > 0 && errors.As(e, &r) {
-			r.error = fmt.Errorf("%w. Behind: %s", r.error, strings.Join(names, ", "))
+			label := "Behind"
+			if reason == "made-at" {
+				label = "Nodes without a time"
+			}
+			r.error = fmt.Errorf("%w. %s: %s", r.error, label, strings.Join(names, ", "))
 		}
 		return e
 	}

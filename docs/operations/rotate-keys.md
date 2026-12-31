@@ -62,7 +62,7 @@ Have the change reviewed, and deliver it to every node. From now on no node seal
 
 ## 5. Wait
 
-The wait counts from the time the new generation was made. It gives what was sealed under the old one, and every node that still used it, time to end. The waits are at least twice the longest time that a node holds a key in its cache.
+The wait counts from the time the new generation was made, or from the time the last node took it, whichever is later. It gives what was sealed under the old one, and every node that still used it, time to end. The waits are at least twice the longest time that a node holds a key in its cache.
 
 | Key | Wait |
 |---|---|
@@ -87,9 +87,11 @@ generation 2  made 2026-12-31T10:00:00Z
   the newest generation: it stays
 ```
 
-**Every node of the `KeyPlan` has to have taken the new generation,** also one that is switched off. A node that has not may still seal under the old one, and `key generations` names it: `not every node has taken a newer generation yet`. Let it run, read the `KeyPlan` and open the new key, which takes about a minute. A node that is gone for good has to leave the `KeyPlan` ([A stolen board](/security/incident-response/#a-board), for one that was taken).
+**Every node of the `KeyPlan` has to have taken the new generation,** also one that is switched off. A node that has not may still seal under the old one, and `key generations` names it: `not every node has taken a newer generation yet`. Let it run, read the `KeyPlan` and open the new key, which takes about a minute. A node that is gone for good has to leave the `KeyPlan` ([A stolen board](/security/incident-response/#a-board), for one that was taken). **Stop sluis on a node before you take it out of the `KeyPlan`:** one that still runs can seal under the old generation, nothing checks it any more, and what it seals is lost with the retirement.
 
-**The wait does not start again when a node takes the new generation late.** What it sealed until then is under the old one. Run step 3 again after it has caught up. A session or a sign-in that it sealed under the old one ends with the retirement.
+**The wait starts again when a node takes the new generation late,** because what it sealed until then is under the old one. It counts from the latest of the time the new generation was made and the times at which the nodes of the `KeyPlan` took it. A node that joins the `KeyPlan`, or gets a new pair, starts it again too. The list shows the date. Run step 3 again after that date.
+
+A node whose clock was not synchronised then, or that ran an older release, has no time yet: the retirement is refused (`made-at`, and it names the node). It writes the time at a later pass, once its clock is synchronised, and the wait counts from there.
 
 When the wait is over, **run the rewrap of step 3 once more.** A node that had not heard of the new generation can have written under the old one in the meantime. The run must end without an error, under generation 2, with `0 rewrapped`. When it moved something, run it again until it moves nothing.
 
