@@ -196,3 +196,51 @@ func TestNoKeyLeavesWhenAPartOfTheWayFails(t *testing.T) {
 		})
 	}
 }
+
+// verifies: REQ-EXCH-050
+// The limit of a caller is counted by the proven service account, after the token is checked and before policy is asked.
+func TestAProgramThatAsksInALoopIsHeldBack(t *testing.T) {
+	c := newCluster(t)
+	e := newEnv(t, envOptions{trust: c.trust()})
+	e.minter.res = shortKey(time.Hour)
+	token := c.sign(t, "k1", k8sClaims(nil))
+	ask := func(authorization string) *typev2alpha1.HttpReply {
+		t.Helper()
+		r, err := e.askKey("build-cache", authorization)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	// A token that is not good counts for nobody.
+	for range 400 {
+		if r := ask("no-token"); r.GetStatus() != 403 {
+			t.Fatalf("status = %d", r.GetStatus())
+		}
+	}
+	for i := range 300 {
+		if r := ask(token); r.GetStatus() != 200 {
+			t.Fatalf("request %d: status = %d", i+1, r.GetStatus())
+		}
+	}
+	r := ask(token)
+	after := ""
+	for _, h := range r.GetHeaders() {
+		if h.GetName() == "Retry-After" {
+			after = h.GetValue()
+		}
+	}
+	if r.GetStatus() != 429 || after != "1" {
+		t.Fatalf("status = %d, Retry-After = %q", r.GetStatus(), after)
+	}
+	if n := len(e.policy.requests()); n != 300 {
+		t.Errorf("policy was asked %d times", n)
+	}
+	rec := e.lastRecord()
+	if got := get(rec, "metadata", "event_code"); got != "exchange.refused" {
+		t.Errorf("event = %v", got)
+	}
+	if got := get(rec, "status_code"); got != "rate_limit" {
+		t.Errorf("reason = %v", got)
+	}
+}
