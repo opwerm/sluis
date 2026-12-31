@@ -731,3 +731,17 @@ requirements:
     tests: [actors/exchange/internal/exchanged/mint_test.go, actors/exchange/internal/exchanged/keylimit_test.go, actors/entry/tests/edge.rs]
     verification:
       - {kind: integration-test, ref: "a program that asks 301 times at once, and the reply through entry"}
+  - id: REQ-EXCH-051
+    area: EXCH
+    statement: "Where the installation has a mint target, policy MUST refuse a set that holds a permit which leaves the action open and has room for a workload and a mint target."
+    rationale: "A broad rule written for something else would otherwise hand out storage keys without saying so (ADR 0107)."
+    level: MUST
+    source: security-review
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [817]
+    tests: [actors/policy/tests/mint.rs]
+    verification:
+      - {kind: integration-test, ref: "broad permits that are refused with a target and load without one, and narrow ones that load"}
