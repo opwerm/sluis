@@ -1,0 +1,878 @@
+#!/bin/sh
+# Try sluis on one Linux computer (docs/runtimes/trial.md): start the local installation from the images of one release, on
+# this computer only. For trying out, never for real users.
+#
+#   ./sluis-trial up | status | users | code alice|bob | allow ID | disallow ID | logs [service...] | down [--delete-data] [--images]
+#
+# This script runs from the folder of the release file sluis-trial_<version>.tar.gz, which deploy/trial/pack.sh makes from the
+# files of the local installation. It needs sh, the usual base tools, openssl, and Docker Engine 28 or newer with its Compose plugin.
+#
+# Settings, read at the first `up` and then kept in state/settings until `down --delete-data`:
+#   SLUIS_TRIAL_PORT      the port of sluis and its console on 127.0.0.1 (default 9443)
+#   SLUIS_TRIAL_IDP_PORT  the port of the test identity provider on 127.0.0.1 (default 9180)
+#   SLUIS_TRIAL_NAME      the name of the Compose project (default sluis-trial)
+#   SLUIS_TRIAL_SUBNET    the subnet of the project's network (default: Docker's own choice)
+set -eu
+umask 077
+
+here=$(cd "$(dirname "$0")" && pwd)
+state=$here/state
+seed=$state/seed
+
+say() { printf '%s\n' "$*"; }
+die() {
+	printf 'sluis-trial: %s\n' "$*" >&2
+	exit 1
+}
+
+[ -f "$here/VERSION" ] || die "run the script that is inside the unpacked release file sluis-trial_<version>.tar.gz (there is no VERSION beside it)"
+version=$(cat "$here/VERSION")
+
+usage() {
+	cat <<'EOF'
+usage: ./sluis-trial <command>
+
+  up             start sluis on this computer (safe to run again)
+  status         what runs, and the address
+  users          the two made-up users: where their passwords are
+  code NAME      the one-time code of alice or bob, right now
+  allow ID       give the account with that ID of the test identity provider the rights that alice has
+  disallow ID    take back what `allow` gave
+  logs [NAME..]  the logs, of all services or of those named
+  down           stop; the data and the secrets stay, and `up` starts the same trial again
+  down --delete-data   remove everything that `up` made, secrets included
+  down --images        with either: also remove the sluis images that this trial downloaded
+
+For trying sluis out only: no real users but yourself, and an update may lose your data until version 0.1.0.
+EOF
+}
+
+# ---- what the computer needs ------------------------------------------------
+
+need_tools() {
+	missing=
+	for t in docker openssl awk grep sed od tr cut sort sleep sha1sum date; do
+		command -v "$t" >/dev/null 2>&1 || missing="$missing $t"
+	done
+	[ -z "$missing" ] || die "these programs are missing on this computer:$missing"
+}
+
+need_docker() {
+	command -v docker >/dev/null 2>&1 || die "docker is missing: install Docker Engine with its Compose plugin"
+	docker info >/dev/null 2>&1 || die "docker does not answer. Is it running, and may your user use it? (try: docker info)"
+	v=$(docker compose version --short 2>/dev/null) || die "the Compose plugin of docker is missing (try: docker compose version)"
+	v=${v#v}
+	major=${v%%.*}
+	rest=${v#*.}
+	minor=${rest%%.*}
+	case "$major$minor" in '' | *[!0-9]*) die "cannot read the version of docker compose: $v" ;; esac
+	[ "$major" -gt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -ge 25 ]; } || die "docker compose $v is too old: version 2.25 or newer is needed"
+}
+
+# Before Docker Engine 28.0.0, computers on the same network can reach a port that is published on 127.0.0.1
+# (docs.docker.com/engine/network/port-publishing/). It is the version of the server that counts, not of the client.
+need_engine() {
+	v=$(docker version --format '{{.Server.Version}}' 2>/dev/null) || v=
+	why="Before 28, other computers on the same network can reach ports that are published on 127.0.0.1, where the trial listens"
+	major=${v#v}
+	major=${major%%.*}
+	case "$major" in '' | *[!0-9]*) die "cannot read the version of Docker Engine ('docker version' gives '$v'), so this script cannot tell that it is 28 or newer. $why" ;; esac
+	[ "$major" -ge 28 ] || die "Docker Engine $v is too old: version 28 or newer is needed. $why"
+}
+
+# ---- progress ----------------------------------------------------------------
+
+# Beside a command that says nothing for long: `start_progress COMMAND...` runs COMMAND with the seconds gone by every 20
+# seconds, until `stop_progress`. It sleeps a second at a time, so that nothing of it stays behind.
+progress_pid=
+start_progress() {
+	(
+		n=0
+		while kill -0 $$ 2>/dev/null; do
+			sleep 1
+			n=$((n + 1))
+			[ $((n % 20)) -ne 0 ] || "$@" "$n" || true
+		done
+	) &
+	progress_pid=$!
+}
+stop_progress() {
+	[ -n "$progress_pid" ] || return 0
+	kill "$progress_pid" 2>/dev/null || true
+	wait "$progress_pid" 2>/dev/null || true
+	progress_pid=
+}
+
+# ---- one run at a time -------------------------------------------------------
+
+# A folder beside state/, made with mkdir (one caller wins), with the id of the process that made it. A lock that a killed
+# run left behind names no running `sluis-trial`, and the next run takes it over.
+lock=$here/.lock
+take_lock() {
+	if ! mkdir "$lock" 2>/dev/null; then
+		[ -d "$lock" ] || die "cannot write in $here"
+		holder=$(cat "$lock/pid" 2>/dev/null || true)
+		# (the other run may be between making the folder and writing its id)
+		[ -n "$holder" ] || { sleep 2 && holder=$(cat "$lock/pid" 2>/dev/null || true); }
+		busy="another './sluis-trial' run${holder:+ (process $holder)} is changing this trial: wait for it to end, then try again"
+		if [ -n "$holder" ] && grep -q sluis-trial "/proc/$holder/cmdline" 2>/dev/null; then die "$busy"; fi
+		# Left behind. Moving it is one step, so that of two runs that both see it, one takes it.
+		mv "$lock" "$lock.$$" 2>/dev/null || die "$busy"
+		if [ "$(cat "$lock.$$/pid" 2>/dev/null || true)" != "$holder" ]; then
+			mv "$lock.$$" "$lock" 2>/dev/null || true
+			die "$busy"
+		fi
+		rm -rf "$lock.$$"
+		mkdir "$lock" 2>/dev/null || die "$busy"
+	fi
+	printf '%s\n' "$$" >"$lock/pid"
+	trap 'stop_progress; rm -rf "$lock" "$state/fill.sed"' EXIT
+	trap 'exit 129' HUP
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+}
+
+# ---- settings ---------------------------------------------------------------
+
+is_port() {
+	case "$1" in '' | *[!0-9]*) return 1 ;; esac
+	[ "$1" -ge 1024 ] && [ "$1" -le 65535 ]
+}
+
+load_settings() {
+	if [ -f "$state/settings" ]; then
+		# Written by this script alone, with checked values.
+		# shellcheck disable=SC1091
+		. "$state/settings"
+	else
+		port=${SLUIS_TRIAL_PORT:-9443}
+		idp_port=${SLUIS_TRIAL_IDP_PORT:-9180}
+		project=${SLUIS_TRIAL_NAME:-sluis-trial}
+		subnet=${SLUIS_TRIAL_SUBNET:-}
+	fi
+	is_port "$port" || die "SLUIS_TRIAL_PORT must be a port number from 1024 to 65535"
+	is_port "$idp_port" || die "SLUIS_TRIAL_IDP_PORT must be a port number from 1024 to 65535"
+	[ "$port" != "$idp_port" ] || die "the two ports must differ"
+	case "$project" in '' | [!a-z0-9]* | *[!a-z0-9_-]*) die "SLUIS_TRIAL_NAME must be lower-case letters, digits, '-' and '_'" ;; esac
+	case "$subnet" in *[!0-9./]*) die "SLUIS_TRIAL_SUBNET must be an IPv4 subnet such as 10.20.30.0/24" ;; esac
+}
+
+console_url() { printf 'https://sluis-console.dev.localhost:%s/' "$port"; }
+issuer_url() { printf 'https://sluis.dev.localhost:%s' "$port"; }
+
+# ---- ours, and nobody else's -------------------------------------------------
+
+# Everything that Docker holds under the project's name: `kind name` lines.
+leftovers() {
+	f="label=com.docker.compose.project=$project"
+	docker ps --all --filter "$f" --format 'container {{.Names}}'
+	docker volume ls --filter "$f" --format 'volume {{.Name}}'
+	docker network ls --filter "$f" --format 'network {{.Name}}'
+}
+
+# Refuses a project that holds things which another folder made: this script removes only what it made itself.
+not_foreign() {
+	dirs=$(docker ps --all --filter "label=com.docker.compose.project=$project" --format '{{.Label "com.docker.compose.project.working_dir"}}' | sort -u)
+	if [ -n "$dirs" ] && [ "$dirs" != "$here/deploy/local" ]; then
+		die "a Compose project named '$project' is already there and was not made by this folder (it was made from: $dirs). Nothing was touched. Run its own 'down' there, or set SLUIS_TRIAL_NAME to another name"
+	fi
+	# After a plain `down` only volumes are left, and one of them says which folder made them.
+	other=$(docker volume ls -q --filter "label=com.docker.compose.project=$project" --filter "label=id.sluis.trial.state")
+	[ -z "$other" ] || other=$(docker volume inspect --format '{{index .Labels "id.sluis.trial.state"}}' "$other")
+	[ -z "$other" ] || [ "$other" = "$state" ] || die "the data of the project '$project' was made by another folder (state: $other). Nothing was touched. Run './sluis-trial down --delete-data' there, or set SLUIS_TRIAL_NAME to another name"
+}
+
+# The projects that this folder made, by Docker's own labels: for when state/ is gone and the containers or volumes are not.
+made_here() {
+	{
+		docker ps --all --filter "label=com.docker.compose.project.working_dir=$here/deploy/local" --format '{{.Label "com.docker.compose.project"}}'
+		docker volume ls -q --filter "label=id.sluis.trial.state=$state" | while read -r v; do
+			docker volume inspect --format '{{index .Labels "com.docker.compose.project"}}' "$v"
+		done
+	} | sort -u
+}
+
+own_or_nothing() {
+	not_foreign
+	if [ ! -f "$state/settings" ] && [ -n "$(leftovers)" ]; then
+		[ -z "$(made_here)" ] || die "Docker still holds what this folder made, and the folder state/ is gone. Run './sluis-trial down --delete-data', then 'up' again"
+		die "Docker already holds things of a project named '$project', and this folder has no record of making them. Nothing was touched. If another folder of the trial kept its data, run './sluis-trial down --delete-data' there; or set SLUIS_TRIAL_NAME to another name"
+	fi
+}
+
+# Removes every container, volume and network of the project by its label, when there are no settings to run compose with.
+remove_project() {
+	f="label=com.docker.compose.project=$project"
+	{
+		docker ps -aq --filter "$f" | xargs -r docker rm --force --volumes
+		docker volume ls -q --filter "$f" | xargs -r docker volume rm
+		docker network ls -q --filter "$f" | xargs -r docker network rm
+	} >/dev/null || die "Docker could not remove all of the project '$project'; run it again"
+}
+
+# ---- compose ----------------------------------------------------------------
+
+# Every image of the release by its digest, from the release's own list.
+pin_images() {
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		case "$line" in *:"$version"@sha256:*) ;; *) die "release-images.txt: '$line' is not an image of version $version with its digest" ;; esac
+		name=${line%%@*}
+		name=${name%:*}
+		name=$(printf '%s' "${name##*/}" | tr - _)
+		case "$name" in '' | *[!a-z0-9_]*) die "release-images.txt: '$line' has no usable name" ;; esac
+		eval "SLUIS_IMAGE_$name=\$line"
+		# shellcheck disable=SC2163 # the variable's name is in $name
+		export "SLUIS_IMAGE_$name"
+	done <"$here/release-images.txt"
+	# shellcheck disable=SC2013 # one word a line
+	for var in $(grep -o 'SLUIS_IMAGE_[A-Za-z0-9_]*' "$here/deploy/local/compose.release.yaml" | sort -u); do
+		[ "$var" != SLUIS_IMAGE_PREFIX ] || continue
+		eval "val=\${$var:-}"
+		[ -n "$val" ] || die "release-images.txt does not pin $var"
+	done
+}
+
+compose() {
+	net=
+	[ ! -f "$state/network.yaml" ] || net=$state/network.yaml
+	docker compose -p "$project" \
+		-f "$here/deploy/local/compose.yaml" \
+		-f "$here/deploy/local/compose.release.yaml" \
+		-f "$here/deploy/trial/compose.trial.yaml" \
+		-f "$here/deploy/trial/compose.idp.yaml" \
+		${net:+-f "$net"} \
+		"$@"
+}
+
+compose_env() {
+	pin_images
+	unset COMPOSE_PROFILES COMPOSE_FILE COMPOSE_PROJECT_NAME
+	SLUIS_LOCAL_SEED=$seed
+	SLUIS_CONSOLE_BUNDLE=$here/console
+	SLUIS_UPSTREAM_TARGET=keycloak:8080
+	TRIAL_PORT=$port
+	TRIAL_IDP_PORT=$idp_port
+	TRIAL_STATE=$state
+	TRIAL_IDP_ADMIN_PASSWORD=$(cat "$state/idp-admin-password" 2>/dev/null || true)
+	export SLUIS_LOCAL_SEED SLUIS_CONSOLE_BUNDLE SLUIS_UPSTREAM_TARGET TRIAL_PORT TRIAL_IDP_PORT TRIAL_STATE TRIAL_IDP_ADMIN_PASSWORD
+}
+
+# ---- secrets, made fresh at the first start ----------------------------------
+
+rand_hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
+rand_uuid() {
+	h=$(rand_hex 16)
+	printf '%s-%s-4%s-8%s-%s' "$(echo "$h" | cut -c1-8)" "$(echo "$h" | cut -c9-12)" "$(echo "$h" | cut -c14-16)" "$(echo "$h" | cut -c18-20)" "$(echo "$h" | cut -c21-32)"
+}
+
+# A certificate authority for this folder, whose key is deleted as soon as it has signed the one certificate of this trial.
+# The authority is limited to names under `localhost` and the address 127.0.0.1.
+make_certificates() {
+	d=$state/ca
+	mkdir -p "$d" "$seed/ca"
+	cat >"$d/ca.cnf" <<'EOF'
+[req]
+distinguished_name = dn
+x509_extensions = ca
+prompt = no
+[dn]
+O = sluis trial, this computer only
+CN = sluis trial CA
+[ca]
+basicConstraints = critical, CA:TRUE, pathlen:0
+keyUsage = critical, keyCertSign
+subjectKeyIdentifier = hash
+nameConstraints = critical, permitted;DNS:localhost, permitted;IP:127.0.0.1/255.255.255.255
+[leaf_req]
+distinguished_name = leaf_dn
+prompt = no
+[leaf_dn]
+O = sluis trial, this computer only
+CN = sluis.dev.localhost
+[leaf]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature
+extendedKeyUsage = serverAuth
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+subjectAltName = DNS:sluis.dev.localhost, DNS:sluis-audit.dev.localhost, DNS:sluis-console.dev.localhost
+EOF
+	{
+		openssl req -x509 -config "$d/ca.cnf" -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -sha384 -days 30 -keyout "$d/ca.key" -out "$d/ca.pem"
+		openssl req -new -config "$d/ca.cnf" -section leaf_req -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -sha384 -keyout "$seed/ca/leaf.key" -out "$d/leaf.csr"
+		openssl x509 -req -in "$d/leaf.csr" -CA "$d/ca.pem" -CAkey "$d/ca.key" -set_serial "0x7$(rand_hex 15)" -sha384 -days 30 -extfile "$d/ca.cnf" -extensions leaf -out "$d/leaf.pem"
+	} >"$d/openssl.log" 2>&1 || die "openssl could not make the certificates: $(tail -5 "$d/openssl.log")"
+	rm -f "$d/ca.key" "$d/leaf.csr"
+	cat "$d/leaf.pem" "$d/ca.pem" >"$seed/ca/leaf.pem"
+	cp "$d/ca.pem" "$seed/ca/ca.pem"
+	cp "$d/ca.pem" "$state/ca.pem"
+}
+
+# fill FILE: the placeholders of a source of the release file, filled with the values of this run.
+fill() {
+	sed -e "s/__PORT__/$port/g" -e "s/__IDP_PORT__/$idp_port/g" \
+		-e "s/{{sub:alice}}/$(cat "$state/sub-alice")/g" -e "s/{{sub:bob}}/$(cat "$state/sub-bob")/g" \
+		-e "s/__SUB_ALICE__/$(cat "$state/sub-alice")/g" -e "s/__SUB_BOB__/$(cat "$state/sub-bob")/g" \
+		"$1"
+}
+
+# The plain config documents, `<name>.jws` as the file driver reads them. With a pair of key@ (state/node), the KeyPlan lists it.
+seed_config() {
+	mkdir -p "$seed/config"
+	for f in "$here"/config/*; do
+		n=${f##*/}
+		fill "$f" >"$seed/config/${n%.*}.jws"
+	done
+	if [ -f "$state/node" ]; then
+		read -r label pair <"$state/node"
+		sed "s|\"recipients\": \[\]|\"recipients\": [\"$label\"], \"node_keys\": [\"$pair\"]|" "$here/config/key-plan.json" >"$seed/config/key-plan.jws"
+		grep -q "$label" "$seed/config/key-plan.jws" || die "the KeyPlan of this release file has no empty list of recipients"
+	fi
+	# The accounts that `allow` named: each gets every right that alice has, by a copy of each rule of hers in the policy.
+	if [ -f "$state/allowed" ]; then
+		alice=$(cat "$state/sub-alice")
+		# (sh has no local variables: not `id`, which the caller uses)
+		while read -r who; do
+			awk -v RS= -v ORS='\n\n' -v alice="workforce/$alice" -v who="workforce/$who" -v name="$who" '
+				index($0, "@id(\"bind-alice-") && index($0, alice) {
+					gsub(/@id\("bind-alice-/, "@id(\"trial-allow-" name "-"); gsub(alice, who)
+					# the rule alone, without the comment above it
+					sub(/^.*\n@id/, "@id"); print
+				}' "$seed/config/policy.jws" >"$state/allow.rules"
+			[ -s "$state/allow.rules" ] || die "the policy of this release file has no rule of alice to copy"
+			{ echo; cat "$state/allow.rules"; } >>"$seed/config/policy.jws"
+		done <"$state/allowed"
+		rm -f "$state/allow.rules"
+	fi
+	if grep -l -e '{{sub:' -e '__[A-Z_]*__' "$seed"/config/*.jws >/dev/null; then
+		die "a config document kept a placeholder"
+	fi
+}
+
+prepare() {
+	say "making the certificates, the keys and the users of this run (all new, nothing is fixed)"
+	mkdir -p "$state" "$seed/credentials/store"
+	make_certificates
+	for u in alice bob; do
+		rand_uuid >"$state/sub-$u"
+		rand_hex 12 >"$state/password-$u"
+		rand_hex 10 >"$state/totp-$u" # the key of the one-time password, as Keycloak keeps it
+	done
+	rand_hex 24 >"$state/upstream-secret"
+	rand_hex 16 >"$state/idp-admin-password"
+
+	printf '%s' "$(cat "$state/upstream-secret")" >"$seed/credentials/store/upstream-secret--workforce"
+	# shellcheck disable=SC2013 # words
+	for c in $(cat "$here/clients"); do
+		printf '%s' "$(rand_hex 32)" >"$seed/credentials/store/installation-client-secret--$c"
+	done
+
+	seed_config
+	cp "$here/bootstrap.yaml" "$seed/bootstrap.yaml"
+	fill "$here/Caddyfile" >"$state/Caddyfile"
+
+	# The realm of the test identity provider, with this run's secrets and user ids. The secrets reach sed in a file that
+	# only this user reads: an argument of a program shows in the process list to every user of the computer.
+	mkdir -p "$state/idp"
+	: >"$state/fill.sed"
+	chmod 0600 "$state/fill.sed"
+	{
+		printf 's/__SLUIS_LOCAL_CLIENT_SECRET__/%s/\n' "$(cat "$state/upstream-secret")"
+		printf 's/__ALICE_PASSWORD__/%s/\n' "$(cat "$state/password-alice")"
+		printf 's/__ALICE_TOTP_RAW__/%s/\n' "$(cat "$state/totp-alice")"
+		printf 's/__BOB_PASSWORD__/%s/\n' "$(cat "$state/password-bob")"
+		printf 's/__BOB_TOTP_RAW__/%s/\n' "$(cat "$state/totp-bob")"
+	} >"$state/fill.sed" # (printf is the shell's own: no process shows its arguments)
+	fill "$here/idp/realm.json" | sed -f "$state/fill.sed" >"$state/idp/realm.json"
+	rm -f "$state/fill.sed"
+	write_users
+	# Containers that run as other users read these two; the folder above them stays closed to other users of the computer.
+	chmod 0644 "$state/Caddyfile" "$state/idp/realm.json"
+}
+
+# base32_of TEXT (RFC 4648), for a text whose length is a multiple of 5, as the keys of the one-time passwords are. In the
+# shell, because not every Linux has a `base32` program.
+base32_of() {
+	rest=$1
+	alphabet=ABCDEFGHIJKLMNOPQRSTUVWXYZ234567
+	while [ -n "$rest" ]; do
+		group=0
+		for _ in 1 2 3 4 5; do
+			c=${rest%"${rest#?}"}
+			rest=${rest#?}
+			group=$((group * 256 + $(printf '%d' "'$c")))
+		done
+		for shift in 35 30 25 20 15 10 5 0; do
+			printf '%s' "$alphabet" | cut -c$(((group >> shift) % 32 + 1)) | tr -d '\n'
+		done
+	done
+}
+
+write_users() {
+	{
+		say "The made-up users of this trial. Made at its first start and kept until 'down --delete-data'. They exist in the test"
+		say "identity provider only."
+		say ""
+		for u in alice bob; do
+			secret=$(base32_of "$(cat "$state/totp-$u")")
+			say "user name:      $u"
+			say "password:       $(cat "$state/password-$u")"
+			say "one-time code:  ./sluis-trial code $u"
+			say "                or add to an authenticator app: otpauth://totp/sluis-trial:$u?secret=$secret&issuer=sluis-trial"
+			say ""
+		done
+		say "alice may use the console. bob may not: signing in as bob shows a refusal."
+		say ""
+		say "The test identity provider's own administrator: admin / $(cat "$state/idp-admin-password") at http://127.0.0.1:$idp_port/"
+	} >"$state/users.txt"
+}
+
+# ---- the one-time code (RFC 6238, HMAC-SHA1, 30 seconds, 6 digits) -----------
+
+# shellcheck disable=SC2059 # the format is the octal escape of one byte
+byte() { printf "\\$(printf '%03o' "$1")"; }
+
+# pad KEY XOR: the 64 bytes of the key, each xored.
+pad() {
+	rest=$1
+	i=0
+	while [ "$i" -lt 64 ]; do
+		if [ -n "$rest" ]; then
+			c=${rest%"${rest#?}"}
+			rest=${rest#?}
+			b=$(printf '%d' "'$c")
+		else
+			b=0
+		fi
+		byte $((b ^ $2))
+		i=$((i + 1))
+	done
+}
+
+hex_bytes() {
+	h=$1
+	while [ -n "$h" ]; do
+		p=${h%"${h#??}"}
+		h=${h#??}
+		byte $((0x$p))
+	done
+}
+
+# totp KEY TIME
+totp() {
+	counter=$(($2 / 30))
+	inner=$({
+		pad "$1" 54
+		for s in 56 48 40 32 24 16 8 0; do byte $(((counter >> s) & 255)); done
+	} | sha1sum | cut -c1-40)
+	mac=$({
+		pad "$1" 92
+		hex_bytes "$inner"
+	} | sha1sum | cut -c1-40)
+	off=$((0x$(echo "$mac" | cut -c40)))
+	word=$(echo "$mac" | cut -c$((off * 2 + 1))-$((off * 2 + 8)))
+	printf '%06d\n' $(((0x$word & 0x7fffffff) % 1000000))
+}
+
+# ---- commands ----------------------------------------------------------------
+
+# key@'s own check, in its container, with the flags it serves with: it prints its public pair.
+key_check() {
+	id=$(compose ps -q key)
+	[ -n "$id" ] || return 1
+	old_ifs=$IFS
+	args=$(docker inspect --format '{{range .Config.Cmd}}{{println .}}{{end}}' "$id")
+	IFS='
+'
+	set -f
+	# shellcheck disable=SC2086
+	set -- $args
+	set +f
+	IFS=$old_ifs
+	shift # "serve"
+	compose exec -T key /usr/libexec/sluis/actors/key check "$@"
+}
+report_line() { printf '%s\n' "$1" | sed -n "s/^$2: //p"; }
+
+report_parts() {
+	total=$(compose config --services 2>/dev/null | grep -vxc init)
+	ready=$(compose ps --all --format '{{.Service}} {{.State}} {{.Health}}' 2>/dev/null |
+		awk '$1 != "init" && $2 == "running" && ($3 == "" || $3 == "healthy") { n++ } END { print n + 0 }')
+	say "waiting: $ready of $total parts are ready"
+}
+
+up_once() {
+	start_progress report_parts
+	rc=0
+	compose up -d --wait --wait-timeout 300 "$@" >"$state/up.log" 2>&1 || rc=$?
+	stop_progress
+	return "$rc"
+}
+
+# Starts the services and waits until they are healthy. After a restart of the computer Docker starts containers in no order,
+# and one that started too early may be slow to come round: then everything is stopped and started once more, in order.
+wait_up() {
+	up_once "$@" && return 0
+	if ! grep -q -e 'port is already allocated' -e 'address already in use' "$state/up.log"; then
+		say "not every part came up; stopping them all and starting once more"
+		compose stop --timeout 20 >>"$state/down.log" 2>&1 || true
+		up_once "$@" && return 0
+	fi
+	tail -30 "$state/up.log" >&2
+	if grep -q -e 'port is already allocated' -e 'address already in use' "$state/up.log"; then
+		die "a port is taken on this computer. Run './sluis-trial down --delete-data', then set SLUIS_TRIAL_PORT or SLUIS_TRIAL_IDP_PORT to a free port and run 'up' again"
+	fi
+	die "the start failed. See './sluis-trial status' and './sluis-trial logs', then './sluis-trial down'"
+}
+
+pulled=$here/.pulled
+
+report_pull() { say "  still downloading $1 ($2 seconds)"; }
+
+# Downloads the images that this computer does not hold yet, one by one, and says which.
+fetch_images() {
+	want=$(compose config --images 2>"$state/pull.log" | sort -u)
+	[ -n "$want" ] || { tail -20 "$state/pull.log" >&2; die "the list of images could not be read"; }
+	missing=
+	total=0
+	for ref in $want; do
+		docker image inspect "$ref" >/dev/null 2>&1 && continue
+		missing="$missing $ref"
+		total=$((total + 1))
+	done
+	[ "$total" -gt 0 ] || return 0
+	say "downloading $total images (only those that this computer does not have yet)"
+	n=0
+	for ref in $missing; do
+		n=$((n + 1))
+		name=${ref%%@*}
+		name=${name##*/}
+		say "  $n of $total: ${name%:*}"
+		start_progress report_pull "${name%:*}"
+		docker pull --quiet "$ref" >"$state/pull.log" 2>&1 || { tail -20 "$state/pull.log" >&2; die "the images could not be downloaded"; }
+		stop_progress
+		# What this trial downloaded, beside state/: `down --images` removes of these only, also after state/ is gone.
+		printf '%s\n' "$ref" >>"$pulled"
+	done
+}
+
+# The second half of a first start: key@ made its pair when it started; the KeyPlan must list it before anything gets a data key.
+list_pair() {
+	report=
+	n=0
+	while [ "$n" -lt 60 ]; do
+		report=$(key_check 2>/dev/null || true)
+		[ -z "$(report_line "$report" "pair label")" ] || break
+		n=$((n + 1))
+		sleep 1
+	done
+	label=$(report_line "$report" "pair label")
+	pair=$(report_line "$report" "pair public key")
+	case "$label" in '' | *[!a-z2-7]*) die "key@ gave no pair; see './sluis-trial logs key'" ;; esac
+	case "$pair" in '' | *[!A-Za-z0-9_-]*) die "key@ gave no pair; see './sluis-trial logs key'" ;; esac
+	printf '%s %s\n' "$label" "$pair" >"$state/node"
+	seed_config
+	chmod 0644 "$seed"/config/*.jws
+	compose run --rm --no-deps -T init >>"$state/up.log" 2>&1 || die "the config could not be put in place; see $state/up.log"
+}
+
+wait_listed() {
+	n=0
+	while [ "$n" -lt 90 ]; do
+		report=$(key_check 2>/dev/null || true)
+		[ "$(report_line "$report" "pair listed")" != true ] || return 0
+		n=$((n + 1))
+		sleep 1
+	done
+	die "key@ does not see its pair in the KeyPlan; see './sluis-trial logs store key'"
+}
+
+# The indexer of the audit log needs the public key of the log, which the writer prints when it starts.
+publish_vkey() {
+	vk=
+	n=0
+	while [ "$n" -lt 60 ]; do
+		vk=$(compose logs --no-color writer 2>&1 | grep -o '"verifier_key":"[^"]*"' | tail -1 | cut -d'"' -f4 || true)
+		[ -z "$vk" ] || break
+		n=$((n + 1))
+		sleep 1
+	done
+	[ -n "$vk" ] || die "the audit writer printed no key; see './sluis-trial logs writer'"
+	compose run --rm --no-deps -T -e SLUIS_AUDIT_VERIFIER_KEY="$vk" init >>"$state/up.log" 2>&1 || die "the audit key could not be put in place; see $state/up.log"
+}
+
+print_next() {
+	cat <<EOF
+
+sluis $version is running on this computer. For trying out only.
+
+  console   $(console_url)
+  issuer    $(issuer_url)
+  users     alice and bob; their passwords are in $state/users.txt
+
+Sign in now, in a browser on this computer:
+
+  1. Open $(console_url)
+     The browser warns about the certificate, because it was made for this trial only. Choose "Advanced" and go on.
+  2. Choose "Sign in" on the console's page. The browser warns once more, for the sign-in address: go on.
+  3. You arrive at the test identity provider. User name: alice. Password: see the file above.
+  4. It asks for a one-time code. Run:  ./sluis-trial code alice
+
+Stop and keep the data:        ./sluis-trial down
+Remove everything, secrets too: ./sluis-trial down --delete-data
+EOF
+}
+
+cmd_up() {
+	need_tools
+	need_docker
+	need_engine
+	take_lock
+	load_settings
+	own_or_nothing
+	if [ ! -f "$state/prepared" ]; then
+		# The record of the settings comes first, so that `down` can remove whatever a start that was cut off had made.
+		rm -rf "$state"
+		mkdir -p "$state"
+		printf 'port=%s\nidp_port=%s\nproject=%s\nsubnet=%s\n' "$port" "$idp_port" "$project" "$subnet" >"$state/settings"
+		prepare
+		[ -z "$subnet" ] || printf 'networks:\n  default:\n    ipam:\n      config:\n        - subnet: %s\n' "$subnet" >"$state/network.yaml"
+		: >"$state/prepared"
+	else
+		say "this folder has a run already; starting what is not running (settings and secrets stay)"
+	fi
+	chmod -R a+rX "$here/console" "$here/tests" "$here/deploy"
+	chmod 0755 "$state/idp"
+	compose_env
+	fetch_images
+	say "starting release $version; this takes one to three minutes"
+	# key@ first, also when its pair is listed already: after a `down` there is no container to ask.
+	wait_up key
+	[ -f "$state/node" ] || list_pair
+	wait_listed
+	# The indexer of the audit log starts after it has the log's public key, which the writer makes at its first start.
+	if [ -f "$state/vkey-published" ]; then
+		wait_up
+		publish_vkey
+	else
+		wait_up --scale indexer=0
+		publish_vkey
+		: >"$state/vkey-published"
+		wait_up
+	fi
+	print_next
+}
+
+need_run() {
+	need_tools
+	load_settings
+	[ -f "$state/prepared" ] || die "nothing was started from this folder; run './sluis-trial up'"
+}
+
+cmd_status() {
+	need_tools
+	need_docker
+	load_settings
+	if [ ! -f "$state/prepared" ]; then
+		say "nothing is running from this folder (start with './sluis-trial up')"
+		[ -f "$state/settings" ] || [ -z "$(made_here)" ] || say "Docker still holds what this folder made before: './sluis-trial down --delete-data' removes it."
+		return 0
+	fi
+	own_or_nothing
+	compose_env
+	compose ps --all --format 'table {{.Service}}\t{{.Status}}'
+	say ""
+	# (`init` puts the files in place and ends)
+	parts=$(compose ps --all --format '{{.Service}} {{.State}} {{.Health}}')
+	down=$(printf '%s\n' "$parts" | awk '$1 != "" && $1 != "init" && ($2 != "running" || $3 == "unhealthy") { print $1 }' | sort | tr '\n' ' ')
+	if [ -z "$parts" ]; then
+		say "The trial is stopped. Run './sluis-trial up' to start it."
+		say ""
+	elif [ -n "$down" ]; then
+		say "NOT RUNNING or not healthy: ${down% }"
+		say "Run './sluis-trial up'."
+		say ""
+	fi
+	say "console $(console_url)"
+	say "issuer  $(issuer_url)"
+	say "users   $state/users.txt"
+}
+
+cmd_logs() {
+	need_run
+	need_docker
+	own_or_nothing
+	compose_env
+	compose logs --no-color --tail 200 "$@"
+}
+
+# The start of `allow` and `disallow`: the trial runs, and the ID has the shape of one.
+change_account() {
+	need_tools
+	need_docker
+	take_lock
+	need_run
+	own_or_nothing
+	id=${2:-}
+	case "$id" in
+	????????-????-????-????-????????????) ;;
+	*) die "usage: ./sluis-trial $1 ID   (the ID is the field 'ID' of the user in the test identity provider)" ;;
+	esac
+	case "$id" in *[!0-9a-f-]*) die "an ID holds digits, the letters a to f and '-' only" ;; esac
+	compose_env
+	[ -n "$(compose ps -q store)" ] || die "the trial is not running; run './sluis-trial up'"
+}
+
+report_wait() { say "waiting: $1 of 45 seconds"; }
+
+# Puts the policy with the accounts of state/allowed in place and waits until sluis has read it.
+apply_rules() {
+	seed_config
+	chmod 0644 "$seed"/config/*.jws
+	compose run --rm --no-deps -T init >>"$state/up.log" 2>&1 || die "the rule could not be put in place; see $state/up.log"
+	say "written. Waiting 45 seconds for sluis to read it (it reads its configuration every 30 seconds)..."
+	start_progress report_wait
+	sleep 45
+	stop_progress
+}
+
+# Gives an account of the test identity provider, one of a provider that a person added too, the rights that alice has.
+cmd_allow() {
+	change_account allow "${1:-}"
+	grep -qx -e "$id" "$state/allowed" 2>/dev/null || printf '%s\n' "$id" >>"$state/allowed"
+	apply_rules
+	say "the account $id has the rights of alice. Sign in again."
+}
+
+cmd_disallow() {
+	change_account disallow "${1:-}"
+	grep -qx -e "$id" "$state/allowed" 2>/dev/null || die "'allow' gave the account $id nothing; nothing was changed"
+	grep -vx -e "$id" "$state/allowed" >"$state/allowed.new" || true
+	mv "$state/allowed.new" "$state/allowed"
+	apply_rules
+	say "the account $id no longer has the rights of alice. A sign-in that it has open may keep working until it ends."
+}
+
+# `down` when state/ has no settings: what Docker's labels show that this folder made, and nothing else.
+down_without_settings() {
+	found=$(made_here)
+	if [ -z "$found" ]; then
+		say "this folder has made nothing that Docker still holds: nothing to remove"
+		return 0
+	fi
+	for project in $found; do
+		not_foreign
+		if [ -z "$delete" ]; then
+			say "the folder state/ is gone, and Docker still holds the project '$project' that this folder made."
+			say "'./sluis-trial down --delete-data' removes it."
+			continue
+		fi
+		say "removing:"
+		leftovers | sed 's/^/  /'
+		remove_project
+		left=$(leftovers)
+		[ -z "$left" ] || die "these were not removed: $left"
+	done
+	[ -z "$delete" ] || { rm -rf "$state" && say "removed."; }
+}
+
+# Only the sluis images that this trial downloaded: one that was on the computer before stays.
+remove_images() {
+	say "removing the sluis images that this trial downloaded:"
+	kept=
+	found=
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		# By digest, so that only the image of this release goes. An image that another container uses stays.
+		grep -qF -e "@${line##*@}" "$pulled" 2>/dev/null || continue
+		ref=${line%%@*}
+		ref="${ref%:*}@${line##*@}"
+		docker image inspect "$ref" >/dev/null 2>&1 || continue
+		found=1
+		if docker image rm "$ref" >/dev/null 2>&1; then
+			say "  $ref"
+		else
+			say "  kept (in use): $ref"
+			kept="$kept $line"
+		fi
+	done <"$here/release-images.txt"
+	[ -n "$found" ] || say "  none. Images that were on this computer before stay."
+	rm -f "$pulled"
+	for line in $kept; do printf '%s\n' "$line" >>"$pulled"; done
+}
+
+cmd_down() {
+	images=
+	delete=
+	for a in "$@"; do
+		case "$a" in
+		--images) images=1 ;;
+		--delete-data) delete=1 ;;
+		*) die "down takes --delete-data and --images" ;;
+		esac
+	done
+	need_tools
+	need_docker
+	take_lock
+	load_settings
+	if [ ! -f "$state/settings" ]; then
+		down_without_settings
+	else
+		own_or_nothing
+		compose_env
+		things=$(leftovers)
+		[ -n "$delete" ] || things=$(printf '%s\n' "$things" | grep -v '^volume ' || true)
+		if [ -n "$things" ]; then
+			say "removing:"
+			printf '%s\n' "$things" | sed '/^$/d; s/^/  /'
+		fi
+		if [ -n "$delete" ]; then
+			say "  folder $state (certificate, passwords, keys of this run)"
+			compose down --volumes --remove-orphans --timeout 20 >"$state/down.log" 2>&1 || { tail -20 "$state/down.log" >&2; die "docker compose down failed; the state is kept, run it again"; }
+			left=$(leftovers)
+			[ -z "$left" ] || die "these were not removed: $left"
+			rm -rf "$state"
+			say "removed. If you added the certificate authority of this trial to a browser, remove it there too (\"sluis trial CA\")."
+		else
+			compose down --remove-orphans --timeout 20 >"$state/down.log" 2>&1 || { tail -20 "$state/down.log" >&2; die "docker compose down failed; run it again"; }
+			say "stopped. The data, the passwords and the keys are kept, in Docker volumes and in $state."
+			say "'./sluis-trial up' starts the same trial again; './sluis-trial down --delete-data' removes it all."
+		fi
+	fi
+	if [ -n "$images" ]; then
+		remove_images
+	elif [ -n "$delete" ]; then
+		say "The downloaded images stay (to remove the sluis ones too, add --images)."
+	fi
+	[ -z "$delete$images" ] || say "The images of the other programs it uses (Keycloak, Caddy, Alpine, socat) stay."
+}
+
+case "${1:-help}" in
+up) cmd_up ;;
+status) cmd_status ;;
+logs)
+	shift
+	cmd_logs "$@"
+	;;
+users)
+	need_run
+	cat "$state/users.txt"
+	;;
+code)
+	need_run
+	case "${2:-}" in alice | bob) ;; *) die "usage: ./sluis-trial code alice|bob" ;; esac
+	totp "$(cat "$state/totp-$2")" "$(date +%s)"
+	;;
+allow) cmd_allow "${2:-}" ;;
+disallow) cmd_disallow "${2:-}" ;;
+down)
+	shift
+	cmd_down "$@"
+	;;
+help | -h | --help) usage ;;
+*)
+	usage >&2
+	exit 2
+	;;
+esac
