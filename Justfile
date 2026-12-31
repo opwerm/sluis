@@ -1616,7 +1616,7 @@ local-cli-smoke:
 
 # The smoke of the key-value store against the running local installation (`just local-up` first, with the identity
 # provider of `just local-idp`): alice signs in and runs each command of `sluis kv` on a secret of the store `dev`; in between
-# root starts a new generation of the key of the store with `sluis key rotate`, and the values are rewrapped and read back. The
+# root starts a new generation of the key of the store with `sluis key rotate`, and the values are rewrapped and read back; the generations are listed and a dry run of a retirement is refused. The
 # records are found in the audit log and `sluis audit verify` checks the log. Each run leaves the key one generation more.
 # Exits non-zero on any failure. Needs Docker.
 local-kv-smoke:

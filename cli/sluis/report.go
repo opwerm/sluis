@@ -32,6 +32,9 @@ type result struct {
 	Persons *personsOut `json:"persons,omitempty"`
 	// Rotate is what `key rotate` reports.
 	Rotate *rotateOut `json:"rotate,omitempty"`
+	// Generations and Retire are what `key generations` and `key retire` report.
+	Generations *generationsOut `json:"generations,omitempty"`
+	Retire      *retireOut      `json:"retire,omitempty"`
 	// ExecCredential, Kubeconfig and AWS are the documents of `kube`, `kubeconfig` and `aws`, which text output prints
 	// alone.
 	ExecCredential *execCredential `json:"exec_credential,omitempty"`

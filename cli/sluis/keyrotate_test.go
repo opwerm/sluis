@@ -38,6 +38,12 @@ func (f *fakeRotation) RotateStoreKey(_ context.Context, req *connect.Request[ke
 
 func serveRotation(t *testing.T, f *fakeRotation) string {
 	t.Helper()
+	return serveKeyAdminStandIn(t, f)
+}
+
+// serveKeyAdminStandIn serves a stand-in for key@'s admin service on a socket of its own.
+func serveKeyAdminStandIn(t *testing.T, f keyv2alpha1connect.KeyAdminServiceHandler) string {
+	t.Helper()
 	dir, err := os.MkdirTemp("", "k")
 	if err != nil {
 		t.Fatal(err)

@@ -55,6 +55,8 @@ The CLI owns no mechanics that a neighbour owns. The card driver behind `sluis n
 | `sluis key revoke --node NODE --reason REASON [--confirm-node NODE] [--even-if-keys-are-lost] [--kid KID ...] [--out FILE] [--socket PATH] [--issuer URL] [--entry-socket PATH] [--wait DURATION]` | The KeyPlan and the data key wraps, through key@ on the node it runs on; the issuer's discovery document and key set, and `entry`'s | The revocations of the node's keys and of its pair, through key@; the declaration to `FILE` | 0, 1, 2, 3, 5 |
 | `sluis key revoke --check (--declaration FILE \| --kid KID ...) [--issuer URL] [--entry-socket PATH] [--wait DURATION]` | The declaration file or the keys; the issuer's discovery document and key set, and `entry`'s | Whether the keys left the key sets; nothing is delivered | 0, 1, 2, 5 |
 | `sluis key rotate --store NAME`, `--program-key PROGRAM.KEY` or `--purpose PURPOSE [--tenant TENANT]`, `[--generation N] [--socket PATH]` | The keys of the recipients and the generations of the key, through key@ | The next generation of one data key, through key@ on the node it runs on | 0, 1, 2, 3, 6 |
+| `sluis key generations --store NAME`, `--program-key PROGRAM.KEY` or `--purpose PURPOSE [--tenant TENANT]`, `[--socket PATH]` | The generations of the key and the KeyPlan, through key@ | Nothing | 0, 1, 2, 3 |
+| `sluis key retire --store NAME`, `--program-key PROGRAM.KEY` or `--purpose PURPOSE [--tenant TENANT]`, `--generation N [--dry-run] [--values-moved] [--compromised] [--confirm-generation N] [--socket PATH]` | As `key generations` | Deletes one generation of one data key, through key@ on the node it runs on; with `--dry-run` nothing | 0, 1, 2, 3 |
 
 ### How each command is tested
 
@@ -72,6 +74,7 @@ Every row has a test in CI against the local installation that `just local-up` s
 | `key revoke --kid`, `--declaration`, `--check` | `just local-cli-smoke`: the declaration is delivered for a key that does not exist (revoked, audited, absent from the public key set), delivered again as `already revoked`, and `--check` as the forwarder's user confirms it absent from both key sets and exits 5 for a key the installation publishes | |
 | `key revoke --node` | `just local-cli-smoke`: key@ of the installation refuses a node that its KeyPlan does not have, and nothing is delivered. `go test`: the command against a stand-in for key@, and the call against key@ with three nodes: the declaration, each check, a delivery that stops half way | [REQ-KEYS-349](/requirements/keys/#REQ-KEYS-349), [REQ-KEYS-352](/requirements/keys/#REQ-KEYS-352) |
 | `key rotate` | `just local-kv-smoke`: as root in a container of the installation, a new generation of the key of the store `dev`; `sluis kv rewrap` then moves its values. `go test`: against a stand-in for key@, and the call against key@ with two nodes and against `kv`; each `--purpose` against key@ with two nodes | [REQ-KV-034](/requirements/kv/#REQ-KV-034) |
+| `key generations`, `key retire` | `just local-kv-smoke`: after the rotation, the generations of the store `dev` are listed, and a dry run of a retirement is refused with exit 3 because `least_generations` does not name the new one. `go test`: the commands against a stand-in for key@, and the calls against key@ with a moved clock. A deletion after the wait of an hour is not run in CI | [REQ-KEYS-381](/requirements/keys/#REQ-KEYS-381) |
 
 On the local installation the confirmation cannot read both key sets in one process: key@'s admin socket serves root only and `entry`'s socket serves only the forwarder's user. `--declaration` run as root therefore ends with exit 5 and `entry`'s key set `unknown`, and `--check` run as the forwarder's user reads both.
 
@@ -262,7 +265,7 @@ Two points are open. On the serverless and Kubernetes runtimes `entry` has no so
 
 ### `sluis key rotate`
 
-`sluis key rotate --boundary B --store NAME` gives one KV store a new data key ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)). `--program-key PROGRAM.KEY` in place of `--store` gives one to a key of a program, and `--purpose PURPOSE` to any other key that seals ([0115](/decisions/0115-every-data-key-that-seals-gets-new-generations-and-an-operator-retires-the-old-ones/)). Exactly one of the three names the key. The command runs on any one node of the boundary, as root, and asks key@ over its admin socket (`--socket PATH` names another) for the next generation of the key, wrapped for every recipient of the boundary. The older generations stay, so no value becomes unreadable. key@ lists and retires them on its admin socket ([ADR 0115](/decisions/0115-every-data-key-that-seals-gets-new-generations-and-an-operator-retires-the-old-ones/)); there is no `sluis` command for that yet.
+`sluis key rotate --boundary B --store NAME` gives one KV store a new data key ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)). `--program-key PROGRAM.KEY` in place of `--store` gives one to a key of a program, and `--purpose PURPOSE` to any other key that seals ([0115](/decisions/0115-every-data-key-that-seals-gets-new-generations-and-an-operator-retires-the-old-ones/)). Exactly one of the three names the key. The command runs on any one node of the boundary, as root, and asks key@ over its admin socket (`--socket PATH` names another) for the next generation of the key, wrapped for every recipient of the boundary. The older generations stay, so no value becomes unreadable. [`sluis key retire`](#sluis-key-retire) deletes an old one, when its values are moved and its wait is over. The whole path is in [Rotate and retire a data key](/operations/rotate-keys/).
 
 **Update every node before the first rotation.** A node of an older release goes on sealing at generation 1. **Retire no generation while any node runs an older release:** what it writes would be lost.
 
@@ -321,7 +324,41 @@ Exit 1 has three causes, and the command says which one:
 - **The node opens no generation that it can go on from** (`wrap`). Nothing was made: it goes above no number that it does not know. Run the command again: each run goes past up to 16 generations that do not open. When the answer stays the same, run it on another node, or put the number of the newest generation that is yours into `least_generations` and rotate then.
 - **key@ could not make the audit fact durable.** The new generation stands, and the command says its number. Repeat with `--generation` and that number: without it, the repeat makes one more generation.
 
-There is no command that removes an older generation, and nothing starts a new one by itself.
+Nothing starts a new generation by itself, and nothing removes an old one by itself.
+
+### `sluis key retire`
+
+`sluis key generations` and `sluis key retire` are run as root on a node, as `sluis key rotate` is, and name the key with the same flags. The [runbook](/operations/rotate-keys/) says what to do before a retirement. **Retire no generation while any node runs an older release:** what it writes would be lost.
+
+`sluis key generations` prints, for each generation, its number, when it was made (`not recorded` for one that an older release made), from when it can be retired, and in words why it cannot be retired now and what to do next. It deletes nothing.
+
+`sluis key retire --generation N` asks key@ first, prints what will be gone for good and what has to be done before, asks for the number of the generation again, and then deletes. **What is deleted comes back only from an archive.**
+
+| Flag | Meaning |
+|---|---|
+| `--dry-run` | Delete nothing: print the same, and say whether key@ would take it. key@ judges again at the deletion |
+| `--values-moved` | You state that no value that is still to be read is sealed under the generation. Needed for `data`, `credential`, a KV store and a program, because key@ cannot see the values |
+| `--compromised` | Skip the wait, and with it the check that every node has a newer generation and the check of the clock. For `grant`, `cookie` and `chain` only. The command says first what ends for people and names the nodes that are behind |
+| `--confirm-generation N` | The number again, for a script: there is no terminal to type it at |
+
+It exits 0 when the generation is retired, when it was gone already, and for a dry run that key@ would take. Exit 2 is a usage error, a missing or wrong confirmation included: nothing was done. Exit 3 is a refusal, by its reason:
+
+| `reason` | What it says | What to do |
+|---|---|---|
+| `purpose`, `tenant`, `compromised` | The flags name no key that can be retired so | Name the key as `key rotate` does; `evidence`, `mac` and `pseudonym` are never retired, and `--compromised` is for `grant`, `cookie` and `chain` |
+| `no-key` | There is no key of that name | Check the name |
+| `generation` | There is no such generation, and a lower one is there | `sluis key generations` |
+| `order` | A lower generation is there | Retire that one first |
+| `newest` | It is the newest one | Rotate first |
+| `least` | `least_generations` does not name a higher one | Change the `KeyPlan` on every node |
+| `nodes` | A node of the `KeyPlan` has not taken a newer generation; the message names it | Let it run, read the `KeyPlan` and open the new key, or take it out of the `KeyPlan` |
+| `clock` | The clock of this node is not synchronised | Synchronise it, and run the command again |
+| `wait` | The wait is not over | Wait until the time that `key generations` names |
+| `made-at` | No higher generation says when it was made | Rotate once more, and wait from then |
+| `values` | `--values-moved` is missing | Give it only when the values are moved |
+| `recipient` | The `KeyPlan` does not list this node | Run it on a node that it lists |
+
+Exit 1 is everything else, and the command says whether anything was deleted: nothing when the audit fact could not be made durable or no higher generation opens (`wrap`). With `--compromised` the deletion does not wait for the audit fact, and exit 1 then says that the generation is gone and that the fact may be lost. **When it did not finish,** some items may be deleted and some not: run the same command again, with the same flags. The same holds when it was stopped before it said how it ended.
 
 ### `sluis login`, `sluis token` and `sluis logout`
 
@@ -734,6 +771,8 @@ And these where they apply:
 | `audit` | `audit verify` | The result of audit's command: `{ "origin", "size", "root_hash", "checkpoints", "entries" }` ([audit's reference](https://github.com/truvity/audit/blob/master/docs/reference/audit-verify.md)). | <!-- terms-allow: origin (the C2SP checkpoint origin line) -->
 | `node` | `node unlock`, `node status` | `{ "node", "locked", "pin_retries" }`; no PIN. `node unlock` prints it after the PIN was taken, so `locked` is `false` (and has no `pin_retries`); `node status` prints what the driver says, with `pin_retries` left out when the driver cannot read the counter. |
 | `revoke` | `key revoke` | `{ "written" }` for the declaration; for the delivery `{ "keys": [{ "kid", "already" }], "audited", "confirmation" }` (a declaration has no sequence, [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)). `confirmation`, which `--check` prints alone, is `{ "confirmed", "rounds", "kids", "warnings", "addresses": [{ "name", "address", "state", "issuer", "issuer_source", "keys", "listed", "found_by_key", "age", "reason" }] }`: `name` is `public` or `entry`, `state` is `absent`, `listed` or `unknown`, `issuer_source` is `entry` or `flag`, `keys` is the number of keys the set listed, and `reason` is a short sentence about what went wrong, never a value of the answer. A declaration that withdraws nodes adds `recipients`: `[{ "recipient", "already", "unknown", "pending" }]`. `--node` adds `node`: `{ "name", "recipient", "left", "keys_lost", "lost", "keys_recoverable", "declaration", "key_plan": [{ "path", "value" }], "remove_unlisted_wraps" }`, where `left` names the boards that are left, `keys_recoverable` is how many of the lost data keys have a wrap for a recovery key, and `key_plan` the entries that are to leave the KeyPlan, each whole. |
+| `generations` | `key generations` | `{ "store", "program_key" or "purpose" with "tenant", "newest", "least_generation", "needs_values_moved", "may_be_compromised", "before_retiring", "generations": [{ "generation", "made_at", "item", "wrapped_here", "retirable_from", "refused", "refused_path", "next" }] }`: `item` is `false` for a generation of which only wraps are left, `refused` and `refused_path` are key@'s reason against a retirement now, and `next` says in words what to do |
+| `retire` | `key retire` | `{ "store", "program_key" or "purpose" with "tenant", "generation", "dry_run", "already", "retired", "items_deleted", "audited", "compromised", "values_moved", "before_retiring" }`, also when the command is refused after it has asked key@ for the generations |
 | `rotate` | `key rotate` | `{ "store", "program_key" or "purpose" with "tenant", "generation", "already", "audited", "finished", "above", "far" }`: the key as it was named (`tenant` only for a tenant's), the newest generation of it now, whether that one was there before the call, whether the audit fact is durable, whether the rotation is finished (which does not say who made the generation), with exit code 6 only the generation that stands above it, when key@ names one, and, when there is one, the lowest generation that stands more than 1024 above it |
 
 Members are lower-case words with underscores; times are RFC 3339 in UTC; the object is not in canonical form. A new member is not a new version, so a reader ignores a member it does not know; a member renamed, removed or changed in meaning is version 2.
