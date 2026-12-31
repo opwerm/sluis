@@ -1,6 +1,9 @@
 package exchanged
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // The error codes of the token endpoint that exchange answers with (RFC 6749 section 5.2; RFC 8693 section 2.2.2).
 const (
@@ -48,6 +51,7 @@ const (
 	reasonNotBound      = "not_bound"      // it names no pod, or has no jti
 	reasonTokenAudience = "token_audience" // it is not for sluis alone
 	reasonTarget        = "target"         // a request for a key names no target that can exist (ADR 0107)
+	reasonRateLimit     = "rate_limit"     // a workload asked for keys more often than the limit of a caller (ADR 0107)
 	reasonTokenLife     = "token_life"     // it lives longer than an hour, or does not say since when
 
 	// The path of a front that exchanges an agent's token (ADR 0097).
@@ -65,6 +69,8 @@ const (
 type refused struct {
 	code   string
 	reason string
+	// wait is set on a refusal for the rate alone: how long it is until the caller may ask again.
+	wait time.Duration
 }
 
 func (r *refused) Error() string { return fmt.Sprintf("refused: %s (%s)", r.code, r.reason) }

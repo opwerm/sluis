@@ -59,6 +59,8 @@ type Service struct {
 	// assertions checks the signed assertion of a client that declares keys.
 	assertions *clientauth.Assertions
 	now        func() time.Time
+	// keys counts the requests of each workload for a key.
+	keys keyLimit
 }
 
 // New returns the service.
