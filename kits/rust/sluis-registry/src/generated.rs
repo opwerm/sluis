@@ -2376,7 +2376,6 @@ pub(crate) static STORE_RULES: &[(&str, &str, u32)] = &[
     ("adapter-github", "meter", 0x0000_0043), // get list watch
     ("adapter-github", "minter-bounds", 0x0000_0043), // get list watch
     ("adapter-github", "minter-connection", 0x003c_003f), // get list create(self) update(self) delete(self) apply(self)
-    ("adapter-github", "minter-secret", 0x0000_0003), // get list
     ("adapter-github", "minter-target", 0x003c_003f), // get list create(self) update(self) delete(self) apply(self)
     ("adapter-github", "reconcile-target", 0x003c_003f), // get list create(self) update(self) delete(self) apply(self)
     ("adapter-github", "replay-guard", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)

@@ -294,7 +294,7 @@ func TestNoKeyWithoutItsRecord(t *testing.T) {
 
 // Only the adapter reads the parent keys, and policy never does; the actors that ask for a key are the ones of the call graph.
 func TestWhoReachesTheParentKeys(t *testing.T) {
-	for _, a := range []string{"exchange", "policy", "entry", "session", "signer", "console", "adapter-upstream-oidc"} {
+	for _, a := range []string{"exchange", "policy", "entry", "session", "signer", "console", "adapter-upstream-oidc", "adapter-github", "adapter-slack"} {
 		if registry.StoreAllows(a, "minter-secret", "get") {
 			t.Errorf("%s may read the parent keys", a)
 		}
