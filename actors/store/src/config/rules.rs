@@ -2090,7 +2090,10 @@ fn whole_folders(prefixes: &[String]) -> F {
 /// The parent keys that an entry of the limits allows: at least one, each once, and each a name that a target can say.
 fn bound_parents(parents: &[String]) -> F {
     if parents.is_empty() {
-        return no("parents", "names at least one parent key that a target may use");
+        return no(
+            "parents",
+            "names at least one parent key that a target may use",
+        );
     }
     if parents.len() > MINT_BOUNDS_MAX {
         return no("parents", "too many items");
@@ -7008,7 +7011,9 @@ mod tests {
             said(minter_target("build-cache", &t))
         };
         type Change = fn(&mut pb::R2Target);
-        for bad in ["/", "/linux/", "a//b/", "a//", ".", "./a", "a/..", "a/../b/"] {
+        for bad in [
+            "/", "/linux/", "a//b/", "a//", ".", "./a", "a/..", "a/../b/",
+        ] {
             let mut t = a_target();
             let mut r = t.r2.as_option().cloned().unwrap();
             r.prefixes = vec![bad.into()];
@@ -7197,7 +7202,11 @@ mod tests {
             SINGLETON_ID,
             |m: &mut pb::MinterBounds| m.r2[0].parents.clear(),
         );
-        refused(&without, "MinterBounds default: ", "r2[0].parents: names at least one");
+        refused(
+            &without,
+            "MinterBounds default: ",
+            "r2[0].parents: names at least one",
+        );
         passes(&target(|_, r| r.prefixes = vec!["linux/amd64/".into()]));
         said(
             &target(|_, r| r.bucket = "another".into()),
