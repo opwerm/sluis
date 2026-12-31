@@ -88,15 +88,20 @@
     "sluis": {
      "key": {
       "access": "read-write",
+      "account": "0123456789abcdef0123456789abcdef",
       "bucket": "build-cache",
       "decision_id": "dec-1",
       "expires_at": 1793754000,
+      "jurisdiction": "eu",
       "parent": "build-cache",
+      "prefixes": [
+       "linux/"
+      ],
       "target": "build-cache"
      }
     }
    },
-   "expected": "{\"activity_id\":99,\"activity_name\":\"Credential Mint\",\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"adapter-cloudflare@dev\"}},\"category_uid\":3,\"class_uid\":3002,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"cloudflare.key\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"service\":{\"name\":\"adapter-cloudflare\"},\"severity_id\":1,\"status_id\":1,\"time\":1793750400000,\"type_uid\":300299,\"unmapped\":{\"sluis\":{\"key\":{\"access\":\"read-write\",\"bucket\":\"build-cache\",\"decision_id\":\"dec-1\",\"expires_at\":1793754000,\"parent\":\"build-cache\",\"target\":\"build-cache\"}}},\"user\":{\"type_id\":0,\"uid\":\"unknown\"}}"
+   "expected": "{\"activity_id\":99,\"activity_name\":\"Credential Mint\",\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"adapter-cloudflare@dev\"}},\"category_uid\":3,\"class_uid\":3002,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"cloudflare.key\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"service\":{\"name\":\"adapter-cloudflare\"},\"severity_id\":1,\"status_id\":1,\"time\":1793750400000,\"type_uid\":300299,\"unmapped\":{\"sluis\":{\"key\":{\"access\":\"read-write\",\"account\":\"0123456789abcdef0123456789abcdef\",\"bucket\":\"build-cache\",\"decision_id\":\"dec-1\",\"expires_at\":1793754000,\"jurisdiction\":\"eu\",\"parent\":\"build-cache\",\"prefixes\":[\"linux/\"],\"target\":\"build-cache\"}}},\"user\":{\"type_id\":0,\"uid\":\"unknown\"}}"
   },
   {
    "name": "entry.agent_consent",
