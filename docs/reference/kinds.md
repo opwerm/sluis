@@ -335,7 +335,7 @@ App id, client id, scopes, redirect URL; made once by hand or IaC on the vendor 
 
 ### `MinterBounds`
 
-The limits of what sluis hands out, and no target (ADR 0113): for Cloudflare R2 the buckets, prefixes, access and longest life of a key that any target of the installation may have. The installation's owner approves a change of it. One item, `default`; without one no target is allowed. A target outside it is refused when the set loads. Planned: what a tenant may mint, the target types and the longest lifetime of each, against which its MinterTarget is checked on write.
+The limits of what sluis hands out, and no target (ADR 0113): for Cloudflare R2 the buckets, prefixes, access, parent keys and longest life of a key that any target of the installation may have. The installation's owner approves a change of it. One item, `default`; without one no target is allowed. A target outside it is refused when the set loads. Planned: what a tenant may mint, the target types and the longest lifetime of each, against which its MinterTarget is checked on write.
 
 - **Class:** config; scope boundary; plain; profile Fixed; product layer core; serves the work family.
 - **Writer:** `IaC`.

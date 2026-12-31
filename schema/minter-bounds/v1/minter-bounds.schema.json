@@ -78,12 +78,25 @@
           "type": "string",
           "pattern": "^[0-9]+(s|m|h|d)$",
           "description": "the longest life of a key of such a target, from 15 minutes to 12 hours. Absent is 1 hour"
+        },
+        "parents": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+            "maxLength": 48
+          },
+          "description": "the parent keys, MinterSecret ids, that a target of this bucket may name. A parent key belongs to one service, so a target of one service cannot be given the key of another"
         }
       },
       "required": [
         "account",
         "bucket",
-        "access"
+        "access",
+        "parents"
       ],
       "unevaluatedProperties": false
     }
