@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The software key driver says once that it has no attestation.** A health check that runs `key check` made it log a warning for each key every few seconds. The answer is unchanged. The console's footer now says when **this console session** ends.
 - **The audit writer waits for the services it needs when it starts.** store@, key@ or its blob driver may not answer yet, as at every start of a board and after a restart of a computer. The writer now asks again for up to 15 seconds, and says so once in its log. Before, it ended at once and was started again by its service manager.
 
 - **The console's front of `entry` has a health check** ([The console](docs/runtimes/bare-metal.md#the-console)). `check` of that front asks that its pages load and that `console`, `store` and `key` answer a connection, and the compose files of the local harness use it. Before, a front without them was reported as running.
