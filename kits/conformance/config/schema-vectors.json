@@ -7593,7 +7593,10 @@
         "docs/"
        ],
        "access": "read-write",
-       "max_lifetime": "12h"
+       "max_lifetime": "12h",
+       "parents": [
+        "example-cache"
+       ]
       }
      ]
     }
@@ -7642,6 +7645,29 @@
       }
      ],
      "want": "default.r2[0].bucket: required"
+    },
+    {
+     "name": "a limit without parent keys",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/default/r2/0/parents"
+      }
+     ],
+     "want": "default.r2[0].parents: required"
+    },
+    {
+     "name": "a prefix of the limits without its slash",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/r2/0/prefixes",
+       "value": [
+        "linux"
+       ]
+      }
+     ],
+     "want": "default.r2[0].prefixes[0]: not in the form the schema requires"
     },
     {
      "name": "a limit without an access",
