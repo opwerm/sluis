@@ -361,6 +361,10 @@ check "SLUIS_BOARDS_PROGRAMS=1: programs is staged with its unit" bash -c 'grep 
 check "the console is not staged by itself, and neither is its front" bash -c '! grep -q -e "sluis-console@" -e "sluis-entry-console@" -e "files/bin/actors/console$" <<<"$1" && grep -q "sluis-entry@dev.service" <<<"$1"' _ "$core"
 console=$(SLUIS_BOARDS_CONSOLE=1 SLUIS_BOARDS_STATE=$work/state-core "$here/boards.sh" deploy 2>/dev/null)
 check "SLUIS_BOARDS_CONSOLE=1: the console and its front are staged" bash -c 'grep -q "sluis-console@dev.service" <<<"$1" && grep -q "sluis-entry-console@dev.service" <<<"$1" && grep -q "files/bin/actors/console$" <<<"$1"' _ "$console"
+# The adapter for Cloudflare is an add-on: it is deployed only when it is asked for.
+check "the adapter for Cloudflare is not staged by itself" bash -c '! grep -q -e "sluis-adapter-cloudflare@" -e "files/bin/actors/adapter-cloudflare$" <<<"$1" && grep -q "sluis-exchange@dev.service" <<<"$1"' _ "$core"
+cloudflare=$(SLUIS_BOARDS_CLOUDFLARE=1 SLUIS_BOARDS_STATE=$work/state-core "$here/boards.sh" deploy 2>/dev/null)
+check "SLUIS_BOARDS_CLOUDFLARE=1: it is staged with its unit" bash -c 'grep -q "sluis-adapter-cloudflare@dev.service" <<<"$1" && grep -q "files/bin/actors/adapter-cloudflare$" <<<"$1"' _ "$cloudflare"
 check "remote: a ca an earlier deploy started is stopped where the stage drops it" grep -q 'drop.tsv' "$here/remote.sh"
 SLUIS_BOARDS_PROFILE=m1 SLUIS_BOARDS_ONLY="actors/store" "$here/boards.sh" deploy >/dev/null 2>"$work/err" && bad "a profile and SLUIS_BOARDS_ONLY together are refused" || check "a profile and SLUIS_BOARDS_ONLY together are refused" grep -q 'name one of them' "$work/err"
 SLUIS_BOARDS_PROFILE=m2 "$here/boards.sh" deploy >/dev/null 2>"$work/err" && bad "an unknown profile is refused" || check "an unknown profile is refused" grep -q 'must be m1' "$work/err"
