@@ -532,12 +532,24 @@ type env struct {
 
 	mu    sync.Mutex
 	ahead time.Duration // how far the actor's clock is moved on
+	stood time.Time     // where the actor's clock stands; zero: it runs
 }
 
 func (e *env) now() time.Time {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return time.Now().Add(e.ahead)
+	if e.stood.IsZero() {
+		return time.Now().Add(e.ahead)
+	}
+	return e.stood.Add(e.ahead)
+}
+
+// stand stops the actor's clock: from here on only later moves it, so a test can expect exact seconds however slow the machine
+// is. Make the tokens of the test first: their times are of the running clock.
+func (e *env) stand() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.stood = time.Now()
 }
 
 // later moves the actor's clock on.

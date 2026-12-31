@@ -637,6 +637,7 @@ func TestTheLimitsOfAnIdentity(t *testing.T) {
 	}
 	e.key.hold, e.key.inside = make(chan any), make(chan string, callsAtOnce)
 	server := e.as("photos/photos")
+	e.stand() // before the first counted call of server, so the seconds of the refusals are exact
 	done := make(chan error, callsAtOnce)
 	for range callsAtOnce {
 		go func() { _, err := open(server, item("photos.index", album, env)); done <- err }()
