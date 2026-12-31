@@ -62,12 +62,12 @@ func TestTheReleaseNeedsItsOwnAuditCatalogue(t *testing.T) {
 // verifies: REQ-AUDIT-147
 func TestSumsRequireTheCatalogue(t *testing.T) {
 	c, _ := imagesRelease(t, imageOpts{}, nil)
-	for n, b := range map[string]string{"release-images.txt": "x\n", "actor-key.sbom.spdx.json": "{}", CatalogueFile: goodCatalogue(version)} {
+	for n, b := range map[string]string{"release-images.txt": "x\n", "actor-key.sbom.spdx.json": "{}", CatalogueFile: goodCatalogue(version), TrialFile(version): "trial\n"} {
 		if err := os.WriteFile(filepath.Join(c.Dist, n), []byte(b), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := AddSums(c.Dist, []string{"release-images.txt", "actor-key.sbom.spdx.json"}); err != nil {
+	if err := AddSums(c.Dist, []string{"release-images.txt", "actor-key.sbom.spdx.json", TrialFile(version)}); err != nil {
 		t.Fatal(err)
 	}
 	if p := CheckSums(c.ImagesPath, c.Dist, false); !strings.Contains(strings.Join(p, "\n"), "does not list "+CatalogueFile) {
