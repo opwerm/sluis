@@ -65,8 +65,9 @@ func namedBy(program, purpose string) string {
 // Of one that only another node has opened, this node may know nothing: the node that refuses to seal is the one to ask. One whose item stands
 // above the new generation is in the answer, because the rotation is not finished then, or another node may seal under it until it starts again (standAbove).
 //
-// A key of which there is no generation is not made, unless least_generations of the KeyPlan names it, or this process has opened one
-// that is gone. A tenant's key too is then made by this call with no grant, on the word of root and of the reviewed plan.
+// A key of which there is no generation is not made, unless least_generations of the KeyPlan names it. A key of no tenant is also made
+// when this process has opened one that is gone. A tenant's key is not: the tenant may have been erased, and only an entry for exactly
+// that key lets this call make it with no grant, on the word of root and of the reviewed plan.
 //
 // It is refused while the KeyPlan does not list this node: the new key would have no wrap that this node opens. Every
 // listed recipient has its key in the plan, so the new key opens for all of them.
@@ -108,7 +109,7 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 	if err != nil {
 		return nil, refuse(connect.CodeUnavailable, reasonWrap, "")
 	}
-	if !exists && least == 0 {
+	if !exists && (least == 0 || of.tenant != "" && s.plannedLeast(of) == 0) {
 		return nil, refuse(connect.CodeFailedPrecondition, reasonNoKey, namedBy(req.Msg.GetProgramKey(), req.Msg.GetPurpose()))
 	}
 	if !opens {

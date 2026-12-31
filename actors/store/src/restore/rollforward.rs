@@ -6,7 +6,8 @@
 //! that it marks `withdraws` or `list` ([`HANDLED`]). An action without it refuses the log, and so does a newer release:
 //! a withdrawal that is not understood is not passed over.
 //!
-//! No refusal names a person, a tenant, a path or a value.
+//! No refusal names a person, a path or a value. One names a tenant: the record whose evidence key the archive does not have, because
+//! the operator needs it to choose another archive.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -126,8 +127,8 @@ enum Effect {
     /// The id of a passkey's item.
     PasskeyGone(String),
     StoreKey(String),
-    /// A rotated data key that is no KV store's: its words, without the tenant, which is the record's.
-    DataKey(String),
+    /// A rotated data key that is no KV store's: its words, without the tenant, which is the record's, and the new generation.
+    DataKey(String, u64),
     Certificate(String),
     Counted,
     Nothing,
@@ -175,12 +176,14 @@ fn effect(act: Act, success: bool, members: &Value) -> anyhow::Result<Effect> {
         }
         // The record names the key by one of three members: a KV store, a key of a program, or the purpose of a key.
         Act::StoreKey if success => {
-            match (text("kv_store"), text("program_key"), text("purpose")) {
-                (Some(store), ..) => Effect::StoreKey(store.to_owned()),
-                (None, Some(program), _) => Effect::DataKey(format!("program key {program}")),
-                (None, None, Some(purpose)) => Effect::DataKey(format!("purpose {purpose}")),
+            let of = match (text("kv_store"), text("program_key"), text("purpose")) {
+                (Some(store), ..) => return Ok(Effect::StoreKey(store.to_owned())),
+                (None, Some(program), _) => format!("program key {program}"),
+                (None, None, Some(purpose)) => format!("purpose {purpose}"),
                 (None, None, None) => return Err(incomplete()),
-            }
+            };
+            let generation = members.get("generation").and_then(Value::as_u64);
+            Effect::DataKey(of, generation.ok_or_else(incomplete)?)
         }
         Act::Certificate if success => Effect::Certificate(format!(
             "{} {}",
@@ -223,7 +226,8 @@ pub struct Findings {
     undeleted: BTreeSet<String>,
     store_keys: BTreeSet<String>,
     /// The other data keys that were rotated, each with its tenant when it has one.
-    data_keys: BTreeSet<String>,
+    /// By the words of the key: the newest generation that the log says.
+    data_keys: BTreeMap<String, u64>,
     certificates: BTreeSet<String>,
     sign_ins: u64,
     passkeys: u64,
@@ -304,6 +308,28 @@ fn version(release: &str) -> Option<semver::Version> {
     semver::Version::parse(release.strip_prefix('v').unwrap_or(release)).ok()
 }
 
+/// Why the log is refused when a record of a tenant that the archive has is sealed under a key that it does not have, and the way out.
+fn key_missing(tenant: &str, generation: u32, newest: Option<u32>) -> String {
+    let of = match tenant {
+        "-" => "no tenant".to_owned(),
+        tenant => format!("the tenant {}", shown(tenant)),
+    };
+    let has = newest.map_or_else(
+        || "the archive has no generation of it".to_owned(),
+        |n| format!("the newest generation that the archive has is {n}"),
+    );
+    let why = format!(
+        "a record of the log is sealed under generation {generation} of the data key of the purpose {EVIDENCE_PURPOSE} of \
+         {of}, which the archive does not have: {has}"
+    );
+    match newest {
+        Some(n) if generation > n => format!(
+            "{why}. The key was rotated after the archive was made: use an archive taken after the rotation"
+        ),
+        _ => why,
+    }
+}
+
 /// The reading of the records, one at a time.
 struct Records<'a> {
     boundary: &'a str,
@@ -350,9 +376,12 @@ impl Records<'_> {
             // A tenant that was first seen after the archive has no key there. A record with no tenant, or of a tenant
             // that the archive knows, is one that a withdrawal could be in.
             if tenant == "-" || self.keys.has(tenant, EVIDENCE_PURPOSE) {
-                return Err(refused(
-                    "a record of the log is sealed under a data key that the archive does not have, of a tenant that it has",
-                ));
+                let newest = self
+                    .keys
+                    .generations(tenant, EVIDENCE_PURPOSE)
+                    .filter_map(|g| g.parse::<u32>().ok())
+                    .max();
+                return Err(refused(key_missing(tenant, generation, newest)));
             }
             *self.findings.unopened.entry(tenant.to_owned()).or_insert(0) += 1;
             // The removal of a passkey shares its class and activity with every refresh of a token. It takes nothing away from
@@ -448,11 +477,13 @@ impl Records<'_> {
             Effect::StoreKey(store) => {
                 f.store_keys.insert(store);
             }
-            Effect::DataKey(of) => {
-                f.data_keys.insert(match e.tenant.as_str() {
+            Effect::DataKey(of, generation) => {
+                let of = match e.tenant.as_str() {
                     "" | "-" => of,
                     tenant => format!("{of} of tenant {tenant}"),
-                });
+                };
+                let newest = f.data_keys.entry(of).or_default();
+                *newest = (*newest).max(generation);
             }
             Effect::Certificate(of) => {
                 f.certificates.insert(of);
@@ -709,13 +740,20 @@ impl Findings {
                 &self.undeleted,
             ),
             ("KV stores whose data key was rotated", &self.store_keys),
-            ("other data keys that were rotated", &self.data_keys),
             ("certificates installed", &self.certificates),
         ] {
             writeln!(s, "{title}: {}", of.len())?;
             for line in of {
                 writeln!(s, "  {}", shown(line))?;
             }
+        }
+        writeln!(
+            s,
+            "other data keys that were rotated: {}",
+            self.data_keys.len()
+        )?;
+        for (of, generation) in &self.data_keys {
+            writeln!(s, "  {}, generation {generation}", shown(of))?;
         }
         writeln!(s, "sign-ins since: {}", self.sign_ins)?;
         writeln!(s, "passkeys added since: {}", self.passkeys)?;
@@ -763,9 +801,14 @@ impl Findings {
             .iter()
             .map(|((tenant, id), held)| json!({ "tenant": tenant, "passkey": id, "items": u64::from(*held) }))
             .collect();
+        let data_keys: Vec<Value> = self
+            .data_keys
+            .iter()
+            .map(|(of, generation)| json!({ "key": of, "generation": generation }))
+            .collect();
         json!({
             "logs": logs, "revoked": revoked, "nodes_withdrawn": nodes, "withheld": gone, "passkeys_removed": removed, "written": self.written,
-            "settings_changed": self.settings, "undeleted": self.undeleted, "store_keys_rotated": self.store_keys, "data_keys_rotated": self.data_keys,
+            "settings_changed": self.settings, "undeleted": self.undeleted, "store_keys_rotated": self.store_keys, "data_keys_rotated": data_keys,
             "certificates_installed": self.certificates, "sign_ins": self.sign_ins, "passkeys": self.passkeys,
             "unopened": self.unopened, "possible_withdrawals": self.possible_withdrawals,
         })
@@ -813,17 +856,18 @@ mod tests {
         for (members, want) in [
             (json!({"kv_store": "dev"}), Effect::StoreKey("dev".into())),
             (
-                json!({"program_key": "photos.root"}),
-                Effect::DataKey("program key photos.root".into()),
+                json!({"program_key": "photos.root", "generation": 2}),
+                Effect::DataKey("program key photos.root".into(), 2),
             ),
             (
-                json!({"purpose": "chain"}),
-                Effect::DataKey("purpose chain".into()),
+                json!({"purpose": "chain", "generation": 3}),
+                Effect::DataKey("purpose chain".into(), 3),
             ),
         ] {
             assert_eq!(effect(Act::StoreKey, true, &members).unwrap(), want);
         }
         assert!(effect(Act::StoreKey, true, &json!({"generation": 2})).is_err());
+        assert!(effect(Act::StoreKey, true, &json!({"purpose": "chain"})).is_err());
     }
 
     #[test]

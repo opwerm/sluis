@@ -350,3 +350,69 @@ func TestARefusedSealOfAKeyThatIsNotThereReadsNoWrap(t *testing.T) {
 		})
 	}
 }
+
+// A node that used a tenant's key and then saw the tenant erased does not make the key again for a rotation: that would give a
+// tenant that left a key, with no grant. Only an entry of the KeyPlan for exactly that key lets it.
+//
+// verifies: REQ-KEYS-379
+// verifies: REQ-KEYS-260
+func TestARotationDoesNotMakeTheKeyOfAnErasedTenantAgain(t *testing.T) {
+	for _, k := range tenantKeys() {
+		t.Run(k.String(), func(t *testing.T) {
+			e := newTestEnv(t, "development")
+			a := e.startedNode(nodeOpts{})
+			k.sealsAt(t, "the first generation", 1, a)
+			e.store.eraseWraps(k.tenant)
+			runPass(t, a)
+			_, err := k.rotate(a, 0)
+			wantRefusalNamed(t, "a rotation after the erasure", err, connect.CodeFailedPrecondition, reasonNoKey)
+			e.wantNoKeyItems(t, k)
+
+			leastOfPurpose(e, k, 2)
+			got, err := k.rotate(a, 0)
+			if err != nil || got.GetGeneration() != 3 || got.GetAlready() {
+				t.Fatalf("with the entry: %v, %v; want generation 3, the one above it", got, err)
+			}
+			k.sealsAt(t, "with the key", 3, a)
+		})
+	}
+}
+
+// A tenant that has only an item under the purpose that key@ cannot read is not one with no item: a seal that may not make the key
+// still looks for its wraps, and does not answer as if there were no key.
+//
+// verifies: REQ-KEYS-260
+func TestARefusedSealWithAnItemThatCannotBeReadLooksForTheKey(t *testing.T) {
+	k := sealingKeys[3]
+	k.tenant = "initech"
+	e := newTestEnv(t, "development")
+	a := e.startedNode(nodeOpts{})
+	// Under the first generation, with more parts than the id of a wrap has.
+	e.store.put("data-key-wrap", k.tenant, keyItemID(k.ref(1))+"/a/b/c", &keyv2alpha1.DataKeyWrap{Purpose: k.purpose, Generation: 1})
+	before := e.store.itemCallCount()
+	_, err := seal1(a.client(k.actor), k.purpose, k.kind, k.tenant, "s1", []byte("value"), nil)
+	wantRefusalNamed(t, "a seal with no grant", err, connect.CodeUnavailable, reasonWrap)
+	if got := e.store.itemCallCount() - before; got <= 2 {
+		t.Errorf("the seal made %d store calls: it did not look for the wraps", got)
+	}
+}
+
+// A purpose that the audit table takes for no name is refused like any unknown one, and the fact of the refusal says "invalid" in
+// its place.
+//
+// verifies: REQ-KEYS-379
+func TestARefusedRotationOfAnOddPurposeStillHasItsFact(t *testing.T) {
+	for what, purpose := range map[string]string{"a newline": "cookie\nmore", "an upper-case letter": "Cookie"} {
+		t.Run(what, func(t *testing.T) {
+			e := newTestEnv(t, "development")
+			a := e.startedNode(nodeOpts{})
+			_, err := a.rotateKey(&keyv2alpha1.RotateStoreKeyRequest{Purpose: purpose})
+			wantRefusalNamed(t, what, err, connect.CodeInvalidArgument, reasonPurpose)
+			facts := a.facts(ActionRefuse)
+			if len(facts) != 1 || facts[0].Fields["purpose"] != "invalid" || facts[0].Fields["path"] != "purpose" {
+				t.Fatalf("the facts of the refusal: %+v", facts)
+			}
+			wantRecord(t, facts[0])
+		})
+	}
+}

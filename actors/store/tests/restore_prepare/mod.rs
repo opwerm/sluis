@@ -107,6 +107,44 @@ pub(super) fn checked(mut item: Item, scope: &str, purpose: &str, key: [u8; 32])
     item
 }
 
+/// [`wrap_of`] for a later generation of the data key.
+#[allow(clippy::too_many_arguments)] // the words of one wrap, as [`wrap_of`] takes them
+pub(super) fn wrap_of_generation(
+    generation: u32,
+    tenant: &str,
+    name: &str,
+    scope: &str,
+    purpose: &str,
+    key: [u8; 32],
+    holder: &Key,
+    maker: &Key,
+) -> Item {
+    let (to, by) = (holder.label(), maker.label());
+    let made = wrap_data_key_for_pair(
+        &maker.pair,
+        &holder.recipient,
+        &DataKey::from_bytes(Zeroizing::new(key)),
+        &WrapContext {
+            generation,
+            ..context(scope, purpose, &to)
+        },
+    )
+    .unwrap();
+    let mut item = item_of(
+        tenant,
+        name,
+        [&to, &by],
+        DATA_KEY_FORM,
+        made.enc,
+        made.wrapped,
+    );
+    item.address = format!("{BOUNDARY}/{tenant}/data-key-wrap/{name}/{generation}/{to}/{by}");
+    let mut value = DataKeyWrap::decode_from_slice(&item.value).unwrap();
+    value.generation = generation;
+    item.value = value.encode_to_vec();
+    checked(item, scope, purpose, key)
+}
+
 pub(super) fn wrap_of(
     tenant: &str,
     name: &str,
