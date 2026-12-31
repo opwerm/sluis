@@ -120,28 +120,28 @@
       "kind": "KeyPlan",
       "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"generation": 2}]}},
       "refused_path": "least_generations[0]",
-      "rule": "names one KV store with store, or one key of a program as <program>.<key> with program_key"
+      "rule": "names one KV store with store, one key of a program as <program>.<key> with program_key, or one data key with purpose"
     },
     {
       "name": "a least generation of a store and a program's key at once",
       "kind": "KeyPlan",
       "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"store": "team", "program_key": "photos.root", "generation": 2}]}},
       "refused_path": "least_generations[0]",
-      "rule": "names one KV store with store, or one key of a program as <program>.<key> with program_key"
+      "rule": "names one KV store with store, one key of a program as <program>.<key> with program_key, or one data key with purpose"
     },
     {
       "name": "a least generation of what is no name of a store",
       "kind": "KeyPlan",
       "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"store": "Team", "generation": 2}]}},
       "refused_path": "least_generations[0]",
-      "rule": "names one KV store with store, or one key of a program as <program>.<key> with program_key"
+      "rule": "names one KV store with store, one key of a program as <program>.<key> with program_key, or one data key with purpose"
     },
     {
       "name": "a least generation of a program and no key",
       "kind": "KeyPlan",
       "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"program_key": "photos", "generation": 2}]}},
       "refused_path": "least_generations[0]",
-      "rule": "names one KV store with store, or one key of a program as <program>.<key> with program_key"
+      "rule": "names one KV store with store, one key of a program as <program>.<key> with program_key, or one data key with purpose"
     },
     {
       "name": "a least generation of 0",
@@ -156,6 +156,170 @@
       "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"store": "team", "generation": 2}, {"store": "team", "generation": 3}]}},
       "refused_path": "least_generations[1]",
       "rule": "is listed twice"
+    },
+    {
+      "name": "least generations of every purpose, data of the boundary and of a tenant being two keys",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"purpose": "grant", "generation": 2}, {"purpose": "cookie", "generation": 2}, {"purpose": "data", "generation": 2}, {"purpose": "data", "tenant": "acme", "generation": 3}, {"purpose": "chain", "tenant": "acme", "generation": 2}, {"purpose": "chain", "tenant": "globex", "generation": 2}, {"purpose": "credential", "tenant": "acme", "generation": 2}, {"purpose": "evidence", "tenant": "acme", "generation": 4294901759}, {"store": "acme", "generation": 2}]}}
+    },
+    {
+      "name": "empty names beside the one that names the key",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"store": "", "program_key": "", "purpose": "cookie", "tenant": "", "generation": 2}, {"store": "team", "purpose": "", "tenant": "", "generation": 2}]}}
+    },
+    {
+      "name": "a least generation of a store and a purpose at once",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"store": "team", "purpose": "cookie", "generation": 2}]}},
+      "refused_path": "least_generations[0]",
+      "rule": "names one KV store with store, one key of a program as <program>.<key> with program_key, or one data key with purpose"
+    },
+    {
+      "name": "a least generation of a program's key and a purpose at once",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"program_key": "photos.root", "purpose": "cookie", "generation": 2}]}},
+      "refused_path": "least_generations[0]",
+      "rule": "names one KV store with store, one key of a program as <program>.<key> with program_key, or one data key with purpose"
+    },
+    {
+      "name": "a tenant alone",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"tenant": "acme", "generation": 2}]}},
+      "refused_path": "least_generations[0]",
+      "rule": "names one KV store with store, one key of a program as <program>.<key> with program_key, or one data key with purpose"
+    },
+    {
+      "name": "a least generation of mac",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"purpose": "mac", "generation": 2}]}},
+      "refused_path": "least_generations[0].purpose",
+      "rule": "mac and pseudonym get no new generation"
+    },
+    {
+      "name": "a least generation of pseudonym",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"purpose": "pseudonym", "tenant": "acme", "generation": 2}]}},
+      "refused_path": "least_generations[0].purpose",
+      "rule": "mac and pseudonym get no new generation"
+    },
+    {
+      "name": "a KV store named by its purpose",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"purpose": "secret", "generation": 2}]}},
+      "refused_path": "least_generations[0].purpose",
+      "rule": "a KV store is named with store and a key of a program with program_key"
+    },
+    {
+      "name": "a key of a program named by its purpose",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"purpose": "program", "generation": 2}]}},
+      "refused_path": "least_generations[0].purpose",
+      "rule": "a KV store is named with store and a key of a program with program_key"
+    },
+    {
+      "name": "a purpose that there is not",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"purpose": "Cookie", "generation": 2}]}},
+      "refused_path": "least_generations[0].purpose",
+      "rule": "is grant, cookie, data, chain, credential or evidence"
+    },
+    {
+      "name": "a tenant of the grant key",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"purpose": "grant", "tenant": "acme", "generation": 2}]}},
+      "refused_path": "least_generations[0].tenant",
+      "rule": "goes only with the purpose data, chain, credential or evidence"
+    },
+    {
+      "name": "a tenant of the cookie key",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"purpose": "cookie", "tenant": "acme", "generation": 2}]}},
+      "refused_path": "least_generations[0].tenant",
+      "rule": "goes only with the purpose data, chain, credential or evidence"
+    },
+    {
+      "name": "a tenant of a KV store",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"store": "team", "tenant": "acme", "generation": 2}]}},
+      "refused_path": "least_generations[0].tenant",
+      "rule": "goes only with the purpose data, chain, credential or evidence"
+    },
+    {
+      "name": "a tenant of a program's key",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"program_key": "photos.root", "tenant": "acme", "generation": 2}]}},
+      "refused_path": "least_generations[0].tenant",
+      "rule": "goes only with the purpose data, chain, credential or evidence"
+    },
+    {
+      "name": "a chain key of no tenant",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"purpose": "chain", "generation": 2}]}},
+      "refused_path": "least_generations[0].tenant",
+      "rule": "is required: the key of chain, credential and evidence is a tenant's"
+    },
+    {
+      "name": "a credential key of no tenant",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"purpose": "credential", "generation": 2}]}},
+      "refused_path": "least_generations[0].tenant",
+      "rule": "is required: the key of chain, credential and evidence is a tenant's"
+    },
+    {
+      "name": "an evidence key of no tenant",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"purpose": "evidence", "tenant": "", "generation": 2}]}},
+      "refused_path": "least_generations[0].tenant",
+      "rule": "is required: the key of chain, credential and evidence is a tenant's"
+    },
+    {
+      "name": "the sign for no tenant as a tenant",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"purpose": "data", "tenant": "-", "generation": 2}]}},
+      "refused_path": "least_generations[0].tenant",
+      "rule": "is not the name of a tenant"
+    },
+    {
+      "name": "every tenant as a tenant",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"purpose": "chain", "tenant": "*", "generation": 2}]}},
+      "refused_path": "least_generations[0].tenant",
+      "rule": "is not the name of a tenant"
+    },
+    {
+      "name": "what is no name of a tenant",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"purpose": "chain", "tenant": "Acme", "generation": 2}]}},
+      "refused_path": "least_generations[0].tenant",
+      "rule": "is not the name of a tenant"
+    },
+    {
+      "name": "two least generations of one boundary key",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"purpose": "cookie", "generation": 2}, {"purpose": "cookie", "generation": 3}]}},
+      "refused_path": "least_generations[1]",
+      "rule": "is listed twice"
+    },
+    {
+      "name": "two least generations of one tenant's key",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"purpose": "data", "tenant": "acme", "generation": 2}, {"purpose": "data", "generation": 2}, {"purpose": "data", "tenant": "acme", "generation": 2}]}},
+      "refused_path": "least_generations[2]",
+      "rule": "is listed twice"
+    },
+    {
+      "name": "a least generation of 0 of a purpose",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"purpose": "cookie", "generation": 0}]}},
+      "refused_path": "least_generations[0].generation",
+      "rule": "starts at 1"
+    },
+    {
+      "name": "a least generation of a purpose that leaves too few numbers for rotations",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"purpose": "chain", "tenant": "acme", "generation": 4294901760}]}},
+      "refused_path": "least_generations[0].generation",
+      "rule": "is at most 4294901759: a rotation needs a number above it"
     },
     {
       "name": "a recipient of 43 characters that is not the canonical spelling",

@@ -85,6 +85,8 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("KeyPlan", "least_generations[].store", Show),
     ("KeyPlan", "least_generations[].program_key", Show),
     ("KeyPlan", "least_generations[].generation", Show),
+    ("KeyPlan", "least_generations[].purpose", Show),
+    ("KeyPlan", "least_generations[].tenant", Show),
     ("KeyPlan", "slot_map[].node", Show),
     ("KeyPlan", "slot_map[].slots[].slot", Show),
     ("KeyPlan", "slot_map[].slots[].purpose", Show),

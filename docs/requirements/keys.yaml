@@ -5230,15 +5230,20 @@ requirements:
     rationale: "A generation that was given up must not come back into use (ADR 0101, ADR 0115)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: ["bare-metal"]
     actors: [key]
     standards: []
     issues: [1366]
     features: ["design"]
+    tests:
+      - actors/key/internal/keyd/least_purpose_test.go
+      - actors/key/internal/keyd/pair_plan_test.go
+      - actors/store/src/config/rules.rs
     verification:
       - {kind: integration-test, ref: "an entry above the newest generation of a purpose refuses the seal, for a boundary key and for a tenant's key"}
+      - {kind: test-vectors, ref: "tests/testdata/signed-config/plan-pair-cases.json: which entries of least_generations are read and which are refused, by both judges with the same words"}
   - id: REQ-KEYS-381
     area: KEYS
     statement: "key@ MUST refuse to retire a generation of a data key unless it is the lowest one, a higher one opens, least_generations is above it and the wait of its purpose has passed since a higher one was made."

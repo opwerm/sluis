@@ -145,7 +145,28 @@ default:
     - { store: dev, generation: 2 }
 ```
 
-An entry names a KV store (`store`) or a key of a program (`program_key`, as `photos.root`), each once. While the newest generation that opens is below the entry, or below what the process has opened, key@ refuses to seal for it with `unavailable`, and writes `key.refuse` with `what: generation-gone`. Older values still open ([REQ-KEYS-339](/requirements/keys/#REQ-KEYS-339)). It makes no key for an entry that names a generation that never was.
+An entry names one data key, each key once: a KV store (`store`), a key of a program (`program_key`, as `photos.root`), or a key by its `purpose` ([REQ-KEYS-380](/requirements/keys/#REQ-KEYS-380)):
+
+| `purpose` | `tenant` |
+|---|---|
+| `grant`, `cookie` | none |
+| `data` | the tenant whose key it is; left out, it is the boundary's own `data` key, which is another key |
+| `chain`, `credential`, `evidence` | required |
+
+```yaml
+default:
+  least_generations:
+    - { purpose: cookie, generation: 2 }
+    - { purpose: chain, tenant: acme, generation: 2 }
+```
+
+`mac` and `pseudonym` get no new generation and cannot be named, and a KV store and a key of a program are named with `store` and `program_key`, not with a purpose.
+
+While the newest generation that opens is below the entry, or below what the process has opened, key@ refuses to seal for that key with `unavailable`, and writes `key.refuse` with `what: generation-gone`. Older values still open ([REQ-KEYS-339](/requirements/keys/#REQ-KEYS-339)). It makes no key for an entry that names a generation that never was.
+
+**Name a purpose only once its key has that generation.** [`sluis key rotate`](/reference/cli/#sluis-key-rotate) does not take a purpose yet, so an entry above the first generation of such a key stops every seal under it. An entry for `grant` stops more: without a grant, no tenant's `data` or `evidence`, no KV store and no key of a program can be used.
+
+**Update every node before the first entry with `purpose`.** An older release does not know `purpose` and `tenant` and refuses the whole `KeyPlan`, not the entry alone. A key@ that runs keeps the plan it holds, so it takes no later change of the document either, and one that starts does not start. store@ keeps its configuration set on a reload and refuses a cold start, and the card driver gives no PIN for such a plan.
 
 That state says that a generation is gone from the store, as after a restore of an older time. When you know why, rotate the key again, on the board that refuses: the new generation is above each of these ([REQ-KEYS-340](/requirements/keys/#REQ-KEYS-340)).
 
