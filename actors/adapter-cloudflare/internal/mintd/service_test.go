@@ -90,12 +90,12 @@ func newEnv(t *testing.T) (*Service, *deps) {
 	t.Helper()
 	d := &deps{
 		items: map[string]proto.Message{
-			"minter-bounds/default": &configv2alpha1.MinterBounds{Targets: []*configv2alpha1.MintTarget{{
-				Name: "build-cache", R2: &configv2alpha1.R2Target{
+			"installation-minter-target/build-cache": &configv2alpha1.InstallationMinterTarget{
+				R2: &configv2alpha1.R2Target{
 					Account: testAccount, Jurisdiction: "eu", Bucket: "build-cache", Prefixes: []string{"linux/", "a&b/"},
 					Access: "read-write", Parent: "runners",
 				},
-			}}},
+			},
 			"minter-secret/runners": &configv2alpha1.MinterSecret{
 				Parent: "runners", Secret: []byte(`{"access_key_id":"` + testParent + `","secret_access_key":"` + testSecret + `"}` + "\n"),
 			},
@@ -128,8 +128,12 @@ func ask(s *Service) (*integrationv2alpha1.MintResponse, error) {
 	return res.Msg, nil
 }
 
+func (d *deps) target() *configv2alpha1.InstallationMinterTarget {
+	return d.items["installation-minter-target/build-cache"].(*configv2alpha1.InstallationMinterTarget)
+}
+
 func (d *deps) r2() *configv2alpha1.R2Target {
-	return d.items["minter-bounds/default"].(*configv2alpha1.MinterBounds).GetTargets()[0].GetR2()
+	return d.target().GetR2()
 }
 
 // The wanted key was calculated by another program (Python's hmac, json and base64) from the format on Cloudflare's page.
@@ -206,7 +210,7 @@ func TestTheKeyHasWhatTheTargetSays(t *testing.T) {
 		t.Error("an empty prefix, which is the whole bucket, was signed")
 	}
 	s, d := newEnv(t)
-	d.items["minter-bounds/default"].(*configv2alpha1.MinterBounds).GetTargets()[0].Lifetime = durationpb.New(15 * time.Minute)
+	d.target().Lifetime = durationpb.New(15 * time.Minute)
 	k, err := ask(s)
 	if err != nil {
 		t.Fatal(err)
@@ -240,12 +244,14 @@ func TestNoKeyWithoutAGrantThatFits(t *testing.T) {
 		"key@ refuses it":      {func(d *deps) { d.openErr = refusal.New(connect.CodeFailedPrecondition, "expired", "sealed_grant") }, connect.CodePermissionDenied, "grant"},
 		"key@ is away":         {func(d *deps) { d.openErr = connect.NewError(connect.CodeUnavailable, errors.New("x")) }, connect.CodeUnavailable, "key"},
 		"store@ is away":       {func(d *deps) { d.storeErr = connect.NewError(connect.CodeUnavailable, errors.New("x")) }, connect.CodeUnavailable, "store"},
-		"no targets":           {func(d *deps) { delete(d.items, "minter-bounds/default") }, connect.CodeNotFound, "target"},
+		"no targets":           {func(d *deps) { delete(d.items, "installation-minter-target/build-cache") }, connect.CodeNotFound, "target"},
 		"a target that went": {func(d *deps) {
-			d.items["minter-bounds/default"].(*configv2alpha1.MinterBounds).GetTargets()[0].Name = "other"
+			d.items["installation-minter-target/other"] = d.target()
+			delete(d.items, "installation-minter-target/build-cache")
 		}, connect.CodeNotFound, "target"},
+		"a target without a bucket": {func(d *deps) { d.target().R2 = nil }, connect.CodeNotFound, "target"},
 		"a life that is too long": {func(d *deps) {
-			d.items["minter-bounds/default"].(*configv2alpha1.MinterBounds).GetTargets()[0].Lifetime = durationpb.New(48 * time.Hour)
+			d.target().Lifetime = durationpb.New(48 * time.Hour)
 		}, connect.CodeUnavailable, "target"},
 		"no access":     {func(d *deps) { d.r2().Access = "" }, connect.CodeUnavailable, "target"},
 		"no parent key": {func(d *deps) { delete(d.items, "minter-secret/runners") }, connect.CodeUnavailable, "parent"},
@@ -293,7 +299,7 @@ func TestWhoReachesTheParentKeys(t *testing.T) {
 			t.Errorf("%s may read the parent keys", a)
 		}
 	}
-	if !registry.StoreAllows(Actor, "minter-secret", "get") || !registry.StoreAllows(Actor, "minter-bounds", "get") || !registry.MayCall("exchange", Actor) {
+	if !registry.StoreAllows(Actor, "minter-secret", "get") || !registry.StoreAllows(Actor, "installation-minter-target", "get") || !registry.MayCall("exchange", Actor) {
 		t.Error("the adapter cannot do its work")
 	}
 	if registry.MayCall("policy", Actor) || registry.MayCall("session", Actor) {

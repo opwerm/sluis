@@ -818,7 +818,7 @@ async fn route(
 }
 
 /// The name of the target in the path of a request for a storage key, `/credentials/<target>`, when it has the shape of one: 1 to 63
-/// characters of a-z, 0-9 and -, and no - at the start (`MintTarget.name`). Any other path is no route.
+/// characters of a-z, 0-9 and -, and no - at the start (the id of an `InstallationMinterTarget`). Any other path is no route.
 fn target_of(path: &str) -> Option<&str> {
     path.strip_prefix("/credentials/").filter(|t| {
         (1..=63).contains(&t.len())

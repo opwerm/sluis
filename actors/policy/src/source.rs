@@ -1,4 +1,4 @@
-//! Where the policy comes from: the config kinds `Policy`, `GrantVocabulary`, `KvStore`, `ProgramKeys` and `MinterBounds`, and the
+//! Where the policy comes from: the config kinds `Policy`, `GrantVocabulary`, `KvStore`, `ProgramKeys` and `InstallationMinterTarget`, and the
 //! trust domain of the `Boundary`, read through store@ (ADR 0007 "Cedar in a Rust actor"), and the reload that swaps a new set in.
 //!
 //! store@ has verified the signature of each config document before it serves it (ADR 0005
@@ -71,13 +71,13 @@ impl Kind for BoundaryKind {
     const NAME: &'static str = "Boundary";
 }
 
-/// The config kind `MinterBounds`: one item, `default`. Only the names of the targets and their type are read here.
-pub struct MinterBoundsKind;
+/// The config kind `InstallationMinterTarget`: one item per target, the id its name. Only the name and the type are read here.
+pub struct MintTargetKind;
 
-impl Kind for MinterBoundsKind {
+impl Kind for MintTargetKind {
     type Id = String;
-    type Value = pb::MinterBounds;
-    const NAME: &'static str = "MinterBounds";
+    type Value = pb::InstallationMinterTarget;
+    const NAME: &'static str = "InstallationMinterTarget";
 }
 
 /// Why the kinds could not be read: store@ is down, has no such document, or answered something
@@ -101,7 +101,7 @@ pub struct StoreSource {
     kv_stores: Store<KvStoreKind>,
     boundaries: Store<BoundaryKind>,
     programs: Store<ProgramKeysKind>,
-    minter_bounds: Store<MinterBoundsKind>,
+    mint_targets: Store<MintTargetKind>,
 }
 
 fn failed(what: &str, e: &Error) -> Unavailable {
@@ -161,7 +161,7 @@ impl StoreSource {
             kv_stores: Store::new(client.clone())?,
             boundaries: Store::new(client.clone())?,
             programs: Store::new(client.clone())?,
-            minter_bounds: Store::new(client.clone())?,
+            mint_targets: Store::new(client.clone())?,
         })
     }
 
@@ -188,7 +188,7 @@ impl StoreSource {
         let policies = all(&self.policies).await?;
         let stores = all(&self.kv_stores).await?;
         // No document means that nobody gets a key, so its absence is no fault.
-        let bounds = all(&self.minter_bounds).await?;
+        let targets = all(&self.mint_targets).await?;
         Ok(Inputs {
             boundary: self.boundary.clone(),
             policies: policies
@@ -212,11 +212,10 @@ impl StoreSource {
                 .map(|i| (i.id, program(i.value)))
                 .collect(),
             // A target of a type that this build does not know has no adapter, and is denied as one that nobody named.
-            targets: bounds
+            targets: targets
                 .into_iter()
-                .flat_map(|i| i.value.targets)
-                .filter(|t| t.r2.is_set())
-                .map(|t| (t.name, R2_HOLDER))
+                .filter(|i| i.value.r2.is_set())
+                .map(|i| (i.id, R2_HOLDER))
                 .collect(),
         })
     }

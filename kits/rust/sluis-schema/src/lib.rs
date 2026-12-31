@@ -89,6 +89,12 @@ const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../../../schema/minter-bounds/v1/minter-bounds.schema.json"),
     ),
     (
+        "installation-minter-target/v1/installation-minter-target.schema.json",
+        include_str!(
+            "../../../../schema/installation-minter-target/v1/installation-minter-target.schema.json"
+        ),
+    ),
+    (
         "backup-plan/v1/backup-plan.schema.json",
         include_str!("../../../../schema/backup-plan/v1/backup-plan.schema.json"),
     ),

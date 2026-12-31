@@ -26,33 +26,47 @@ program ── the key ──> R2
    { "access_key_id": "...", "secret_access_key": "..." }
    ```
 
-2. **The target, in `MinterBounds`:** which bucket, what a key may do there, how long it lives, and the parent key's name.
+2. **The limits, in `MinterBounds`:** which buckets and prefixes any target of the installation may reach, what a key may do there at most, and how long it may live at most. The installation's owner approves a change of this document. Without it sluis hands out no key.
 
    ```json
    {
      "default": {
-       "targets": [
+       "r2": [
          {
-           "name": "build-cache",
-           "lifetime": "3600s",
-           "r2": {
-             "account": "0123456789abcdef0123456789abcdef",
-             "bucket": "build-cache",
-             "prefixes": ["linux/"],
-             "access": "read-write",
-             "parent": "runners"
-           }
+           "account": "0123456789abcdef0123456789abcdef",
+           "bucket": "build-cache",
+           "prefixes": ["linux/"],
+           "access": "read-write"
          }
        ]
      }
    }
    ```
 
+3. **The target, an `InstallationMinterTarget` of its own:** which bucket, what a key may do there, how long it lives, and the name of the service's parent key. The id of the document is the name of the target. It goes through the normal review of configuration.
+
+   ```json
+   {
+     "build-cache": {
+       "lifetime": "3600s",
+       "r2": {
+         "account": "0123456789abcdef0123456789abcdef",
+         "bucket": "build-cache",
+         "prefixes": ["linux/"],
+         "access": "read-write",
+         "parent": "runners"
+       }
+     }
+   }
+   ```
+
    `lifetime` is between 15 minutes and 12 hours, and 1 hour when it is absent. `prefixes` may be absent, and the key then reaches the whole bucket. `jurisdiction` is `eu` or `fedramp` for a bucket that has one. `access` is `read` or `read-write`, for objects only.
 
-3. **The cluster, in `ExchangeTrust`,** so that sluis can check its tokens ([0109](/decisions/0109-a-kubernetes-token-proves-a-workload-and-may-be-shown-more-than-once/)).
+   **A target must fit wholly in one entry of the limits** for its bucket (the same account, jurisdiction and name): each of its prefixes begins with a prefix of the entry, `read-write` needs an entry that says `read-write`, and its lifetime is not longer than the entry's `max_lifetime`, which is 1 hour when it is absent. An entry without `prefixes` allows the whole bucket; an entry with them refuses a target without. A target that no entry allows is refused, with the reason, by `sluis config check` and when the configuration loads.
 
-4. **The rule, in the policy.** Without a rule nobody gets a key.
+4. **The cluster, in `ExchangeTrust`,** so that sluis can check its tokens ([0109](/decisions/0109-a-kubernetes-token-proves-a-workload-and-may-be-shown-more-than-once/)).
+
+5. **The rule, in the policy.** Without a rule nobody gets a key.
 
    ```text
    @id("runners-build-cache")
@@ -88,7 +102,7 @@ The SDK then asks sluis for a key, and again before the key ends. The program mu
 
 ### When it does not work
 
-sluis answers each refusal with the same 403, so a program cannot find out which targets there are. The audit log says why: look for `exchange.refused` with the time of the request. `policy` means that no rule allows it or that `MinterBounds` has no target of this name, `target` that the name in the address cannot be one, and `signature`, `token_audience` or `expired` that the token is not good. An answer 503 is a part of sluis that is away, or a parent key that is missing: `cloudflare.key` then has the reason `parent`.
+sluis answers each refusal with the same 403, so a program cannot find out which targets there are. The audit log says why: look for `exchange.refused` with the time of the request. `policy` means that no rule allows it or that there is no `InstallationMinterTarget` of this name, `target` that the name in the address cannot be one, and `signature`, `token_audience` or `expired` that the token is not good. An answer 503 is a part of sluis that is away, or a parent key that is missing: `cloudflare.key` then has the reason `parent`.
 
 ### Taking a key back
 
@@ -122,13 +136,14 @@ That is the only kind. The adapter is separate from the exporter's Cloudflare bu
 
 | Kind | Class | Holds |
 |---|---|---|
-| `MinterBounds` | Config | The target types an installation allows a minter to mint (a cloud role, a prototype token, a DNS zone) and the longest lifetime of each |
+| `MinterBounds` | Config | The limits of the installation: what any target may reach at most, and the longest lifetime. Built for buckets of R2; the rest is planned |
+| `InstallationMinterTarget` | Config | One target of the installation, inside those limits. Built for buckets of R2 |
 | `MinterConnection` | Durable, per tenant, sealed | The tenant's Cloudflare account and the minting token |
 | `MinterTarget` | Durable, tenant-adjustable, plain | One thing the tenant may mint: a prototype token or a DNS zone, with the lifetime asked for |
 
 - **A tenant declares its targets inside the bounds.** The store refuses a target outside `MinterBounds`, and a request for a target that is not declared is refused with `NOT_FOUND`.
 - **An IaC tool that creates a target through the API** makes durable data of the tenant, not config.
-- **A minter whose "tenant" is not a sluis tenant,** such as the NATS operator, keeps its credential as the secret kind `MinterSecret`, bounded by `MinterBounds` ([0025](/decisions/0025-integrations/#credential-minters)).
+- **A minter whose "tenant" is not a sluis tenant,** such as the NATS operator, keeps its credential as the secret kind `MinterSecret`, bounded by `MinterBounds`, and its targets are `InstallationMinterTarget` documents (planned) ([0025](/decisions/0025-integrations/#credential-minters)).
 
 ## What sluis asks Cloudflare for
 

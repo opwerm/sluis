@@ -19,10 +19,10 @@ import (
 // policyMint is the question about a program and a target (ADR 0107).
 const policyMint = "credential.mint"
 
-// maxKeyLife is the longest life of a key that this actor passes on: the bound of MinterBounds.lifetime.
+// maxKeyLife is the longest life of a key that this actor passes on: the longest that a target can say.
 const maxKeyLife = 12 * time.Hour
 
-// targetRE is the name of a target of MinterBounds.
+// targetRE is the name of a mint target.
 var targetRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 // Key gives a program a short-lived key for a target (ADR 0107). The program shows its Kubernetes token, policy decides, and
