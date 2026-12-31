@@ -132,7 +132,7 @@ export const band = {
     headline: 'Where does the root key live?',
     text: 'For certificates and SSH access, few small setups can say where the root key lives and who can use it.',
     chain: [
-      { name: 'ritueel', role: 'keeps the root keys' },
+      { name: 'ritueel', role: 'plans and records each use of a root key' },
       { name: 'sluis', role: 'sign-in, access and keys' },
       { name: 'Your systems', role: 'cloud, git, chat, CI, databases, SSH' },
     ],

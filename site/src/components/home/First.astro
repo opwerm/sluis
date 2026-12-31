@@ -32,7 +32,7 @@ const state = HOME_STATE.replace(STATE_DATE, STATE_DATE.replaceAll(' ', '\u00a0'
     <p>
       <b>And a login in front of web pages?</b> sluis checks who somebody is and decides which systems they may use. A website
       still needs something that keeps the person signed in: that is the work of a sign-in client such
-      as <a href="https://github.com/truvity/session">session</a>, a sibling project developed at Truvity. sluis can be its issuer: tested with version 1, not yet with version 2.
+      as <a href="https://github.com/truvity/session">session</a>, a sibling project developed at Truvity. session is a client of an OpenID Connect issuer that accepts <a href="/reference/contracts/#client-authentication"><code>private_key_jwt</code></a> (the client proves itself with a signature, not a shared secret); sluis can be one. Tested with version 1; not yet with version 2.
     </p>
     <p>
       <b>No passwords of its own.</b> Version 2 stores none. People use their existing account or a passkey. Programs and CI jobs

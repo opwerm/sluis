@@ -8,7 +8,7 @@ sidebar:
 
 sluis is an open-source identity and access broker. People, programs and AI agents prove who they are with the account they already have, and sluis gives them short-lived access to the systems they may use. It sits between the identity providers that already know who someone is and the systems that need a credential before they let that someone in.
 
-**Version 1 is in service. Version 2 is in test:** it runs with test data only, and today it gives tokens to people only. These pages describe version 2, the design included; [v1 and v2](#v1-and-v2) says how the two relate.
+**Version 1 is in service. Version 2 is in test:** it runs, but not yet for work you depend on. It has test data only, and today it gives tokens to people only. These pages describe version 2, the design included; [v1 and v2](#v1-and-v2) says how the two relate.
 
 ## What it does
 
@@ -21,7 +21,7 @@ sluis is an open-source identity and access broker. People, programs and AI agen
 
 ### What sluis hands out and connects to
 
-State of 26 December 2026. "In service" means that it does real work today. "In test" means that it is built and runs with test data only. A stage is one of the [roadmap](/roadmap/#delivery-order), and it has no date.
+State of 26 December 2026. "In service" means that it does real work today. "In test" means that it runs, but not yet for work you depend on, and with test data only. A stage is one of the [roadmap](/roadmap/#delivery-order), and it has no date.
 
 | | Version 1 | Version 2 |
 |---|---|---|
@@ -55,7 +55,7 @@ The people who work with an installation are these.
 ## What it leaves out
 
 - **It is not a general secrets engine.** Its KV service keeps versioned static secrets, but sluis has no transit engine, lease system or dynamic secrets. Use a secrets manager for those ([Data](/concepts/data/), [ADR 0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)). If you want only a store for secrets, you must still run sluis, and while sluis is down no secret can be read.
-- **It has no users of its own and holds no roots.** To your applications sluis is the identity provider: they sign people in through it with OpenID Connect. But it keeps no list of users and version 2 stores no password. People come from the identity provider you have, and root keys belong to the sister product [ritueel](https://ritueel.id). The reasons are in [what sluis is, and is not](/principles/#what-sluis-is-and-is-not).
+- **It has no users of its own and holds no roots.** To your applications sluis is the identity provider: they sign people in through it with OpenID Connect. But it keeps no list of users and version 2 stores no password. People come from the identity provider you have, and the sister product [ritueel](https://ritueel.id) plans and records each use of a root key. The reasons are in [what sluis is, and is not](/principles/#what-sluis-is-and-is-not).
 
 ## v1 and v2
 
@@ -83,7 +83,7 @@ flowchart TB
   addons --> core
   hosts --> atoom["atoom: ports, drivers, blocks"]
   work -.-> audit["audit"]
-  addons -.-> ritueel["ritueel: roots"]
+  addons -.-> ritueel["ritueel: root keys"]
 ```
 
 The console is part of the core. The program of a small first console is built, and its pages are not yet ([ADR 0111](/decisions/0111-a-small-console-shows-the-people-and-ends-access/)). The order in which the layers are built is on the [roadmap](/roadmap/).

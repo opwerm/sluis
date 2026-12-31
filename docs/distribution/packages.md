@@ -223,7 +223,7 @@ The build is `.goreleaser.yaml`, which `just release-gen` writes from the tree; 
 
 Functions, schedules, roles and invoke grants are derived from the actor registry ([0002](/decisions/0002-families-of-actors/)). The build fails when a function needs more layers than Lambda allows. sluis publishes no public layer ARNs: an installation verifies the zips and publishes the layers into its own account. What a layer bundles is in the [runtime dependency matrix](/distribution/dependencies/). Drivers that need a disk or a long-running process have no Lambda form ([Serverless](/runtimes/serverless/)).
 
-**Open:** the zips, the vendored Web Adapter and the layer merge are not built; atoom's extension zips are step B9 of its [plan](https://github.com/opwerm/atoom/blob/master/docs/plan.md).
+**Open:** the app zips, the vendored Web Adapter and the layer merge are not built. atoom has released its extension zips (step B9 of its [plan](https://github.com/opwerm/atoom/blob/master/docs/plan.md)); sluis does not use them yet.
 
 ## OCI images
 

@@ -25,7 +25,7 @@ The principles that come up most in design work:
 | 16. Few credential holders | A work actor holds nothing at rest |
 | 18. Plaintext lives only where it is used, behind two independent checks | The store never seals or opens |
 
-Roots live in the separate project ritueel, and sluis holds intermediates only ([ADR 0024](/decisions/0024-root-custody-and-the-signing-api/)).
+The separate project ritueel plans and records each use of a root key, and sluis holds intermediates only ([ADR 0024](/decisions/0024-root-custody-and-the-signing-api/)).
 
 ## Ask only real conflicts
 

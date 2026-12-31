@@ -22,7 +22,7 @@ The assets, in the order an attacker wants them:
 
 | Asset | Where it lives |
 |---|---|
-| Authority keys: token signing, the X.509 intermediates, the SSH CAs, the audit log keys | Behind key@, never exported: a card per board on boards, KMS on AWS. The roots are ritueel's, and sluis holds intermediates only ([0006](/decisions/0006-keys-and-sealing/#keys-sign-in-place), [0024](/decisions/0024-root-custody-and-the-signing-api/#sluis-holds-no-root)) |
+| Authority keys: token signing, the X.509 intermediates, the SSH CAs, the audit log keys | Behind key@, never exported: a card per board on boards, KMS on AWS. ritueel plans and records each use of a root key, and sluis holds intermediates only ([0006](/decisions/0006-keys-and-sealing/#keys-sign-in-place), [0024](/decisions/0024-root-custody-and-the-signing-api/#sluis-holds-no-root)) |
 | Data keys | Wrapped only, as `DataKeyWrap` items, for each board's card and the backup recovery key, or by KMS; opened only in key@'s memory ([0006](/decisions/0006-keys-and-sealing/#data-keys)) |
 | Sealed values: personal data, provider tokens, connection credentials | Ciphertext in the durable and temp kinds, bound to their full address; the plaintext exists only in the actor that uses it ([0006](/decisions/0006-keys-and-sealing/#seal-and-open)) |
 | Hashed values: session ids, refresh tokens, codes, client secrets | Compare-only hashes in the store ([0004](/decisions/0004-the-data-model/#treatment)) |
@@ -219,7 +219,7 @@ The other positions come from outside the code: an operator (AP-7), a neighbour 
 
 The first five, and data outside sluis, are shared by design and are not removed by any level of the ladder ([0008](/decisions/0008-boundaries-and-tenants/#shared-parts-and-accepted-risks)). They are revisited when a boundary is promoted to its own operator.
 
-- **The roots.** The roots are held by [ritueel](https://ritueel.id) and certify every boundary's intermediates; sluis holds none ([0024](/decisions/0024-root-custody-and-the-signing-api/#sluis-holds-no-root)). The backup recovery key is not a root: it is sluis's own KMS key in the anchor account, and using it is an operator's recovery step ([0006](/decisions/0006-keys-and-sealing/#the-backup-recovery-key)). The break-glass SSH CA is ritueel's ([SSH](/integrations/infrastructure-access/#the-break-glass-ssh-ca)).
+- **The roots.** The roots certify every boundary's intermediates; [ritueel](https://ritueel.id) plans and records each use of a root key, and sluis holds none ([0024](/decisions/0024-root-custody-and-the-signing-api/#sluis-holds-no-root)). The backup recovery key is not a root: it is sluis's own KMS key in the anchor account, and using it is an operator's recovery step ([0006](/decisions/0006-keys-and-sealing/#the-backup-recovery-key)). The break-glass SSH CA is ritueel's ([SSH](/integrations/infrastructure-access/#the-break-glass-ssh-ca)).
 - **The operator who deploys sluis.** Whoever writes the bootstrap file and the config source and runs the deployment can change any boundary they deploy.
 - **Cluster administrators.** An administrator of a shared Kubernetes cluster can mint service-account tokens for any audience and open a shell in any container on it.
 - **A boundary's `ca` reaches every tenant in that boundary.** Tenants share their boundary's authority keys and hold none of their own.
