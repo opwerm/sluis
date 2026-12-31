@@ -181,7 +181,7 @@ The plan also shows how many wraps are left out, and `restore.started` records t
 
 **An installation that keeps running needs no restore for this.** Withdraw the board first, with `sluis key revoke --node` on a board that is left ([A board](/security/incident-response/#a-board)): it stops new wraps and its PIN at once. Then take the stolen board out of the `KeyPlan` and set [`remove_unlisted_wraps`](/reference/signed-config/#wraps-for-recipients-that-are-not-listed): the other boards then delete its wraps from the store. The archives from before still hold them.
 
-**This protects nothing that the thief has already read.** Whoever has the stolen node's key and an older copy of its wraps, from the node or from an earlier archive, can still use the data keys, which are the same after the restore. New generations of the data keys are the other half of the answer and are not built yet: only the data key of a KV store can be rotated (`sluis key rotate`), and that protects what is written afterwards. Treat every secret that the node could read as known to the thief: rotate it at its provider, and revoke the node's token keys.
+**This protects nothing that the thief has already read.** Whoever has the stolen node's key and an older copy of its wraps, from the node or from an earlier archive, can still use the data keys, which are the same after the restore. New generations of the data keys are the other half of the answer: [`sluis key rotate`](/reference/cli/#sluis-key-rotate) makes one of every data key that seals, and that protects what is written afterwards. No command retires a generation yet. Treat every secret that the node could read as known to the thief: rotate it at its provider, and revoke the node's token keys.
 
 ## Steps
 

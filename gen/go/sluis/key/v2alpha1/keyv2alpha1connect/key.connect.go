@@ -361,8 +361,9 @@ type KeyAdminServiceClient interface {
 	// answers and the store. It withdraws nothing. With wait_seconds it makes the wraps that key@ makes in any case, now instead of within the
 	// hour, and counts after that. A node that Revoke would refuse to withdraw is refused here with the same reason.
 	DescribeNode(context.Context, *connect.Request[v2alpha1.DescribeNodeRequest]) (*connect.Response[v2alpha1.DescribeNodeResponse], error)
-	// RotateStoreKey makes the next generation of the data key of one KV store (ADR 0047) or of one key of a program (ADR 0093). What is sealed from then on uses it, and
-	// the older generations stay and open what they sealed. No declaration is needed: it takes nothing away.
+	// RotateStoreKey makes the next generation of one data key: of a KV store (ADR 0047), of a key of a program (ADR 0093), or a key that
+	// seals, named by its purpose (ADR 0115). What is sealed from then on uses it, and the older generations stay and open what they sealed.
+	// No declaration is needed: it takes nothing away.
 	RotateStoreKey(context.Context, *connect.Request[v2alpha1.RotateStoreKeyRequest]) (*connect.Response[v2alpha1.RotateStoreKeyResponse], error)
 }
 
@@ -427,8 +428,9 @@ type KeyAdminServiceHandler interface {
 	// answers and the store. It withdraws nothing. With wait_seconds it makes the wraps that key@ makes in any case, now instead of within the
 	// hour, and counts after that. A node that Revoke would refuse to withdraw is refused here with the same reason.
 	DescribeNode(context.Context, *connect.Request[v2alpha1.DescribeNodeRequest]) (*connect.Response[v2alpha1.DescribeNodeResponse], error)
-	// RotateStoreKey makes the next generation of the data key of one KV store (ADR 0047) or of one key of a program (ADR 0093). What is sealed from then on uses it, and
-	// the older generations stay and open what they sealed. No declaration is needed: it takes nothing away.
+	// RotateStoreKey makes the next generation of one data key: of a KV store (ADR 0047), of a key of a program (ADR 0093), or a key that
+	// seals, named by its purpose (ADR 0115). What is sealed from then on uses it, and the older generations stay and open what they sealed.
+	// No declaration is needed: it takes nothing away.
 	RotateStoreKey(context.Context, *connect.Request[v2alpha1.RotateStoreKeyRequest]) (*connect.Response[v2alpha1.RotateStoreKeyResponse], error)
 }
 

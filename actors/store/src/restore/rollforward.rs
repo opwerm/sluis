@@ -126,6 +126,8 @@ enum Effect {
     /// The id of a passkey's item.
     PasskeyGone(String),
     StoreKey(String),
+    /// A rotated data key that is no KV store's: its words, without the tenant, which is the record's.
+    DataKey(String),
     Certificate(String),
     Counted,
     Nothing,
@@ -171,8 +173,14 @@ fn effect(act: Act, success: bool, members: &Value) -> anyhow::Result<Effect> {
                 _ => Effect::Nothing,
             }
         }
+        // The record names the key by one of three members: a KV store, a key of a program, or the purpose of a key.
         Act::StoreKey if success => {
-            Effect::StoreKey(text("kv_store").ok_or_else(incomplete)?.to_owned())
+            match (text("kv_store"), text("program_key"), text("purpose")) {
+                (Some(store), ..) => Effect::StoreKey(store.to_owned()),
+                (None, Some(program), _) => Effect::DataKey(format!("program key {program}")),
+                (None, None, Some(purpose)) => Effect::DataKey(format!("purpose {purpose}")),
+                (None, None, None) => return Err(incomplete()),
+            }
         }
         Act::Certificate if success => Effect::Certificate(format!(
             "{} {}",
@@ -214,6 +222,8 @@ pub struct Findings {
     settings: BTreeSet<String>,
     undeleted: BTreeSet<String>,
     store_keys: BTreeSet<String>,
+    /// The other data keys that were rotated, each with its tenant when it has one.
+    data_keys: BTreeSet<String>,
     certificates: BTreeSet<String>,
     sign_ins: u64,
     passkeys: u64,
@@ -437,6 +447,12 @@ impl Records<'_> {
             }
             Effect::StoreKey(store) => {
                 f.store_keys.insert(store);
+            }
+            Effect::DataKey(of) => {
+                f.data_keys.insert(match e.tenant.as_str() {
+                    "" | "-" => of,
+                    tenant => format!("{of} of tenant {tenant}"),
+                });
             }
             Effect::Certificate(of) => {
                 f.certificates.insert(of);
@@ -693,6 +709,7 @@ impl Findings {
                 &self.undeleted,
             ),
             ("KV stores whose data key was rotated", &self.store_keys),
+            ("other data keys that were rotated", &self.data_keys),
             ("certificates installed", &self.certificates),
         ] {
             writeln!(s, "{title}: {}", of.len())?;
@@ -748,7 +765,7 @@ impl Findings {
             .collect();
         json!({
             "logs": logs, "revoked": revoked, "nodes_withdrawn": nodes, "withheld": gone, "passkeys_removed": removed, "written": self.written,
-            "settings_changed": self.settings, "undeleted": self.undeleted, "store_keys_rotated": self.store_keys,
+            "settings_changed": self.settings, "undeleted": self.undeleted, "store_keys_rotated": self.store_keys, "data_keys_rotated": self.data_keys,
             "certificates_installed": self.certificates, "sign_ins": self.sign_ins, "passkeys": self.passkeys,
             "unopened": self.unopened, "possible_withdrawals": self.possible_withdrawals,
         })
@@ -786,6 +803,27 @@ mod tests {
         }
         let handled: BTreeSet<String> = HANDLED.iter().map(|(n, ..)| (*n).to_owned()).collect();
         assert_eq!(found, handled);
+    }
+
+    /// A rotation of a key that is no KV store's is read too: a log that holds one is not refused.
+    ///
+    /// verifies: REQ-BACKUP-085
+    #[test]
+    fn a_rotation_of_every_kind_of_data_key_is_read() {
+        for (members, want) in [
+            (json!({"kv_store": "dev"}), Effect::StoreKey("dev".into())),
+            (
+                json!({"program_key": "photos.root"}),
+                Effect::DataKey("program key photos.root".into()),
+            ),
+            (
+                json!({"purpose": "chain"}),
+                Effect::DataKey("purpose chain".into()),
+            ),
+        ] {
+            assert_eq!(effect(Act::StoreKey, true, &members).unwrap(), want);
+        }
+        assert!(effect(Act::StoreKey, true, &json!({"generation": 2})).is_err());
     }
 
     #[test]

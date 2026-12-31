@@ -126,10 +126,11 @@ func ownerOf(purpose, tenant string, a envelope.Address) (owner, bool) {
 // after that time.
 //
 // first says that the listing made now had nothing of the key, so that the caller may make it at this generation. A generation that is
-// remembered or listed is never made: a number alone is no reason to make a key.
-func (s *Server) generationOf(ctx context.Context, of owner) (g uint32, first bool, err error) {
+// remembered or listed is never made: a number alone is no reason to make a key. none says more than first: the listing had no item at
+// all of the purpose for the tenant, not one of another generation or of a form that key@ does not read.
+func (s *Server) generationOf(ctx context.Context, of owner) (g uint32, first, none bool, err error) {
 	if !of.sealsAtNewest() {
-		return sealGeneration, true, nil
+		return sealGeneration, true, false, nil
 	}
 	// Read before the listing: a generation that this process opens meanwhile is not in it, and would make the key look erased.
 	opened := s.cache.openedOf(of)
@@ -140,30 +141,30 @@ func (s *Server) generationOf(ctx context.Context, of owner) (g uint32, first bo
 	if !ok || s.least.Load() == nil || g < least {
 		makers, pairs, err := s.makers(ctx)
 		if err != nil {
-			return 0, false, unavailable(reasonStore)
+			return 0, false, false, unavailable(reasonStore)
 		}
 		least = max(opened, s.plannedLeast(of)) // makers has read the KeyPlan
 		out, err := s.withdrawnOf(ctx, pairs)
 		if err != nil {
-			return 0, false, err
+			return 0, false, false, err
 		}
 		items, err := s.listWraps(ctx, of.tenant, of.purpose, store.Linearizable())
 		if err != nil {
-			return 0, false, unavailable(reasonStore)
+			return 0, false, false, unavailable(reasonStore)
 		}
 		if g, ok = s.newestGenerations(ctx, of.tenant, items, s.believed(makers, out))[of]; ok {
 			s.cache.putNewest(of, g)
 		} else {
 			// Not remembered: the key is made next, by this node or by another. When this process has opened one before, the whole key
 			// was erased, and the new one stands above it: so an item of the erased one is never the newest.
-			g, first = max(sealGeneration, opened+1), true
+			g, first, none = max(sealGeneration, opened+1), true, len(items) == 0
 		}
 	}
 	if g == 0 || g < least {
 		s.auditGone(ctx, of)
-		return 0, false, unavailable(reasonWrap)
+		return 0, false, false, unavailable(reasonWrap)
 	}
-	return g, first, nil
+	return g, first, none, nil
 }
 
 // leastOf is the least generation that may seal for a KV store or a key of a program: that of the KeyPlan as it was last read, or

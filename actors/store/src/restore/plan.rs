@@ -49,8 +49,8 @@ const FORMAT: &str = "restore-plan/4";
 /// still be able to add to it.
 const MAX_VERSION: u64 = 1 << 62;
 
-/// The purpose of the data key of a KV store, the one that can be rotated on demand.
-const STORE_PURPOSE: &str = "secret";
+/// The purposes whose data keys get no new generation on demand: every key that seals gets one (ADR 0115).
+const FIXED_PURPOSES: [&str; 2] = ["mac", "pseudonym"];
 /// The most labels of recipients that are not listed that the text of a plan names. The JSON has all of them.
 const UNLISTED_SHOWN: usize = 16;
 
@@ -969,7 +969,7 @@ impl Plan {
         let fixed = self
             .data_keys
             .iter()
-            .filter(|(p, _)| *p != STORE_PURPOSE)
+            .filter(|(p, _)| FIXED_PURPOSES.contains(&p.as_str()))
             .map(|(_, n)| n)
             .sum::<u64>();
         let w = &self.withdrawals;

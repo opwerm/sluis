@@ -25,12 +25,18 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// RotateStoreKeyRequest names the store, or the key of a program: one of the two. One that has no key yet is refused: its first write
-// makes the first generation.
+// RotateStoreKeyRequest names one data key, by exactly one of store, program_key and purpose. A key that has no generation yet is
+// refused, its first use makes the first one, unless least_generations of the KeyPlan names it.
 type RotateStoreKeyRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Store      string                 `protobuf:"bytes,1,opt,name=store,proto3" json:"store,omitempty"`                             // the name of the KV store
 	ProgramKey string                 `protobuf:"bytes,3,opt,name=program_key,json=programKey,proto3" json:"program_key,omitempty"` // the name of the program's key, <program>.<key>
+	// The purpose of a key that seals and is neither a store's nor a program's: grant, cookie, data, chain, credential or evidence. mac
+	// and pseudonym get no new generation.
+	Purpose string `protobuf:"bytes,4,opt,name=purpose,proto3" json:"purpose,omitempty"`
+	// The tenant whose key it is, one for each call. Required for chain, credential and evidence, not allowed for grant and cookie.
+	// With data it names the tenant's data key, and left empty the boundary's own, which is another key.
+	Tenant string `protobuf:"bytes,5,opt,name=tenant,proto3" json:"tenant,omitempty"`
 	// The generation to make, which is the newest one plus 1; when it is the newest one already, nothing is made, so a repeat
 	// with a number is safe. 0 makes the one after the newest, whatever that is. The number is one that a rotation made, never one that an
 	// answer named as above or far.
@@ -79,6 +85,20 @@ func (x *RotateStoreKeyRequest) GetStore() string {
 func (x *RotateStoreKeyRequest) GetProgramKey() string {
 	if x != nil {
 		return x.ProgramKey
+	}
+	return ""
+}
+
+func (x *RotateStoreKeyRequest) GetPurpose() string {
+	if x != nil {
+		return x.Purpose
+	}
+	return ""
+}
+
+func (x *RotateStoreKeyRequest) GetTenant() string {
+	if x != nil {
+		return x.Tenant
 	}
 	return ""
 }
@@ -2263,11 +2283,13 @@ var File_sluis_key_v2alpha1_key_proto protoreflect.FileDescriptor
 
 const file_sluis_key_v2alpha1_key_proto_rawDesc = "" +
 	"\n" +
-	"\x1csluis/key/v2alpha1/key.proto\x12\x12sluis.key.v2alpha1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1esluis/type/v2alpha1/type.proto\"n\n" +
+	"\x1csluis/key/v2alpha1/key.proto\x12\x12sluis.key.v2alpha1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1esluis/type/v2alpha1/type.proto\"\xa0\x01\n" +
 	"\x15RotateStoreKeyRequest\x12\x14\n" +
 	"\x05store\x18\x01 \x01(\tR\x05store\x12\x1f\n" +
 	"\vprogram_key\x18\x03 \x01(\tR\n" +
-	"programKey\x12\x1e\n" +
+	"programKey\x12\x18\n" +
+	"\apurpose\x18\x04 \x01(\tR\apurpose\x12\x16\n" +
+	"\x06tenant\x18\x05 \x01(\tR\x06tenant\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x02 \x01(\rR\n" +
 	"generation\"\xb0\x01\n" +

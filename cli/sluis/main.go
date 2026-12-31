@@ -132,8 +132,8 @@ commands:
                            on this node (--declaration FILE), then check that the keys left the key
                            sets (--issuer, --entry-socket, --wait; exit 5 when not confirmed); --check only looks again.
                            --node NODE withdraws a stolen or lost board from a board that is left: its keys and its pair
-  key rotate               give a KV store a new data key from key@ on this node (--store NAME, --generation N); the older
-                           values stay readable
+  key rotate               make a new generation of one data key through key@ on this node (--store NAME, --program-key NAME or
+                           --purpose PURPOSE with --tenant NAME; --generation N); the older values stay readable
   version                  print the version
 
 flags:
