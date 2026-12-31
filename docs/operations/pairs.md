@@ -38,7 +38,7 @@ The wraps for or by a board that you take out of the plan, and those for a recov
 :::
 
 1. **Every board must run with the new plan.** A board that still has the earlier plan writes the wraps again. Nothing is lost then, but they never stay away.
-2. **`key check --wraps` must pass on every board.** Its count `data keys without a wrap for a listed recipient` is 0. It also prints how many wraps are for or by unlisted pairs. **Before you take a board out of the plan**, look at its line `data keys that would be lost if the node LABEL left now` on another board: it must be 0. The other boards then have wraps of their own.
+2. **`key check --wraps` must pass on every board.** Its count `data keys without a wrap for a listed recipient` is 0. It also prints how many wraps are for or by unlisted pairs. **Stop sluis on a board before you take it out of the plan**, if it still runs: what it seals afterwards is lost when an older key generation is retired. Before that, look at its line `data keys that would be lost if the node LABEL left now` on another board: it must be 0. The other boards then have wraps of their own.
 3. **Decide what happens to the earlier archives.** An archive from before still holds the wraps, and is the only way back.
 4. **Publish the `KeyPlan` with `remove_unlisted_wraps: true`** to all boards together. Each deleted wrap is an audit fact, `key.wrap.remove`.
 5. **Wait until `key check --wraps` prints `wraps for or by unlisted pairs: 0`.** key@ begins within a minute or two and cleans at most 60 data keys a minute.

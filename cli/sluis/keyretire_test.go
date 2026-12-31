@@ -73,10 +73,15 @@ func TestKeyGenerationsSaysWhatToDo(t *testing.T) {
 		{"made-at", "rotate once more (`sluis key rotate --boundary prod --store dev`)"},
 		{"nodes", "not every node has taken a newer generation yet: node2"},
 		{"clock", "the clock of this node is not synchronised"},
+		{"made-at/node", "do not say when they took a newer generation: node2"},
 		{"wrap", "run the command on another node"},
 	} {
 		t.Run(c.refused, func(t *testing.T) {
-			f := &fakeAdmin{list: listOf(c.refused, true, false)}
+			refused, _, ofNode := strings.Cut(c.refused, "/")
+			f := &fakeAdmin{list: listOf(refused, true, false)}
+			if ofNode {
+				f.list.Generations[0].NodesBehind = []string{"node2"}
+			}
 			if c.refused == "nodes" {
 				f.list.Generations[0].NodesBehind = []string{"node2"}
 			}
