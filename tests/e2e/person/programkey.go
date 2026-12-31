@@ -112,7 +112,7 @@ func programKeySmoke() error {
 	if err != nil {
 		return err
 	}
-	rules, err := os.ReadFile(filepath.Join(cfg.root, "tests", "installations", "local", "config", "policy.cedar")) //nolint:gosec // a file of the repository
+	rules, err := os.ReadFile(filepath.Join(cfg.root, "tests", "installations", "local", "config", "policy.cedar"))
 	if err != nil {
 		return err
 	}
@@ -149,7 +149,10 @@ func programKeySmoke() error {
 			break
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("no key within 90 s: status %d, %v", status, err)
+			if err != nil {
+				return fmt.Errorf("no key within 90 s: %w", err)
+			}
+			return fmt.Errorf("no key within 90 s: status %d; the audit log says why", status)
 		}
 	}
 	if err := checkKey(answer, parent.ID, parent.Secret); err != nil {
