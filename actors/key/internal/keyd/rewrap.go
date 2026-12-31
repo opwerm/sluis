@@ -309,12 +309,9 @@ func (s *Server) rewrapTenant(ctx context.Context, p *pass, tenant string) error
 	s.warnOtherForm(all)
 	have := wrapsByKey(tenant, all)
 	s.dropErased(tenant, have)
-	if tenant == "" {
-		// The wraps of the KV stores and of the programs' keys have no tenant.
-		if err := s.lookAtNewest(ctx, p, all); err != nil {
-			p.again = true
-			return err
-		}
+	if err := s.lookAtNewest(ctx, p, tenant, all); err != nil {
+		p.again = true
+		return err
 	}
 	var errs []error
 	for ref, got := range have {
@@ -325,9 +322,10 @@ func (s *Server) rewrapTenant(ctx context.Context, p *pass, tenant string) error
 	return errors.Join(errs...)
 }
 
-// lookAtNewest notes the newest generation of each key of the boundary, of a KV store and of a program, and says which are below their least one. One that
+// lookAtNewest notes the newest generation of each key of one tenant ("" for the boundary, the KV stores and the keys of programs,
+// whose wraps have no tenant), and says which are below their least one. One that
 // is, is looked at a second time: the listing of the pass may be older than a generation that was made and opened since.
-func (s *Server) lookAtNewest(ctx context.Context, p *pass, all []wrapItem) error {
+func (s *Server) lookAtNewest(ctx context.Context, p *pass, tenant string, all []wrapItem) error {
 	// held is taken before the listing: a generation that this process opens meanwhile is not in it.
 	held := map[owner]uint32{}
 	below := func(newest map[owner]uint32) (out []owner) {
@@ -339,24 +337,24 @@ func (s *Server) lookAtNewest(ctx context.Context, p *pass, all []wrapItem) erro
 		return out
 	}
 	hold := func() {
-		for _, of := range s.heldToLeast() {
+		for _, of := range s.heldToLeast(tenant) {
 			held[of] = s.leastOf(of)
 		}
 	}
 	hold()
-	newest := s.newestGenerations(ctx, all, p.makers)
+	newest := s.newestGenerations(ctx, tenant, all, p.makers)
 	if len(below(newest)) > 0 {
 		hold()
-		now, err := s.listWraps(ctx, "", "", store.Linearizable())
+		now, err := s.listWraps(ctx, tenant, "", store.Linearizable())
 		if err != nil {
 			return err
 		}
-		newest = s.newestGenerations(ctx, now, p.makers)
+		newest = s.newestGenerations(ctx, tenant, now, p.makers)
 	}
-	s.cache.setNewest(newest)
+	s.cache.setNewest(tenant, newest)
 	for of, g := range newest {
 		// A value was opened under it before the generations below it were looked at.
-		if s.cache.get(keyRef{purpose: of.purpose, generation: g, store: of.store, program: of.program}) != nil {
+		if s.cache.get(keyRef{tenant: of.tenant, purpose: of.purpose, generation: g, store: of.store, program: of.program}) != nil {
 			s.cache.raise(of, g)
 		}
 	}

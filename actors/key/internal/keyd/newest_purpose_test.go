@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 // sealingKey is one data key that seals, and how a test seals and opens under it.
 type sealingKey struct {
 	purpose, tenant, kind, actor string
+	opener                       string // the actor that opens, when it is not the one that seals
 }
 
 func (k sealingKey) String() string {
@@ -33,11 +35,16 @@ func (k sealingKey) ref(generation uint32) keyRef {
 	return keyRef{tenant: k.tenant, purpose: k.purpose, generation: generation}
 }
 
-// boundaryKeys are the data keys of the boundary that seal.
-var boundaryKeys = []sealingKey{
+// sealingKeys are the data keys that seal at their newest generation, those of a store and of a program aside (generations_test.go):
+// the boundary's, and each kind of a tenant's.
+var sealingKeys = []sealingKey{
 	{purpose: "grant", actor: "policy"},
 	{purpose: "cookie", kind: "cookie", actor: "session"},
 	{purpose: "data", kind: "enrolment-token", actor: "exchange"},
+	{purpose: "chain", tenant: "acme", kind: "session-chain", actor: "session"},
+	{purpose: "data", tenant: "acme", kind: "person", actor: "session"},
+	{purpose: "credential", tenant: "acme", kind: "staff-passkey", actor: "session"},
+	{purpose: "evidence", tenant: "acme", kind: "usage", actor: "writer", opener: "indexer"},
 }
 
 // seal seals a value as the actor of the key does, with a grant where the tenant's key asks for one.
@@ -77,11 +84,15 @@ func (k sealingKey) open(t *testing.T, n *node, sealed []byte) error {
 		_, err := n.client("store").OpenGrant(context.Background(), connect.NewRequest(&keyv2alpha1.OpenGrantRequest{SealedGrant: sealed}))
 		return err
 	}
+	actor := k.actor
+	if k.opener != "" {
+		actor = k.opener
+	}
 	var grant []byte
 	if k.tenant != "" {
-		grant = n.grant(k.actor, []string{k.tenant}, []string{"open"}, time.Minute)
+		grant = n.grant(actor, []string{k.tenant}, []string{"open"}, time.Minute)
 	}
-	pt, err := open1(n.client(k.actor), k.purpose, k.kind, k.tenant, "s1", sealed, grant)
+	pt, err := open1(n.client(actor), k.purpose, k.kind, k.tenant, "s1", sealed, grant)
 	if err == nil && string(pt) != "value" {
 		return fmt.Errorf("opened %q", pt)
 	}
@@ -116,8 +127,8 @@ func makeGeneration(t *testing.T, n *node, ref keyRef) {
 // sealed under the first one still opens on both.
 //
 // verifies: REQ-KEYS-378
-func TestABoundaryKeySealsAtItsNewestGeneration(t *testing.T) {
-	for _, k := range boundaryKeys {
+func TestAKeySealsAtItsNewestGeneration(t *testing.T) {
+	for _, k := range sealingKeys {
 		t.Run(k.String(), func(t *testing.T) {
 			e := newTestEnv(t, "development")
 			a, b := e.startedNode(nodeOpts{name: "node-1"}), e.startedNode(nodeOpts{name: "node-2"})
@@ -141,8 +152,8 @@ func TestABoundaryKeySealsAtItsNewestGeneration(t *testing.T) {
 // refused.
 //
 // verifies: REQ-KEYS-378
-func TestAnErasedGenerationOfABoundaryKeyIsNotMadeAgain(t *testing.T) {
-	for _, k := range boundaryKeys {
+func TestAnErasedGenerationOfAKeyIsNotMadeAgain(t *testing.T) {
+	for _, k := range sealingKeys {
 		t.Run(k.String(), func(t *testing.T) {
 			e := newTestEnv(t, "development")
 			a := e.startedNode(nodeOpts{})
@@ -165,8 +176,8 @@ func TestAnErasedGenerationOfABoundaryKeyIsNotMadeAgain(t *testing.T) {
 // Every item of a key is erased while the node remembers its generation. The next key stands above the erased one.
 //
 // verifies: REQ-KEYS-378
-func TestAKeyAfterAnErasedBoundaryKeyStandsAboveIt(t *testing.T) {
-	for _, k := range boundaryKeys {
+func TestAKeyAfterAnErasedOneStandsAboveIt(t *testing.T) {
+	for _, k := range sealingKeys {
 		t.Run(k.String(), func(t *testing.T) {
 			e := newTestEnv(t, "development")
 			a := e.startedNode(nodeOpts{})
@@ -182,8 +193,8 @@ func TestAKeyAfterAnErasedBoundaryKeyStandsAboveIt(t *testing.T) {
 // A generation that is far above the others is passed over by a seal and reported (the rule of REQ-KEYS-354).
 //
 // verifies: REQ-KEYS-384
-func TestABoundaryGenerationThatIsTooFarIsPassedOver(t *testing.T) {
-	for _, k := range boundaryKeys {
+func TestAGenerationOfAKeyThatIsTooFarIsPassedOver(t *testing.T) {
+	for _, k := range sealingKeys {
 		t.Run(k.String(), func(t *testing.T) {
 			e := newTestEnv(t, "development")
 			a := e.startedNode(nodeOpts{})
@@ -241,5 +252,148 @@ func TestMacAndPseudonymKeepTheirGeneration(t *testing.T) {
 		if _, noted := n.srv.cache.newestOf(owner{purpose: c.purpose, tenant: c.tenant}); noted {
 			t.Errorf("%s: a newest generation is noted", c.purpose)
 		}
+	}
+}
+
+// tenantKeys are those of sealingKeys that are a tenant's.
+func tenantKeys() []sealingKey {
+	return slices.DeleteFunc(slices.Clone(sealingKeys), func(k sealingKey) bool { return k.tenant == "" })
+}
+
+// A second generation of one tenant's key is that tenant's alone: another tenant stays at its first, on both nodes, and no pass
+// takes a key of the one for a key of the other. Neither a pass over one tenant forgets what is known of another, nor is a tenant's
+// key held against the listing of the boundary.
+//
+// verifies: REQ-KEYS-378
+func TestASecondGenerationOfOneTenantLeavesAnotherAtItsFirst(t *testing.T) {
+	for _, k := range tenantKeys() {
+		t.Run(k.purpose, func(t *testing.T) {
+			other := k
+			other.tenant = "globex"
+			e := newTestEnv(t, "development")
+			a, b := e.startedNode(nodeOpts{name: "node-1"}), e.startedNode(nodeOpts{name: "node-2"})
+			k.sealsAt(t, "the first generation", 1, a, b)
+			theirs := other.sealsAt(t, "the first generation", 1, a, b)
+			makeGeneration(t, a, k.ref(2))
+			for range 3 {
+				runPass(t, a)
+				runPass(t, b)
+			}
+			for _, n := range []*node{a, b} {
+				for owned, want := range map[sealingKey]uint32{k: 2, other: 1} {
+					got, noted := n.srv.cache.newestOf(owned.ref(1).owner())
+					if !noted || got != want {
+						t.Errorf("%s, %s: the pass noted generation %d (%t), want %d", n.srv.cfg.Node, owned, got, noted, want)
+					}
+				}
+				if facts := whats(n); len(facts) != 0 {
+					t.Errorf("%s: the facts are %v", n.srv.cfg.Node, facts)
+				}
+			}
+			k.sealsAt(t, "after the passes", 2, a, b)
+			other.sealsAt(t, "after the passes", 1, a, b)
+			if err := other.open(t, b, theirs); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+// Who may make a key with no grant is as it was: nobody may make a tenant's, also when another tenant has a second generation and
+// after the tenant's own key was erased; a key of the boundary is made with none.
+//
+// verifies: REQ-KEYS-260
+func TestNoTenantKeyIsMadeWithoutAGrant(t *testing.T) {
+	for _, k := range tenantKeys() {
+		t.Run(k.purpose, func(t *testing.T) {
+			e := newTestEnv(t, "development")
+			a := e.startedNode(nodeOpts{})
+			k.sealsAt(t, "the first generation", 1, a)
+			makeGeneration(t, a, k.ref(2))
+			runPass(t, a)
+			refused := func(when, tenant string) {
+				t.Helper()
+				_, err := seal1(a.client(k.actor), k.purpose, k.kind, tenant, "s1", []byte("value"), nil)
+				wantRefusalNamed(t, when, err, connect.CodePermissionDenied, reasonGrant)
+			}
+			refused("a tenant that has no key", "globex")
+			e.eachItem(keyRef{tenant: "globex", purpose: k.purpose, generation: 1}, func(_, id string, _ *storev2alpha1.Item) { t.Errorf("%s was made", id) })
+			e.store.eraseWraps("acme")
+			a.srv.cache.drop(k.ref(1))
+			a.srv.cache.drop(k.ref(2))
+			runPass(t, a)
+			refused("a tenant whose key was erased", "acme")
+			for g := range uint32(4) {
+				e.eachItem(k.ref(g), func(_, id string, _ *storev2alpha1.Item) { t.Errorf("%s was made", id) })
+			}
+		})
+	}
+	e := newTestEnv(t, "development")
+	a := e.startedNode(nodeOpts{})
+	for _, k := range sealingKeys {
+		if k.tenant == "" {
+			k.sealsAt(t, "with no grant", 1, a)
+		}
+	}
+}
+
+// An installation that has only first generations reads and writes what it did: the items of the data keys have the names they had,
+// a value names generation 1 and opens with that key at the address, and a value that was sealed at generation 1 opens.
+//
+// verifies: REQ-KEYS-378
+func TestWithOnlyFirstGenerationsNothingChanges(t *testing.T) {
+	e := newTestEnv(t, "development")
+	a := e.startedNode(nodeOpts{})
+	sealed := map[sealingKey][]byte{}
+	for _, k := range sealingKeys {
+		sealed[k] = k.sealsAt(t, "the only generation", 1, a)
+	}
+	runPass(t, a)
+	runPass(t, a)
+	var want []string
+	for _, k := range sealingKeys {
+		at := k.tenant + "|data-key-wrap|" + k.purpose + "/1"
+		want = append(want, at, at+"/"+a.srv.pairLabel+"/"+a.srv.pairLabel)
+	}
+	var got []string
+	e.store.mu.Lock()
+	for at := range e.store.items {
+		if strings.Contains(at, "|data-key-wrap|") {
+			got = append(got, at)
+		}
+	}
+	e.store.mu.Unlock()
+	slices.Sort(want)
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("the items of the data keys are\n%v\nwant\n%v", got, want)
+	}
+	b := a.restarted()
+	for _, k := range sealingKeys {
+		key, err := b.use(k.ref(1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if k.purpose != "grant" {
+			tenant := k.tenant
+			if tenant == "" {
+				tenant = envelope.NoTenant
+			}
+			at := envelope.Address{Boundary: testBoundary, Tenant: tenant, Kind: k.kind, ID: "s1"}
+			if pt, err := envelope.Open(key, sealed[k], at); err != nil || string(pt) != "value" {
+				t.Errorf("%s: the value at its address: %q, %v", k, pt, err)
+			}
+			old, err := sealAt(key, 1, k.purpose, testBoundary, tenant, k.kind, "s1", []byte("value"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := k.open(t, b, old); err != nil {
+				t.Errorf("%s: a value that was sealed at generation 1: %v", k, err)
+			}
+		}
+		if err := k.open(t, b, sealed[k]); err != nil {
+			t.Errorf("%s: %v", k, err)
+		}
+		k.sealsAt(t, "after the restart", 1, b)
 	}
 }

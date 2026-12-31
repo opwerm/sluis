@@ -311,9 +311,9 @@ func TestAnOlderWrapLeadsNoNodeToAnotherKey(t *testing.T) {
 			older := proto.Clone(e.store.items[at]).(*storev2alpha1.Item)
 			e.store.mu.Unlock()
 			e.store.eraseWraps("acme")
-			for _, n := range []*node{a, b} {
-				n.srv.cache.wipeAll()
-			}
+			// The second key is made by a process that opened no first one: one that did does not make that generation again.
+			b = b.restarted()
+			a.srv.cache.wipeAll()
 			want, err := b.use(acme)
 			if err != nil || bytes.Equal(old, want) {
 				t.Fatalf("the second key: %v", err)

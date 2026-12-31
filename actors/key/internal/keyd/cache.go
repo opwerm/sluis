@@ -175,17 +175,16 @@ func (c *cache) forgetNewest(of owner) {
 	delete(c.newest, of)
 }
 
-// setNewest replaces what is known of every owner by what one listing of the wraps says: one that is not in it has no key any
-// more.
-func (c *cache) setNewest(all map[owner]uint32) {
+// setNewest replaces what is known of the owners of one tenant ("" for the boundary, the KV stores and the keys of programs) by what
+// one listing of its wraps says: one of them that is not in it has no key any more. The other tenants keep what is known of them.
+func (c *cache) setNewest(tenant string, all map[owner]uint32) {
 	expires := c.now().Add(c.ttl)
-	m := make(map[owner]newest, len(all))
-	for of, g := range all {
-		m[of] = newest{generation: g, expires: expires}
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.newest = m
+	maps.DeleteFunc(c.newest, func(of owner, _ newest) bool { return of.tenant == tenant })
+	for of, g := range all {
+		c.newest[of] = newest{generation: g, expires: expires}
+	}
 }
 
 // sweep drops and wipes the expired entries.
