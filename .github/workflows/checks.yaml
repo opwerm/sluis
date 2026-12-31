@@ -753,7 +753,7 @@ jobs:
               case "$f" in
                 .goreleaser.yaml | Justfile | devbox.json | devbox.lock | rust-toolchain.toml | Cargo.toml | Cargo.lock | go.mod | go.sum) run=true ;;
                 .cargo/* | */Cargo.toml | */go.mod) run=true ;;
-                deploy/release/* | deploy/vendor/* | deploy/local/* | deploy/boards/native*) run=true ;;
+                deploy/release/* | deploy/vendor/* | deploy/local/* | deploy/trial/* | deploy/boards/native*) run=true ;;
                 tools/release/* | tools/gen/release/* | tools/gen/compose/*) run=true ;;
                 tests/e2e/* | tests/installations/local/*) run=true ;;
                 kits/go/version/* | kits/rust/sluis-version/*) run=true ;;
@@ -820,6 +820,8 @@ jobs:
         run: devbox run -- just release-rehearsal
         env:
           SLUIS_REHEARSAL_LOCAL: '1'
+          # The browser of the trial's sign-in (deploy/trial/test.sh): Chrome is on the runner.
+          CHROME: google-chrome
       - if: ${{ steps.scope.outputs.run == 'true' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

@@ -694,10 +694,17 @@ func TestSumsCoverTheListOfImagesAndTheirSBOMs(t *testing.T) {
 	write("release-images.txt", "x\n")
 	write("actor-key.sbom.spdx.json", "{}")
 	write(CatalogueFile, "{\"default\": {}}\n")
-	if p := CheckSums(c.ImagesPath, dist, false); len(p) != 3 {
+	write(TrialFile(version), "trial\n")
+	if p := CheckSums(c.ImagesPath, dist, false); len(p) != 4 {
 		t.Fatalf("before they are added: %v", p)
 	}
 	if err := AddSums(dist, []string{"release-images.txt", "actor-key.sbom.spdx.json", CatalogueFile}); err != nil {
+		t.Fatal(err)
+	}
+	if p := CheckSums(c.ImagesPath, dist, false); len(p) != 1 || !strings.Contains(p[0], "does not list "+TrialFile(version)) {
+		t.Fatalf("SHA256SUMS without the trial file passed: %v", p)
+	}
+	if err := AddSums(dist, []string{TrialFile(version)}); err != nil {
 		t.Fatal(err)
 	}
 	if p := CheckSums(c.ImagesPath, dist, false); len(p) != 0 {

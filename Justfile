@@ -1160,7 +1160,10 @@ release-publish stage="all": rqlite-fetch
         cp "$evidence" "$dist/evidence.json"
         candidate_sums=(SHA256SUMS.packages evidence.json)
     fi
-    go run ./tools/release sums-add -dist "$dist" release-images.txt audit-catalogue.json "${sboms[@]}" ${candidate_sums[@]+"${candidate_sums[@]}"}
+    # The release file of the trial (docs/runtimes/trial.md): the files of the local installation of this tree, the list of images and
+    # the catalogue above, and the pages of the console out of its archive. It builds nothing.
+    deploy/trial/pack.sh "$dist"
+    go run ./tools/release sums-add -dist "$dist" release-images.txt audit-catalogue.json "sluis-trial_$version.tar.gz" "${sboms[@]}" ${candidate_sums[@]+"${candidate_sums[@]}"}
     if [ -z "$fresh" ]; then
         go run ./tools/release check-sums -dist "$dist" -candidate
     else
@@ -1349,6 +1352,10 @@ release-rehearsal: rqlite-fetch
         just local-smoke
         just local-person-smoke
         just local-handoff-check
+        # The release file of the trial, as a person runs it: up with nothing but Docker and openssl, a sign-in in a real browser, down.
+        # The project of the smokes above goes first, so that the machine holds one installation at a time.
+        deploy/local/local.sh down
+        deploy/trial/test.sh dist/handoff/sluis-trial_0.1.0-alpha.0.tar.gz
     fi
 
 # Write the boards' config as plain documents (no configuration is signed) and make the seed that boards-deploy installs

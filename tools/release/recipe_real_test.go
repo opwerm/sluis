@@ -220,6 +220,12 @@ func runRealWith(t *testing.T, failOn string, opts realOpts) (log []string, file
 	if err := os.WriteFile(filepath.Join(dir, "tools", "release", "sbom-images.sh"), []byte(stub), 0o700); err != nil { //nolint:gosec // a test stand-in
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(dir, "deploy", "trial"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "deploy", "trial", "pack.sh"), []byte(stub), 0o700); err != nil { //nolint:gosec // a test stand-in
+		t.Fatal(err)
+	}
 	cmd := exec.Command("bash", "-c", script) //nolint:gosec // a recipe of this repository's own Justfile
 	cmd.Dir = dir
 	env := []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "LOG=" + logf, "FAIL=" + failOn,
