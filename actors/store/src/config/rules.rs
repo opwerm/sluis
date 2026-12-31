@@ -63,7 +63,7 @@ pub const AGENT_SESSIONS: u32 = 5;
 pub const AGENT_SESSIONS_MAX: u32 = 20;
 
 /// The config kinds store@ has rules for: the skeleton's kinds. A Boundary that declares another kind is refused.
-pub const CHECKED: [&str; 18] = [
+pub const CHECKED: [&str; 19] = [
     "Boundary",
     "KeyPlan",
     "TokenLifetime",
@@ -79,18 +79,20 @@ pub const CHECKED: [&str; 18] = [
     "RateBound",
     "KvStore",
     "MinterBounds",
+    "InstallationMinterTarget",
     "BackupPlan",
     "ProgramTrust",
     "ProgramKeys",
 ];
 
 /// The kinds keyed by name; every other kind of [`CHECKED`] has one item, [`SINGLETON_ID`].
-const KEYED: [&str; 5] = [
+const KEYED: [&str; 6] = [
     "Upstream",
     "InstallationClient",
     "FrontHost",
     "KvStore",
     "ProgramKeys",
+    "InstallationMinterTarget",
 ];
 
 /// The opaque kinds of [`CHECKED`]: one item `default`, the payload as it is.
@@ -128,7 +130,7 @@ const SECRET_OF: [(&str, &str); 2] = [
     ("Upstream", "UpstreamSecret"),
 ];
 
-/// The secret kind of the parent keys. The one item of MinterBounds names them in its targets (`parent`), so its ids are not the ids
+/// The secret kind of the parent keys. The mint targets name them (`parent`), so its ids are not the ids
 /// of config items and [`SECRET_OF`] does not cover them.
 const PARENT_KEYS: &str = "MinterSecret";
 
@@ -171,12 +173,11 @@ impl Declared {
     }
 }
 
-/// The parent keys that the targets of MinterBounds name.
+/// The parent keys that the mint targets name.
 fn parent_keys(v: &dyn View) -> BTreeSet<String> {
-    listed(v, "MinterBounds")
+    listed(v, "InstallationMinterTarget")
         .into_iter()
-        .filter_map(|(_, b)| decode::<pb::MinterBounds>(b).ok())
-        .flat_map(|m| m.targets)
+        .filter_map(|(_, b)| decode::<pb::InstallationMinterTarget>(b).ok())
         .filter_map(|t| t.r2.into_option().map(|r| r.parent))
         .collect()
 }
@@ -397,6 +398,7 @@ fn item(kind: &str, id: &str, bytes: &[u8]) -> F {
         "RateBound" => rate_bound(&decode(bytes)?),
         "KvStore" => kv_store(id, &decode(bytes)?),
         "MinterBounds" => minter_bounds(&decode(bytes)?),
+        "InstallationMinterTarget" => minter_target(id, &decode(bytes)?),
         "BackupPlan" => backup_plan(&decode(bytes)?),
         "ProgramTrust" => program_trust(&decode(bytes)?),
         "ProgramKeys" => program_keys(id, &decode(bytes)?),
@@ -2007,13 +2009,16 @@ fn workload(i: &pb::ProgramIdentity) -> programid::Workload<'_> {
     }
 }
 
-/// The most targets of an installation, and the most prefixes of one.
-const MINT_TARGETS_MAX: usize = 64;
+/// The most entries of the limits, and the most prefixes of an entry and of a target.
+const MINT_BOUNDS_MAX: usize = 64;
 const MINT_PREFIXES_MAX: usize = 16;
 const MINT_PREFIX_LEN_MAX: usize = 512;
-/// The life of a key: a shorter one than 15 minutes is renewed all the time, and a stolen one works until its end.
+/// The life of a key: a shorter one than 15 minutes is renewed all the time, and a stolen one works until its end. sluis sets
+/// the longest itself: R2 takes a signed key of any life (measured once).
 const MINT_LIFE_MIN: Duration = Duration::from_secs(15 * 60);
 const MINT_LIFE_MAX: Duration = Duration::from_secs(12 * 3600);
+/// The life of a key of a target that names none, and the longest that limits which name none allow.
+const MINT_LIFE_DEFAULT: Duration = Duration::from_secs(3600);
 
 /// The name of a target and of a parent key: 1 to 63 characters of a-z, 0-9 and -, and no - at the start.
 fn mint_name(s: &str) -> bool {
@@ -2023,66 +2028,88 @@ fn mint_name(s: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
 
-/// MinterBounds (ADR 0025, ADR 0107): the targets that the installation hands out keys for.
+/// A life of a key, when the document has one.
+fn mint_life(d: Option<&PbDuration>, path: &str) -> F<Option<Duration>> {
+    let Some(d) = d else {
+        return Ok(None);
+    };
+    let d = duration(Some(d), path)?;
+    if !(MINT_LIFE_MIN..=MINT_LIFE_MAX).contains(&d) {
+        return no(path, "must be between 15 minutes and 12 hours");
+    }
+    Ok(Some(d))
+}
+
+/// MinterBounds (ADR 0113): the limits of the mint targets of the installation. Whether a target is within them is a rule of
+/// the set.
 fn minter_bounds(m: &pb::MinterBounds) -> F {
-    if m.targets.is_empty() {
-        return no("targets", "is required");
+    if m.r2.len() > MINT_BOUNDS_MAX {
+        return no("r2", "too many items");
     }
-    if m.targets.len() > MINT_TARGETS_MAX {
-        return no("targets", "too many items");
-    }
-    for (i, t) in m.targets.iter().enumerate() {
-        let at = |f: &str| format!("targets[{i}].{f}");
-        if !mint_name(&t.name) {
-            return no(
-                at("name"),
-                "is 1 to 63 characters of a-z, 0-9 and -, and does not start with -",
-            );
-        }
-        if m.targets[..i].iter().any(|o| o.name == t.name) {
-            return no(at("name"), "is the name of two targets");
-        }
-        if t.lifetime.is_set() {
-            let d = duration(t.lifetime.as_option(), &at("lifetime"))?;
-            if !(MINT_LIFE_MIN..=MINT_LIFE_MAX).contains(&d) {
-                return no(at("lifetime"), "must be between 15 minutes and 12 hours");
-            }
-        }
-        let Some(r) = t.r2.as_option() else {
-            return no(at("r2"), "is required");
-        };
-        r2_target(r).map_err(|f| Fault {
-            path: at(&format!("r2.{}", f.path)),
+    for (i, b) in m.r2.iter().enumerate() {
+        r2_reach(
+            &b.account,
+            &b.jurisdiction,
+            &b.bucket,
+            &b.prefixes,
+            &b.access,
+        )
+        .and_then(|()| mint_life(b.max_lifetime.as_option(), "max_lifetime").map(|_| ()))
+        .map_err(|f| Fault {
+            path: format!("r2[{i}].{}", f.path),
             rule: f.rule,
         })?;
     }
     Ok(())
 }
 
-/// A bucket of R2 and what a key may do in it.
-fn r2_target(r: &pb::R2Target) -> F {
-    if r.account.len() != 32
-        || !r
-            .account
+/// InstallationMinterTarget (ADR 0107): one target that the installation hands out keys for; the id is its name.
+fn minter_target(id: &str, t: &pb::InstallationMinterTarget) -> F {
+    if !mint_name(id) {
+        return no(
+            "",
+            "the name of a target is 1 to 63 characters of a-z, 0-9 and -, and does not start with -",
+        );
+    }
+    mint_life(t.lifetime.as_option(), "lifetime")?;
+    let Some(r) = t.r2.as_option() else {
+        return no("r2", "is required");
+    };
+    r2_target(r).map_err(|f| Fault {
+        path: format!("r2.{}", f.path),
+        rule: f.rule,
+    })
+}
+
+/// What a target and an entry of the limits both say: the bucket, the prefixes and the access.
+fn r2_reach(
+    account: &str,
+    jurisdiction: &str,
+    bucket: &str,
+    prefixes: &[String],
+    access: &str,
+) -> F {
+    if account.len() != 32
+        || !account
             .bytes()
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
     {
         return no("account", "is an account id: 32 characters of 0-9 and a-f");
     }
-    if !["", "eu", "fedramp"].contains(&r.jurisdiction.as_str()) {
+    if !["", "eu", "fedramp"].contains(&jurisdiction) {
         return no("jurisdiction", "must be eu or fedramp, or absent");
     }
     // The name becomes a claim of the key. One that no bucket can have would give a key for nothing.
-    if !(3..=63).contains(&r.bucket.len()) || !mint_name(&r.bucket) || r.bucket.ends_with('-') {
+    if !(3..=63).contains(&bucket.len()) || !mint_name(bucket) || bucket.ends_with('-') {
         return no(
             "bucket",
             "is 3 to 63 characters of a-z, 0-9 and -, and starts and ends with no -",
         );
     }
-    if r.prefixes.len() > MINT_PREFIXES_MAX {
+    if prefixes.len() > MINT_PREFIXES_MAX {
         return no("prefixes", "too many items");
     }
-    for (i, p) in r.prefixes.iter().enumerate() {
+    for (i, p) in prefixes.iter().enumerate() {
         // An empty prefix is the whole bucket, which a reader of the list would not expect.
         if p.is_empty() || p.len() > MINT_PREFIX_LEN_MAX || p.chars().any(char::is_control) {
             return no(
@@ -2090,13 +2117,97 @@ fn r2_target(r: &pb::R2Target) -> F {
                 "is 1 to 512 bytes without control characters",
             );
         }
-        if r.prefixes[..i].contains(p) {
+        if prefixes[..i].contains(p) {
             return no(format!("prefixes[{i}]"), "is listed twice");
         }
     }
-    if !["read", "read-write"].contains(&r.access.as_str()) {
+    if !["read", "read-write"].contains(&access) {
         return no("access", "must be read or read-write");
     }
+    Ok(())
+}
+
+/// The first thing of a target that an entry of the limits for its bucket does not allow.
+fn beyond(t: &pb::InstallationMinterTarget, r: &pb::R2Target, b: &pb::R2Bound) -> F {
+    if r.access == "read-write" && b.access != "read-write" {
+        return no("r2.access", "MinterBounds allows read only here");
+    }
+    if !b.prefixes.is_empty() {
+        if r.prefixes.is_empty() {
+            return no(
+                "r2.prefixes",
+                "is required: MinterBounds allows some prefixes of this bucket and not the whole of it",
+            );
+        }
+        if let Some(i) = r.prefixes.iter().position(|p| {
+            !b.prefixes
+                .iter()
+                .any(|allowed| p.starts_with(allowed.as_str()))
+        }) {
+            return no(
+                format!("r2.prefixes[{i}]"),
+                "is outside the prefixes that MinterBounds allows",
+            );
+        }
+    }
+    let life = mint_life(t.lifetime.as_option(), "lifetime")?.unwrap_or(MINT_LIFE_DEFAULT);
+    let most = mint_life(b.max_lifetime.as_option(), "max_lifetime")?.unwrap_or(MINT_LIFE_DEFAULT);
+    if life > most {
+        return no(
+            "lifetime",
+            "is longer than MinterBounds allows (a target and a limit that say nothing mean 1 hour)",
+        );
+    }
+    Ok(())
+}
+
+/// Each mint target is within the limits (ADR 0113): one entry of MinterBounds for its bucket allows all that it says. No
+/// document of the limits allows nothing.
+fn minter_limits(v: &dyn View) -> Result<(), String> {
+    let targets = messages::<pb::InstallationMinterTarget>(v, "InstallationMinterTarget")?;
+    let limits = messages::<pb::MinterBounds>(v, "MinterBounds")?
+        .into_iter()
+        .next();
+    for (id, t) in &targets {
+        let broken = |path: &str, rule: &str| Err(at("InstallationMinterTarget", id, path, rule));
+        let Some(r) = t.r2.as_option() else {
+            continue; // refused by the rule of the item
+        };
+        let Some((_, limits)) = &limits else {
+            return broken("", "the set has no MinterBounds, so no target is allowed");
+        };
+        let mut first = None;
+        let mut allowed = false;
+        for b in limits.r2.iter().filter(|b| {
+            b.account == r.account && b.jurisdiction == r.jurisdiction && b.bucket == r.bucket
+        }) {
+            match beyond(t, r, b) {
+                Ok(()) => allowed = true,
+                Err(f) => first = first.or(Some(f)),
+            }
+        }
+        if !allowed {
+            return match first {
+                Some(f) => broken(&f.path, &f.rule),
+                None => broken(
+                    "r2.bucket",
+                    "no entry of MinterBounds allows this bucket (account, jurisdiction and name)",
+                ),
+            };
+        }
+    }
+    Ok(())
+}
+
+/// A bucket of R2 and what a key may do in it.
+fn r2_target(r: &pb::R2Target) -> F {
+    r2_reach(
+        &r.account,
+        &r.jurisdiction,
+        &r.bucket,
+        &r.prefixes,
+        &r.access,
+    )?;
     // The parent key is read under a name made of its id, so an id that makes no such name would give no key, ever.
     if secret_name(segment(PARENT_KEYS), &r.parent).is_none() {
         return no(
@@ -2292,6 +2403,7 @@ fn set(boundary: &str, v: &dyn View) -> Result<(), String> {
     device_verification_client(&b, v)?;
     console_client(&b, v)?;
     acr_values(&b, v)?;
+    minter_limits(v)?;
     policy_names(v)?;
     backup_plans(&b, v)?;
     recovery_wraps(&b, v)?;
@@ -2331,7 +2443,7 @@ fn backup_plans(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
 }
 
 /// Each KV store and group that a rule of the Policy names is one a `KvStore` document declares (REQ-KV-040), each program and key
-/// of a program is one of a `ProgramKeys` document, and each target one that `MinterBounds` declares (ADR 0107): a rule for
+/// of a program is one of a `ProgramKeys` document, and each target one that has an `InstallationMinterTarget` document (ADR 0107): a rule for
 /// another one never matches, so a `forbid` with a misspelt name would forbid nothing. The refusal names the rule and the name,
 /// which are both configuration and no secret.
 fn policy_names(v: &dyn View) -> Result<(), String> {
@@ -2343,7 +2455,7 @@ fn policy_names(v: &dyn View) -> Result<(), String> {
         std::str::from_utf8(cedar).map_err(|_| at("Policy", SINGLETON_ID, "", "not UTF-8"))?;
     let stores = messages::<pb::KvStore>(v, "KvStore")?;
     let programs = messages::<pb::ProgramKeys>(v, "ProgramKeys")?;
-    let bounds = messages::<pb::MinterBounds>(v, "MinterBounds")?;
+    let targets = messages::<pb::InstallationMinterTarget>(v, "InstallationMinterTarget")?;
     for n in super::kvnames::names(cedar) {
         let (what, kind, declared) = match n.what {
             Named::Store => (
@@ -2372,10 +2484,8 @@ fn policy_names(v: &dyn View) -> Result<(), String> {
             ),
             Named::Target => (
                 "target",
-                "MinterBounds",
-                bounds
-                    .iter()
-                    .any(|(_, m)| m.targets.iter().any(|t| t.name == n.name)),
+                "InstallationMinterTarget",
+                targets.iter().any(|(id, _)| *id == n.name),
             ),
         };
         if !declared {
@@ -3044,6 +3154,10 @@ mod tests {
         s.insert(
             "minter-bounds".into(),
             typed::<pb::MinterBounds>(local!("minter-bounds.json")),
+        );
+        s.insert(
+            "installation-minter-target".into(),
+            typed::<pb::InstallationMinterTarget>(local!("installation-minter-target.json")),
         );
         s.insert(
             "backup-plan".into(),
@@ -4116,7 +4230,7 @@ mod tests {
             Some(false)
         );
         assert_eq!(d.holds("upstream-secret", "workforce"), Some(true));
-        // A parent key is one that a target of MinterBounds names.
+        // A parent key is one that a mint target names.
         assert_eq!(d.holds("minter-secret", "example-cache"), Some(true));
         assert_eq!(d.holds("minter-secret", "default"), Some(false));
         // A secret kind of no config item is not this rule's.
@@ -5507,7 +5621,7 @@ mod tests {
                 );
             }
         }
-        // A target of MinterBounds is held to the same rule.
+        // A mint target is held to the same rule.
         let mint = |target: &str| {
             rule(&format!(
                 r#"@id("new-rule") permit (principal is Workload, action == Action::"credential.mint", resource == MintTarget::"{target}");"#
@@ -5517,7 +5631,7 @@ mod tests {
         refused(
             &mint("example-cahce"),
             r#"Policy default: the rule "new-rule" names "#,
-            r#"the target "example-cahce", which no MinterBounds document declares"#,
+            r#"the target "example-cahce", which no InstallationMinterTarget document declares"#,
         );
         // The other way round: the store goes and the rules stay.
         let mut s = local();
@@ -6771,7 +6885,7 @@ mod tests {
         passes(&local());
     }
 
-    fn minter(change: impl FnOnce(&mut pb::MinterBounds)) -> Result<(), String> {
+    fn a_target() -> pb::InstallationMinterTarget {
         let r2 = pb::R2Target {
             account: "0123456789abcdef0123456789abcdef".into(),
             bucket: "example-cache".into(),
@@ -6780,43 +6894,49 @@ mod tests {
             parent: "build-cache".into(),
             ..pb::R2Target::default()
         };
-        let mut m = pb::MinterBounds {
-            targets: vec![pb::MintTarget {
-                name: "build-cache".into(),
-                r2: r2.into(),
-                ..pb::MintTarget::default()
-            }],
-            ..pb::MinterBounds::default()
-        };
-        change(&mut m);
-        minter_bounds(&m).map_err(|f| format!("{}: {}", f.path, f.rule))
+        pb::InstallationMinterTarget {
+            r2: r2.into(),
+            ..pb::InstallationMinterTarget::default()
+        }
+    }
+
+    fn mint_secs(seconds: i64) -> PbDuration {
+        PbDuration {
+            seconds,
+            ..PbDuration::default()
+        }
+    }
+
+    fn said(r: F) -> Result<(), String> {
+        r.map_err(|f| format!("{}: {}", f.path, f.rule))
     }
 
     #[test]
-    fn a_target_names_one_bucket_and_one_parent_key_within_the_bounds() {
-        assert_eq!(minter(|_| ()), Ok(()));
+    fn a_target_names_one_bucket_and_one_parent_key() {
+        let of = |id: &str, change: fn(&mut pb::InstallationMinterTarget)| {
+            let mut t = a_target();
+            change(&mut t);
+            said(minter_target(id, &t))
+        };
+        assert_eq!(of("build-cache", |_| ()), Ok(()));
+        for id in ["", "-a", "A", "a.b", "a/b", &"a".repeat(64)] {
+            assert!(of(id, |_| ()).is_err(), "{id}");
+        }
         let life = |s: i64| {
-            minter(|m| {
-                m.targets[0].lifetime = PbDuration {
-                    seconds: s,
-                    ..PbDuration::default()
-                }
-                .into();
-            })
+            let mut t = a_target();
+            t.lifetime = mint_secs(s).into();
+            said(minter_target("build-cache", &t))
         };
         assert_eq!((life(900), life(43_200)), (Ok(()), Ok(())));
         for s in [-1, 0, 899, 43_201] {
-            assert!(
-                life(s).unwrap_err().starts_with("targets[0].lifetime: "),
-                "{s}"
-            );
+            assert!(life(s).unwrap_err().starts_with("lifetime: "), "{s}");
         }
         let r2 = |change: fn(&mut pb::R2Target)| {
-            minter(|m| {
-                let mut r = m.targets[0].r2.as_option().cloned().unwrap();
-                change(&mut r);
-                m.targets[0].r2 = r.into();
-            })
+            let mut t = a_target();
+            let mut r = t.r2.as_option().cloned().unwrap();
+            change(&mut r);
+            t.r2 = r.into();
+            said(minter_target("build-cache", &t))
         };
         type Change = fn(&mut pb::R2Target);
         let cases: [(&str, Change); 9] = [
@@ -6834,17 +6954,115 @@ mod tests {
         ];
         for (path, change) in cases {
             assert!(
-                r2(change)
-                    .unwrap_err()
-                    .starts_with(&format!("targets[0].r2.{path}: ")),
+                r2(change).unwrap_err().starts_with(&format!("r2.{path}: ")),
                 "{path}"
             );
         }
-        assert!(minter(|m| m.targets.clear()).is_err());
-        assert!(minter(|m| m.targets[0].r2 = None.into()).is_err());
-        assert_eq!(
-            minter(|m| m.targets.push(m.targets[0].clone())).unwrap_err(),
-            "targets[1].name: is the name of two targets"
+        assert!(of("build-cache", |t| t.r2 = None.into()).is_err());
+    }
+
+    fn a_bound() -> pb::R2Bound {
+        pb::R2Bound {
+            account: "0123456789abcdef0123456789abcdef".into(),
+            bucket: "example-cache".into(),
+            prefixes: vec!["linux/".into()],
+            access: "read-write".into(),
+            ..pb::R2Bound::default()
+        }
+    }
+
+    #[test]
+    fn the_limits_name_buckets_and_no_life_over_twelve_hours() {
+        let of = |change: fn(&mut pb::R2Bound)| {
+            let mut b = a_bound();
+            change(&mut b);
+            said(minter_bounds(&pb::MinterBounds {
+                r2: vec![b],
+                ..pb::MinterBounds::default()
+            }))
+        };
+        assert_eq!(of(|_| ()), Ok(()));
+        assert_eq!(of(|b| b.max_lifetime = mint_secs(43_200).into()), Ok(()));
+        assert_eq!(of(|b| b.prefixes.clear()), Ok(()));
+        for s in [899, 43_201] {
+            let mut b = a_bound();
+            b.max_lifetime = mint_secs(s).into();
+            let m = pb::MinterBounds {
+                r2: vec![b],
+                ..pb::MinterBounds::default()
+            };
+            assert!(
+                said(minter_bounds(&m))
+                    .unwrap_err()
+                    .starts_with("r2[0].max_lifetime: "),
+                "{s}"
+            );
+        }
+        assert!(of(|b| b.access = String::new()).is_err());
+        assert!(of(|b| b.bucket = "a.b".into()).is_err());
+        // No entry is a valid document that allows nothing.
+        assert_eq!(said(minter_bounds(&pb::MinterBounds::default())), Ok(()));
+    }
+
+    // verifies: REQ-EXCH-049
+    #[test]
+    fn a_target_outside_the_limits_is_refused() {
+        let id = "example-cache";
+        let target = |change: fn(&mut pb::InstallationMinterTarget, &mut pb::R2Target)| {
+            let mut s = local();
+            edit(
+                &mut s,
+                "InstallationMinterTarget",
+                id,
+                |t: &mut pb::InstallationMinterTarget| {
+                    let mut r = t.r2.as_option().cloned().unwrap();
+                    change(t, &mut r);
+                    t.r2 = r.into();
+                },
+            );
+            s
+        };
+        let said = |s: &Set, rule: &str| {
+            refused(s, "InstallationMinterTarget example-cache: ", rule);
+        };
+        passes(&local());
+        // Less than the limits is within them.
+        passes(&target(|_, r| r.access = "read".into()));
+        passes(&target(|_, r| r.prefixes = vec!["linux/amd64/".into()]));
+        said(
+            &target(|_, r| r.bucket = "another".into()),
+            "r2.bucket: no entry of MinterBounds allows this bucket",
+        );
+        said(
+            &target(|_, r| r.jurisdiction = "eu".into()),
+            "r2.bucket: no entry of MinterBounds allows this bucket",
+        );
+        said(
+            &target(|_, r| r.prefixes = vec!["linux/".into(), "lin".into()]),
+            "r2.prefixes[1]: is outside the prefixes",
+        );
+        said(
+            &target(|_, r| r.prefixes.clear()),
+            "r2.prefixes: is required",
+        );
+        said(
+            &target(|t, _| t.lifetime = mint_secs(3601).into()),
+            "lifetime: is longer than MinterBounds allows",
+        );
+        let mut read_only = local();
+        edit(
+            &mut read_only,
+            "MinterBounds",
+            SINGLETON_ID,
+            |m: &mut pb::MinterBounds| m.r2[0].access = "read".into(),
+        );
+        said(&read_only, "r2.access: MinterBounds allows read only");
+        // A missing document allows nothing.
+        let mut none = local();
+        none.get_mut(segment("MinterBounds")).unwrap().clear();
+        said(
+            &none,
+            "the set has no MinterBounds, so no target is allowed",
         );
     }
 }

@@ -243,7 +243,7 @@ fn kinds_and_actors() {
             k.name
         );
     }
-    assert_eq!(kinds().len(), 120);
+    assert_eq!(kinds().len(), 121);
     assert_eq!(actors().len(), 22);
     let adapter = actor_by_name("adapter-github");
     assert!(adapter.is_some_and(|a| a.family == "work" && a.language == "Go" && !a.holder));

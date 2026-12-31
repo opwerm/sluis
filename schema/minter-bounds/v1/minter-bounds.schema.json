@@ -13,51 +13,26 @@
   ],
   "unevaluatedProperties": false,
   "$defs": {
-    "MintTarget": {
-      "type": "object",
-      "description": "MintTarget is one thing of the installation that a program can get a short-lived key for, when a rule of policy says so.",
-      "properties": {
-        "name": {
-          "type": "string",
-          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
-          "description": "the name in a request, in a rule of policy and in the audit log"
-        },
-        "lifetime": {
-          "type": "string",
-          "pattern": "^[0-9]+(s|m|h|d)$",
-          "description": "how long a key lives, between 15 minutes and 12 hours. Absent is 1 hour"
-        },
-        "r2": {
-          "$ref": "#/$defs/R2Target"
-        }
-      },
-      "required": [
-        "name",
-        "r2"
-      ],
-      "unevaluatedProperties": false
-    },
     "MinterBounds": {
       "type": "object",
-      "description": "MinterBounds is the kind MinterBounds (0025 \"Credential minters\"; 0107); id \"default\". It names what this installation hands out keys for. No document means that sluis hands out none.",
+      "description": "MinterBounds is the kind MinterBounds (0025 \"Credential minters\"; 0113); id \"default\". It holds limits and no target: what a target of the installation may reach at most. A target that no entry allows is refused when the set loads, and without this document no target is allowed. The installation's owner approves a change of it; a target goes through the normal review.",
       "properties": {
-        "targets": {
+        "r2": {
           "type": [
             "array",
             "null"
           ],
-          "minItems": 1,
           "maxItems": 64,
           "items": {
-            "$ref": "#/$defs/MintTarget"
+            "$ref": "#/$defs/R2Bound"
           }
         }
       },
       "unevaluatedProperties": false
     },
-    "R2Target": {
+    "R2Bound": {
       "type": "object",
-      "description": "R2Target is a bucket of Cloudflare R2 and what a key may do in it (0107).",
+      "description": "R2Bound is a bucket of Cloudflare R2 and the most that a target may reach in it.",
       "properties": {
         "account": {
           "type": "string",
@@ -72,8 +47,7 @@
             "",
             "eu",
             "fedramp"
-          ],
-          "description": "the jurisdiction of the bucket, which is a part of its address; absent for a bucket without one"
+          ]
         },
         "bucket": {
           "type": "string",
@@ -91,7 +65,7 @@
             "minLength": 1,
             "maxLength": 512
           },
-          "description": "the beginnings of the object names that the key reaches, such as \"cache/\", each at most 512 bytes (the loader); none means the whole bucket"
+          "description": "each prefix of a target begins with one of these; none allows the whole bucket, and so a target with no prefix"
         },
         "access": {
           "type": "string",
@@ -100,18 +74,16 @@
             "read-write"
           ]
         },
-        "parent": {
+        "max_lifetime": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
-          "maxLength": 48,
-          "description": "the id of the MinterSecret that holds the parent key. One parent key belongs to one service, so that Cloudflare's log names it"
+          "pattern": "^[0-9]+(s|m|h|d)$",
+          "description": "the longest life of a key of such a target, from 15 minutes to 12 hours. Absent is 1 hour"
         }
       },
       "required": [
         "account",
         "bucket",
-        "access",
-        "parent"
+        "access"
       ],
       "unevaluatedProperties": false
     }

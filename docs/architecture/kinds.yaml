@@ -534,12 +534,25 @@ kinds:
     class: config
     treatment: plain
     profile: Fixed
-    links: [MinterTarget, MinterSecret]
+    links: [InstallationMinterTarget, MinterTarget]
+    writer: IaC
+    readers: [adapter-<vendor> (as credential minter)]
+    exportable: no
+    backed_up: no
+    notes: "The limits of what sluis hands out, and no target (ADR 0113): for Cloudflare R2 the buckets, prefixes, access and longest life of a key that any target of the installation may have. The installation's owner approves a change of it. One item, `default`; without one no target is allowed. A target outside it is refused when the set loads. Planned: what a tenant may mint, the target types and the longest lifetime of each, against which its MinterTarget is checked on write."
+
+  - name: InstallationMinterTarget
+    serves: work
+    scope: boundary
+    class: config
+    treatment: plain
+    profile: Fixed
+    links: [MinterBounds, MinterSecret]
     writer: IaC
     readers: [adapter-<vendor> (as credential minter), policy]
     exportable: no
     backed_up: no
-    notes: "What the installation hands out keys for: its own targets, each with a name, the bucket of Cloudflare R2 with the prefixes and the access, the lifetime of a key and the MinterSecret that holds the parent key (ADR 0107). One item, `default`; without one sluis hands out none. Planned: what a tenant may mint, the target types and the longest lifetime of each, against which its MinterTarget is checked on write."
+    notes: "The installation's own mint targets, one item each, the id its name: for Cloudflare R2 the bucket with the prefixes and the access, the lifetime of a key and the MinterSecret that holds the parent key of the service (ADR 0107). Within the limits of MinterBounds; a change goes through the normal review of configuration (ADR 0113). Without one sluis hands out no key."
 
   - name: ExchangeTrust
     serves: work
@@ -727,12 +740,12 @@ kinds:
     class: secret
     treatment: plain
     profile: Fixed
-    links: [MinterBounds]
+    links: [InstallationMinterTarget]
     writer: IaC
     readers: [adapter-<vendor> (as credential minter)]
     exportable: no
     backed_up: no
-    notes: "The credential of an installation-level minter whose 'tenant' is not a sluis tenant: a parent key for buckets of Cloudflare R2 (ADR 0107), or the NATS operator (where 'tenant' is a Kubernetes tenant). A parent key's id is the `parent` of a target of MinterBounds, and the secret source holds the value under `minter-secret--<id>` (ADR 0066). A sluis tenant's own token-creating credential is MinterConnection, sealed. The sharpest edge of its adapter."
+    notes: "The credential of an installation-level minter whose 'tenant' is not a sluis tenant: a parent key for buckets of Cloudflare R2 (ADR 0107); planned, the token that makes API tokens (ADR 0113) and the NATS operator (where 'tenant' is a Kubernetes tenant). A parent key's id is the `parent` of an InstallationMinterTarget, and the secret source holds the value under `minter-secret--<id>` (ADR 0066). A sluis tenant's own token-creating credential is MinterConnection, sealed. The sharpest edge of its adapter."
 
   # ======================================================================== durable
   - name: DataKeyWrap

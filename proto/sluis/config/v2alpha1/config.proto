@@ -481,19 +481,32 @@ message KvStore {
   google.protobuf.Duration soft_delete_retention = 4;
 }
 
-// MinterBounds is the kind MinterBounds (0025 "Credential minters"; 0107); id "default". It names what this installation hands out
-// keys for. No document means that sluis hands out none.
+// MinterBounds is the kind MinterBounds (0025 "Credential minters"; 0113); id "default". It holds limits and no target: what a
+// target of the installation may reach at most. A target that no entry allows is refused when the set loads, and without this
+// document no target is allowed. The installation's owner approves a change of it; a target goes through the normal review.
 message MinterBounds {
-  repeated MintTarget targets = 1 [(buf.validate.field).repeated = {min_items: 1, max_items: 64}];  // each with a name of its own
+  repeated R2Bound r2 = 1 [(buf.validate.field).repeated = {max_items: 64}];  // a target of R2 fits one entry wholly; none allows none
 }
 
-// MintTarget is one thing of the installation that a program can get a short-lived key for, when a rule of policy says so.
-message MintTarget {
-  // the name in a request, in a rule of policy and in the audit log
-  string name = 1 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-z0-9][a-z0-9-]{0,62}$"];
+// R2Bound is a bucket of Cloudflare R2 and the most that a target may reach in it.
+message R2Bound {
+  string account = 1 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[0-9a-f]{32}$"];  // the account id at Cloudflare
+  string jurisdiction = 2 [(buf.validate.field).string = {in: ["", "eu", "fedramp"]}];  // the bucket's, absent for one without
+  string bucket = 3 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$"];
+  // each prefix of a target begins with one of these; none allows the whole bucket, and so a target with no prefix
+  repeated string prefixes = 4 [(buf.validate.field).repeated = {max_items: 16, unique: true, items: {string: {min_len: 1, max_len: 512}}}];
+  string access = 5 [(buf.validate.field).required = true, (buf.validate.field).string = {in: ["read", "read-write"]}];  // "read-write" allows both
+  // the longest life of a key of such a target, from 15 minutes to 12 hours. Absent is 1 hour
+  google.protobuf.Duration max_lifetime = 6 [(buf.validate.field).duration = {gte: {seconds: 900}, lte: {seconds: 43200}}];
+}
+
+// InstallationMinterTarget is the kind InstallationMinterTarget (0107, 0113); id is the name of the target, which a request, a
+// rule of policy and the audit log say. It is one thing of the installation that a program can get a short-lived key for, when
+// a rule of policy says so. It is within the limits of MinterBounds.
+message InstallationMinterTarget {
   // how long a key lives, between 15 minutes and 12 hours. Absent is 1 hour
-  google.protobuf.Duration lifetime = 2;
-  R2Target r2 = 3 [(buf.validate.field).required = true];  // a bucket of Cloudflare R2, the one type of target today
+  google.protobuf.Duration lifetime = 1 [(buf.validate.field).duration = {gte: {seconds: 900}, lte: {seconds: 43200}}];
+  R2Target r2 = 2 [(buf.validate.field).required = true];  // a bucket of Cloudflare R2, the one type of target today
 }
 
 // R2Target is a bucket of Cloudflare R2 and what a key may do in it (0107).
@@ -505,7 +518,7 @@ message R2Target {
   // the beginnings of the object names that the key reaches, such as "cache/", each at most 512 bytes (the loader); none means the whole bucket
   repeated string prefixes = 4 [(buf.validate.field).repeated = {max_items: 16, unique: true, items: {string: {min_len: 1, max_len: 512}}}];
   string access = 5 [(buf.validate.field).required = true, (buf.validate.field).string = {in: ["read", "read-write"]}];  // objects only, never the bucket itself
-  // the id of the MinterSecret that holds the parent key. One parent key belongs to one service, so that Cloudflare's log names it
+  // the id of the MinterSecret that holds the parent key of the service that the target is for. One parent key belongs to one service, so that Cloudflare's log names it
   string parent = 6 [(buf.validate.field).required = true, (buf.validate.field).string = {pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", max_len: 48}];
 }
 
