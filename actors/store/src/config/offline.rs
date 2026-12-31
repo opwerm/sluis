@@ -12,11 +12,15 @@
 //! The check reports every document: one line per check, with the kind and the rule, never a value.
 
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
+use atoom_blocks_state::atoom::state::v1alpha1 as st;
 use atoom_blocks_state::atoom::state::v1alpha1::Declaration;
 use atoom_blocks_state::config as block;
+use atoom_blocks_state::hooks::{ConfigSet, Snapshot};
 use sluis_proto::sluis::config::v2alpha1 as pb;
+use sluis_proto::sluis::store::v2alpha1 as sv;
 use sluis_registry::{Class, Kind};
 
 use super::rules::{KindRules, SetRules};
@@ -402,6 +406,55 @@ fn agent_settings(docs: &[Document]) -> Vec<Check> {
         out.push(line);
     }
     out
+}
+
+/// Keeps the items of every config kind of the set the block shows its hook: the bytes the block serves. Every kind, so that
+/// what policy@ reads is named in one place alone, `actors/policy/src/source.rs`: a list here would have to follow it, and a
+/// kind missing from it would read as a kind with no item.
+#[derive(Default)]
+struct Keep(Mutex<Vec<st::Item>>);
+
+impl ConfigSet for Keep {
+    fn check(&self, s: &Snapshot) -> Result<(), String> {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.clear();
+        for segment in sluis_registry::kinds()
+            .iter()
+            .filter(|k| k.class == Class::Config)
+            .map(|k| k.segment)
+        {
+            for (id, value) in s.items(segment).into_iter().flatten() {
+                kept.push(st::Item {
+                    address: st::Address {
+                        kind: segment.to_owned(),
+                        id: id.clone(),
+                        ..st::Address::default()
+                    }
+                    .into(),
+                    value: value.clone(),
+                    ..st::Item::default()
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What store@ would serve policy@ from the documents in `path`: every config item, as the answer of a `List` carries it. It
+/// judges nothing: the caller has run the checks of the set.
+///
+/// # Errors
+///
+/// The block's words when it cannot load the set.
+pub fn policy_items(path: &Path, b: &Bootstrap) -> Result<sv::ListResponse, String> {
+    let declarations = crate::host::declarations()?;
+    let keep = Keep::default();
+    block::check_dir(&b.boundary, &declarations, path, Some(&keep)).map_err(|e| e.reason)?;
+    let kept = keep.0.into_inner().unwrap_or_else(PoisonError::into_inner);
+    Ok(sv::ListResponse {
+        items: kept.into_iter().map(crate::bridge::to_sluis_item).collect(),
+        ..sv::ListResponse::default()
+    })
 }
 
 /// One document, read by the `file` driver's own code ([`atoom_source_file::Dir::read`]: the same name, the same

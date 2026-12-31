@@ -73,6 +73,18 @@ pub fn extra(c: Command) -> Command {
             ),
     )
     .arg(
+        Arg::new("policy-items")
+            .long("policy-items")
+            .global(true)
+            .action(clap::ArgAction::SetTrue)
+            .requires("validate")
+            .conflicts_with_all(["explain", "runtime", "against"])
+            .help(
+                "check --validate only: print instead what store@ would serve policy@ from a set that passes, one JSON \
+                 object (what `sluis config check` gives `policy check --items`)",
+            ),
+    )
+    .arg(
         Arg::new("against")
             .long("against")
             .global(true)
@@ -460,6 +472,9 @@ impl Store {
 /// one line per check, or with `--output json` one object `{"checks": [...]}` on standard output; a failed check is a
 /// refusal (exit 3). Nothing is printed but kinds, paths and rules: never a value of a document.
 fn validate(f: &Flags, dir: &Path) -> anyhow::Result<()> {
+    if f.matches.get_flag("policy-items") {
+        return policy_items(f, dir);
+    }
     let explain = f.matches.get_flag("explain");
     // The owner of the file is the host's to check (#1419); its mode and content are the file's.
     let mut groups = Vec::new();
@@ -592,6 +607,15 @@ fn validate(f: &Flags, dir: &Path) -> anyhow::Result<()> {
     } else {
         Err(Refused(failed.join("; ")).into())
     }
+}
+
+/// `store check --validate DIR --policy-items`: `{"boundary": ..., "served": <ListResponse>}` on standard output.
+fn policy_items(f: &Flags, dir: &Path) -> anyhow::Result<()> {
+    let b = load_as(f, None)?;
+    let served = config::offline::policy_items(dir, &b).map_err(anyhow::Error::msg)?;
+    let out = serde_json::json!({"boundary": b.boundary, "served": served});
+    writeln!(std::io::stdout().lock(), "{out}")?;
+    Ok(())
 }
 
 /// Whether the checks leave a set that store@ would load: none failed and the set itself passed.
