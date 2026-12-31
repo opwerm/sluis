@@ -716,7 +716,7 @@ requirements:
     issues: [817]
     tests: [actors/store/src/config/rules.rs]
     verification:
-      - {kind: unit-test, ref: "a target outside the limits by bucket, prefix, access or life, and a set without limits"}
+      - {kind: integration-test, ref: "a target outside the limits by bucket, prefix, access or life, and a set without limits"}
   - id: REQ-EXCH-050
     area: EXCH
     statement: "exchange MUST limit the requests for a storage key of each proven workload (cluster, namespace and service account), after its token is checked and before policy is asked, and answer a request over the limit with the status 429 and Retry-After."
