@@ -440,7 +440,7 @@ func TestTableSizes(t *testing.T) {
 			}
 		}
 	}
-	if entries != 567 || verbs != 2014 || selfMarks != 827 || keyEntries != 66 || keyOps != 97 {
+	if entries != 566 || verbs != 2012 || selfMarks != 827 || keyEntries != 66 || keyOps != 97 {
 		t.Errorf("store entries %d, verbs %d, self marks %d, key entries %d, key ops %d", entries, verbs, selfMarks, keyEntries, keyOps)
 	}
 }

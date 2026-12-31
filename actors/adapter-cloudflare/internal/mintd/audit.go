@@ -17,8 +17,9 @@ const ActionKey = "cloudflare.key"
 var actionKey = audit.Action{Name: ActionKey, ClassUID: 3002, ActivityID: 99, ActivityName: "Credential Mint"}
 
 // audit records a key that is about to be given, or a refusal. A key is given only when its record was accepted. The record has
-// the target, the rights, the parent key's name and the end, and never a part of the key. Who asked is in the record of exchange
-// with the same decision.
+// the target, the account and the jurisdiction, the bucket, the prefixes, the rights, the parent key's name and the end, and
+// never a part of the key, of its session token or of the parent's secret. Who asked is in the record of exchange with the
+// same decision.
 func (s *Service) audit(ctx context.Context, m *made, callErr error) error {
 	ev := audit.Event{Action: actionKey, Status: audit.StatusSuccess}
 	k := map[string]any{}
@@ -26,7 +27,11 @@ func (s *Service) audit(ctx context.Context, m *made, callErr error) error {
 		k["decision_id"], k["target"] = g.GetDecisionId(), g.GetMintTarget()
 	}
 	if r2 := m.target.GetR2(); r2 != nil {
+		k["account"], k["jurisdiction"] = r2.GetAccount(), r2.GetJurisdiction()
 		k["bucket"], k["access"], k["parent"] = r2.GetBucket(), r2.GetAccess(), r2.GetParent()
+		if p := r2.GetPrefixes(); len(p) > 0 {
+			k["prefixes"] = p
+		}
 	}
 	for name, v := range k {
 		if v == "" {
