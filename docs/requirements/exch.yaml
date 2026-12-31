@@ -717,3 +717,17 @@ requirements:
     tests: [actors/store/src/config/rules.rs]
     verification:
       - {kind: unit-test, ref: "a target outside the limits by bucket, prefix, access or life, and a set without limits"}
+  - id: REQ-EXCH-050
+    area: EXCH
+    statement: "exchange MUST limit the requests for a storage key of each proven workload (cluster, namespace and service account), after its token is checked and before policy is asked, and answer a request over the limit with the status 429 and Retry-After."
+    rationale: "A signed key is no object at the vendor, so no cap on live tokens holds back a program that asks in a loop (ADR 0107)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [817]
+    tests: [actors/exchange/internal/exchanged/mint_test.go, actors/exchange/internal/exchanged/keylimit_test.go, actors/entry/tests/edge.rs]
+    verification:
+      - {kind: integration-test, ref: "a program that asks 301 times at once, and the reply through entry"}

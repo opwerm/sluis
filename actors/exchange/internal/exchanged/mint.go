@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"regexp"
+	"strconv"
 	"time"
 
 	"connectrpc.com/connect"
@@ -28,7 +29,8 @@ var targetRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 // Key gives a program a short-lived key for a target (ADR 0107). The program shows its Kubernetes token, policy decides, and
 // the adapter of the target makes the key. exchange never sees the parent key: what policy seals is for the adapter alone.
 //
-// Every refusal is the one answer, so a program cannot learn which targets there are. The record says why.
+// Every refusal is the one answer, so a program cannot learn which targets there are. The record says why. The one other answer
+// is that of the limit of a caller, which says nothing about a target: it is counted before policy is asked.
 func (s *Service) Key(ctx context.Context, req *connect.Request[exchangev2alpha1.KeyRequest]) (*connect.Response[typev2alpha1.HttpReply], error) {
 	a := &attempt{key: true}
 	if targetRE.MatchString(req.Msg.GetTarget()) {
@@ -44,6 +46,9 @@ func (s *Service) Key(ctx context.Context, req *connect.Request[exchangev2alpha1
 	case err == nil:
 		return connect.NewResponse(out), nil
 	case errors.As(err, &r):
+		if r.reason == reasonRateLimit {
+			return connect.NewResponse(keyLimited(r.wait)), nil
+		}
 		return connect.NewResponse(keyRefusal()), nil
 	case errors.As(err, &o):
 		slog.Error("exchange: a dependency did not answer", "dependency", o.reason)
@@ -72,10 +77,13 @@ func (s *Service) runKey(ctx context.Context, r *exchangev2alpha1.KeyRequest, a 
 	if subject.Kind != KindK8sSA || subject.K8s == nil {
 		return nil, invalidRequest(reasonProofKind)
 	}
+	w := subject.K8s
+	if wait, ok := s.keys.take(workload{w.Cluster, w.Namespace, w.ServiceAccount}, s.now()); !ok {
+		return nil, &refused{code: codeInvalidRequest, reason: reasonRateLimit, wait: wait}
+	}
 	if a.target == "" {
 		return nil, invalidTarget(reasonTarget)
 	}
-	w := subject.K8s
 	res, err := s.opts.Policy.Decide(ctx, connect.NewRequest(&policyv2alpha1.DecideRequest{
 		Action:   policyMint,
 		Resource: &policyv2alpha1.EntityRef{Type: "MintTarget", Id: a.target},
@@ -122,4 +130,14 @@ func keyRefusal() *typev2alpha1.HttpReply {
 		Code    string `json:"code"`
 		Message string `json:"message"`
 	}{"AccessDenied", "sluis gives no key for this target to this program. The audit log says why."})
+}
+
+// keyLimited is the answer to a workload that asks more often than its limit (keylimit.go).
+func keyLimited(wait time.Duration) *typev2alpha1.HttpReply {
+	seconds := max(1, int64((wait+time.Second-1)/time.Second))
+	return reply(429, struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}{"TooManyRequests", "This program asked sluis for keys too often. Ask again after the time in Retry-After."},
+		&typev2alpha1.Header{Name: "Retry-After", Value: strconv.FormatInt(seconds, 10)})
 }
