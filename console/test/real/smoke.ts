@@ -184,7 +184,7 @@ try {
     await settled();
     assert.equal(page.url(), `${CONSOLE}/`, 'the code of the sign-in is not left in the address');
     const said = await text(page.locator('footer'));
-    assert.match(said, /Signed in as Alice .*\(\S+\)\. Your sign-in here ends (today|tomorrow) at \d/);
+    assert.match(said, /Signed in as Alice .*\(\S+\)\. This console session ends (today|tomorrow) at \d/);
     assert.match(said, /You can end, block and remove until \d/);
     assert.doesNotMatch(said, /not known/);
   });
