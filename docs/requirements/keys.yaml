@@ -5265,6 +5265,7 @@ requirements:
     features: ["design"]
     tests:
       - actors/key/internal/keyd/retire_test.go
+      - cli/sluis/keyretire_test.go
     verification:
       - {kind: integration-test, ref: "each condition alone refuses, an item without the time of its making included"}
   - id: REQ-KEYS-382
@@ -5282,6 +5283,7 @@ requirements:
     features: ["design"]
     tests:
       - actors/key/internal/keyd/retire_test.go
+      - cli/sluis/keyretire_test.go
     verification:
       - {kind: integration-test, ref: "the mark skips the wait and nothing else, is refused for every other purpose, and is in the audit record"}
   - id: REQ-KEYS-383

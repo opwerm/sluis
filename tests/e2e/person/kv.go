@@ -192,6 +192,9 @@ func (k *kvSecret) rotate(ctx context.Context) error {
 		return fmt.Errorf("a second sluis kv rewrap moved %d versions, want none", moved)
 	}
 	fmt.Printf("store %s: generation %d\n", kvStore, generation)
+	if err := k.s.cfg.asksToRetire(ctx, generation); err != nil {
+		return err
+	}
 	return k.reads(ctx)
 }
 
@@ -303,12 +306,48 @@ func (s *session) kvExits(ctx context.Context, code int, args ...string) error {
 	return fmt.Errorf("want exit %d: %w", code, err)
 }
 
-// rotateStoreKey runs `sluis key rotate` as root in a container that has key@'s admin socket, which serves root only, and
-// returns the new generation of the key of the store. The capability opens a socket that key@'s user owns.
+// asRoot is a `sluis` command run as root in a container that has key@'s admin socket, which serves root only. The capability opens a
+// socket that key@'s user owns.
+func (c *config) asRoot(ctx context.Context, args ...string) *exec.Cmd {
+	return exec.CommandContext(ctx, "docker", append([]string{"run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL", "--cap-add", "DAC_OVERRIDE", //nolint:gosec // the arguments are built here
+		"--security-opt", "no-new-privileges:true", "--user", "0:0", "-v", c.project + "_run-key:/run/sluis/key:ro", "-v", c.cli + ":/sluis:ro",
+		"--entrypoint", "/sluis", c.image()}, args...)...)
+}
+
+// asksToRetire lists the generations of the store's key and asks, as a dry run, to retire the lowest one. The KeyPlan does not name the
+// new generation, so the answer is the refusal "least": the run deletes nothing.
+func (c *config) asksToRetire(ctx context.Context, newest uint32) error {
+	var listed struct {
+		Generations struct {
+			Newest      uint32 `json:"newest"`
+			Generations []struct {
+				Generation uint32 `json:"generation"`
+				Refused    string `json:"refused"`
+			} `json:"generations"`
+		} `json:"generations"`
+	}
+	out, err := c.asRoot(ctx, "key", "generations", "--boundary", kvBoundary, "--store", kvStore, "--output", "json").Output()
+	if err != nil || json.Unmarshal(out, &listed) != nil {
+		return fmt.Errorf("sluis key generations: %w: %s", err, firstLine(string(out)))
+	}
+	rows := listed.Generations.Generations
+	if listed.Generations.Newest != newest || len(rows) < 2 || rows[len(rows)-1].Generation != newest {
+		return fmt.Errorf("sluis key generations printed %s, want the newest generation %d and an older one", firstLine(string(out)), newest)
+	}
+	out, err = c.asRoot(ctx, "key", "retire", "--boundary", kvBoundary, "--store", kvStore, "--generation",
+		strconv.FormatUint(uint64(rows[0].Generation), 10), "--values-moved", "--dry-run", "--output", "json").Output()
+	var exit *exec.ExitError
+	// A plan of an earlier run can name a generation above the lowest one: the wait is then what stands in the way.
+	refusedSo := bytes.Contains(out, []byte(`"least"`)) || bytes.Contains(out, []byte(`"wait"`))
+	if !errors.As(err, &exit) || exit.ExitCode() != 3 || !refusedSo {
+		return fmt.Errorf("sluis key retire --dry-run: want exit 3 with least or wait: %w: %s", err, firstLine(string(out)))
+	}
+	return nil
+}
+
+// rotateStoreKey runs `sluis key rotate` and returns the new generation of the key of the store.
 func (c *config) rotateStoreKey(ctx context.Context) (uint32, error) {
-	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL", "--cap-add", "DAC_OVERRIDE", //nolint:gosec // the arguments are built here
-		"--security-opt", "no-new-privileges:true", "--user", "0:0", "-v", c.project+"_run-key:/run/sluis/key:ro", "-v", c.cli+":/sluis:ro",
-		"--entrypoint", "/sluis", c.image(), "key", "rotate", "--boundary", kvBoundary, "--store", kvStore, "--output", "json")
+	cmd := c.asRoot(ctx, "key", "rotate", "--boundary", kvBoundary, "--store", kvStore, "--output", "json")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {

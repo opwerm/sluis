@@ -1,6 +1,7 @@
 // Command sluis is the command-line tool of sluis (docs/reference/cli.md). This build has login, token, logout,
 // kube, kubeconfig, aws, the kv commands, sessions list and end, persons hold, release, holds, passkeys, remove-passkey,
-// logouts and rewrap, audit verify, config check and explain, doctor, node unlock and status, key request, install, status, revoke and rotate and
+// logouts and rewrap, audit verify, config check and explain, doctor, node unlock and status, key request, install, status, revoke, rotate,
+// generations and retire, and
 // version; the rest of the tree belongs to later milestones.
 //
 // The commands follow the conventions of kits/go/cli: the exit codes 0 done, 1 failed, 2 usage and 3 refused, and
@@ -136,6 +137,9 @@ commands:
                            --node NODE withdraws a stolen or lost board from a board that is left: its keys and its pair
   key rotate               make a new generation of one data key through key@ on this node (--store NAME, --program-key NAME or
                            --purpose PURPOSE with --tenant NAME; --generation N); the older values stay readable
+  key generations          list the generations of one data key, when each can be retired and what to do (the same flags)
+  key retire               delete one old generation of a data key for good (--generation N; --dry-run, --values-moved,
+                           --compromised, --confirm-generation N where there is no terminal)
   version                  print the version
 
 flags:
@@ -263,7 +267,13 @@ func (a *app) run(ctx context.Context, args []string) int {
 		if len(args) > 1 && args[1] == "rotate" {
 			return a.exec(ctx, a.keyRotateCommand(), args[2:])
 		}
-		_, _ = fmt.Fprintf(a.stderr, "sluis: key: expected the command request, install, status, revoke or rotate\n\n%s", usageText)
+		if len(args) > 1 && args[1] == "generations" {
+			return a.exec(ctx, a.keyGenerationsCommand(), args[2:])
+		}
+		if len(args) > 1 && args[1] == "retire" {
+			return a.exec(ctx, a.keyRetireCommand(), args[2:])
+		}
+		_, _ = fmt.Fprintf(a.stderr, "sluis: key: expected the command request, install, status, revoke, rotate, generations or retire\n\n%s", usageText)
 		return cli.ExitUsage
 	default:
 		_, _ = fmt.Fprintf(a.stderr, "sluis: unknown command %q\n\n%s", args[0], usageText)

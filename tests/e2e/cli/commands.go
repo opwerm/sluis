@@ -109,4 +109,10 @@ var firstVersion = map[string]coverage{
 	"key rotate": {Elsewhere: []proof{
 		{File: kvSmoke, Needle: `"key", "rotate"`, Recipe: "local-kv-smoke", Ref: "./tests/e2e/person"},
 	}},
+	"key generations": {Elsewhere: []proof{
+		{File: kvSmoke, Needle: `"key", "generations"`, Recipe: "local-kv-smoke", Ref: "./tests/e2e/person"},
+	}},
+	"key retire": {Elsewhere: []proof{
+		{File: kvSmoke, Needle: `"key", "retire"`, Recipe: "local-kv-smoke", Ref: "./tests/e2e/person"},
+	}},
 }
