@@ -197,6 +197,31 @@ func TestNoKeyLeavesWhenAPartOfTheWayFails(t *testing.T) {
 	}
 }
 
+// The end of a key counts from policy's decision, so a clock that is a little behind sees a key of twelve hours as a little
+// longer. A few seconds are not a fault; more are.
+func TestAKeyOfTwelveHoursSurvivesASmallDifferenceOfClocks(t *testing.T) {
+	c := newCluster(t)
+	token := c.sign(t, "k1", k8sClaims(nil))
+	for _, tc := range []struct {
+		life time.Duration
+		ok   bool
+	}{
+		{12 * time.Hour, true},
+		{12*time.Hour + 5*time.Second, true},
+		{12*time.Hour + 6*time.Second, false},
+	} {
+		e := newEnv(t, envOptions{trust: c.trust()})
+		e.minter.res = shortKey(tc.life)
+		r, err := e.askKey("build-cache", token)
+		if tc.ok && (err != nil || r.GetStatus() != 200) {
+			t.Errorf("a life of %v: %v, %v", tc.life, r, err)
+		}
+		if !tc.ok && (connect.CodeOf(err) != connect.CodeUnavailable || r != nil) {
+			t.Errorf("a life of %v was passed on: %v, %v", tc.life, r, err)
+		}
+	}
+}
+
 // verifies: REQ-EXCH-050
 // The limit of a caller is counted by the proven service account, after the token is checked and before policy is asked.
 func TestAProgramThatAsksInALoopIsHeldBack(t *testing.T) {

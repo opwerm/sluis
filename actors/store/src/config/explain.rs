@@ -205,6 +205,7 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("MinterBounds", "r2[].prefixes[]", Show),
     ("MinterBounds", "r2[].access", Show),
     ("MinterBounds", "r2[].max_lifetime", Duration),
+    ("MinterBounds", "r2[].parents[]", Show),
     ("InstallationMinterTarget", "lifetime", Duration),
     ("InstallationMinterTarget", "r2.account", Show),
     ("InstallationMinterTarget", "r2.jurisdiction", Show),
