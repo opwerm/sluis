@@ -75,9 +75,9 @@ program ── the key ──> R2
      action == Action::"credential.mint",
      resource == MintTarget::"build-cache"
    ) when {
-     principal.cluster == "main" &&
-     principal.namespace == "runners" &&
-     principal.service_account == "runner"
+     principal has cluster && principal.cluster == "main" &&
+     principal has namespace && principal.namespace == "runners" &&
+     principal has service_account && principal.service_account == "runner"
    };
    ```
 
@@ -99,6 +99,7 @@ The SDK then asks sluis for a key, and again before the key ends. The program mu
 - **The variables name one source of keys for a whole program.** A program that uses R2 and Amazon S3 takes one of them from a profile of its AWS configuration file.
 - **A program that takes only a key and a secret cannot use this.** The key works only with its session token.
 - **Do not publish `/credentials/` to the internet.** Only programs of your own network ask for it.
+- **R2 says `SignatureDoesNotMatch` for a key that has ended,** with the status 403, and not `ExpiredToken` (measured once). It reads like a wrong secret. Look at the end of the key first: a program that keeps a key past its end gets this answer.
 
 ### How often a program may ask
 
@@ -113,7 +114,7 @@ sluis answers each refusal with the same 403, so a program cannot find out which
 
 ### Taking a key back
 
-One key cannot be taken back. It ends by itself, after an hour at most when the target says nothing else. To stop everything of one service at once, roll its parent key at Cloudflare and give sluis the new one: the keys that were made from the old one stop, and the programs fetch new ones.
+One key cannot be taken back. It ends by itself, after an hour when the target says nothing else, and after 12 hours at most. To stop everything of one service at once, roll its parent key at Cloudflare and give sluis the new one: the keys that were made from the old one stop (measured once: within seconds), and the programs fetch new ones.
 
 ### What is recorded
 
@@ -123,19 +124,21 @@ One key cannot be taken back. It ends by itself, after an hour at most when the 
 
 Cloudflare is a **credential minter**. It cannot accept an external issuer for API tokens, so sluis mints for it, from a tenant's own connection, for declared targets only ([0025](/decisions/0025-integrations/#credential-minters)). A tenant's Cloudflare account is a connection that holds one account-level token able to create other tokens, sealed. The Cloudflare adapter opens it at key@ for a mint, and hands out expiring tokens, each cloned from a **prototype** token that a person reviewed. What it hands out is never recorded. AWS, which federates and needs no minter, is on [its own page](/integrations/aws/).
 
+[0113](/decisions/0113-rights-of-a-cloudflare-token-come-from-the-configuration/) is proposed and changes this design: there are no prototypes, the rights of a token come from the configuration, and the targets of the installation are `InstallationMinterTarget` documents.
+
 The adapter belongs to the Cloudflare add-on, built on the shared Cloudflare client, and the core holds no Cloudflare credential ([0044](/decisions/0044-sluis-is-a-core-and-add-ons/#the-add-ons)). This part of it is planned.
 
 ## What Cloudflare is for
 
 - **A release job updates DNS for one zone.** It exchanges its CI identity for a token that can edit DNS on that zone only and expires within the hour.
 - **An engineer makes an ad hoc change.** They sign in, ask for a target, and get a token that is gone by the end of the day, instead of a long-lived token in a password manager.
-- **Infrastructure-as-code runs mint on demand.** Each run asks for its own token; nothing is kept. The adapter sweeps the tokens it minted by listing them at Cloudflare: those under the name prefix that sluis gives its tokens and past their expiry are removed, so the sweep needs no record of a token.
+- **Infrastructure-as-code runs mint on demand.** Each run asks for its own token; nothing is kept. Cloudflare's list hides a token that has expired (measured on 8 October 2026), so the adapter deletes expired tokens by the ids in its record of mints, and only those under the name prefix that sluis gives its tokens ([0113](/decisions/0113-rights-of-a-cloudflare-token-come-from-the-configuration/), proposed).
 
 ## Kinds of Cloudflare integration
 
 | Kind | What it does for Cloudflare |
 |---|---|
-| `CredentialMinter` | Opens a mint grant sealed by `policy`, checks the target, creates a token by cloning the prototype with an expiry, and sweeps expired tokens by their name prefix and expiry at the vendor. |
+| `CredentialMinter` | Opens a mint grant sealed by `policy`, checks the target, creates a token by cloning the prototype with an expiry, and deletes expired tokens by the ids in its record of mints. |
 
 That is the only kind. The adapter is separate from the exporter's Cloudflare bucket driver, which mints R2 temporary credentials for sluis's own buckets with the boundary's parent token; the two share a library but not a credential ([0013](/decisions/0013-release-train-packaging-and-distribution/#packaging-per-runtime), [0009](/decisions/0009-export/#destinations)).
 
@@ -171,7 +174,7 @@ Cloudflare's own limits apply: about 1,200 API requests per five minutes per use
 
 - **Who may mint which target.** A grant maps a group to targets. Pin a CI job by the verified attributes of its identity (repository, ref, workflow file), not by a workflow name.
 - **How much.** Live tokens per caller and per target, and mints per caller per hour, are enforced **before** the adapter is called, and sluis has no limit check on the request path ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)). The adapter enforces only Cloudflare's limits.
-- **The caps are counted from sluis's own record of its mints, never from Cloudflare's list** ([REQ-EXCH-022](/requirements/exch/#REQ-EXCH-022)). Listing every token of an account on each mint made a mint cost several seconds in v1. The record holds, for each mint, the token's identifier, a digest of the caller, the target and the expiry, and **nothing else**: never the credential or its value, the account or a token name ([REQ-EXCH-026](/requirements/exch/#REQ-EXCH-026), [REQ-EXCH-016](/requirements/exch/#REQ-EXCH-016)). It is one item for each mint, which the store expires on its own, with an index on the caller's digest. A mint whose record cannot be read fails with `UNAVAILABLE` ([REQ-EXCH-023](/requirements/exch/#REQ-EXCH-023)).
+- **The caps are counted from sluis's own record of its mints, never from Cloudflare's list** ([REQ-EXCH-022](/requirements/exch/#REQ-EXCH-022)). Listing every token of an account on each mint made a mint cost several seconds in v1. The record holds, for each mint, the token's identifier, a digest of the caller, the target and the expiry, and **nothing else**: never the credential or its value, the account or a token name ([REQ-EXCH-026](/requirements/exch/#REQ-EXCH-026), [REQ-EXCH-016](/requirements/exch/#REQ-EXCH-016)). It is one item for each mint, kept until the token is deleted, with an index on the caller's digest. A mint whose record cannot be read fails with `UNAVAILABLE` ([REQ-EXCH-023](/requirements/exch/#REQ-EXCH-023)).
 - **The record is checked against Cloudflare at a fixed interval.** A crash between creating a token and writing its record leaves a live token that no cap counts. A periodic pass lists the account once, records what the record lacks, forgets an entry for a token that Cloudflare confirms is gone, and counts each correction in a metric ([REQ-EXCH-024](/requirements/exch/#REQ-EXCH-024), [REQ-EXCH-025](/requirements/exch/#REQ-EXCH-025)). The caps are soft between two passes and across replicas, and the pass is where that error ends.
 - **A kind with a bound counts every field it writes** ([REQ-DATA-111](/requirements/data/#REQ-DATA-111)).
 - **The lifetime** per target, under the longest lifetime that `MinterBounds` allows.
