@@ -1516,12 +1516,15 @@ actions:
         fields:
           decision_id: {type: ident, required: true}
           target: {type: ident, required: true}
+          account: {type: ident}
+          jurisdiction: {type: word}
           bucket: {type: ident}
+          prefixes: {items: text, max: 16}
           access: {type: word}
           parent: {type: ident}
           expires_at: {type: uint}
     example:
-      sluis: {key: {decision_id: dec-1, target: build-cache, bucket: build-cache, access: read-write, parent: build-cache, expires_at: 1793754000}}
+      sluis: {key: {decision_id: dec-1, target: build-cache, account: 0123456789abcdef0123456789abcdef, jurisdiction: eu, bucket: build-cache, prefixes: [linux/], access: read-write, parent: build-cache, expires_at: 1793754000}}
 
   # entry (actors/entry/src/audit.rs): one action for each route; the activity follows the method of the request:
   # Read for GET and HEAD, Create for POST, Other for the rest.

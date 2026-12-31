@@ -154,7 +154,7 @@ func TestAKeyIsSignedAsCloudflareDescribes(t *testing.T) {
 	if len(d.records) != 1 {
 		t.Fatalf("%d records", len(d.records))
 	}
-	for _, want := range []string{"cloudflare.key", "dec-1", "build-cache", "runners", "1800003600"} {
+	for _, want := range []string{"cloudflare.key", "dec-1", "build-cache", "runners", "1800003600", testAccount, "linux/", "a&b/", `"jurisdiction":"eu"`} {
 		if !strings.Contains(d.records[0], want) {
 			t.Errorf("the record has no %q", want)
 		}

@@ -2024,6 +2024,17 @@ fn minter_bounds(m: &pb::MinterBounds) -> F {
     Ok(())
 }
 
+/// The shape that the audit emitter refuses in any string: something, "@", and then a "." with something on both sides,
+/// with no space or other "@" between.
+fn email_shaped(s: &str) -> bool {
+    s.split(' ').any(|word| {
+        let parts: Vec<&[u8]> = word.split('@').map(str::as_bytes).collect();
+        parts
+            .windows(2)
+            .any(|w| !w[0].is_empty() && w[1].len() > 2 && w[1][1..w[1].len() - 1].contains(&b'.'))
+    })
+}
+
 /// A prefix is compared as a string, so a limit ends in "/": without it "linux" would also allow "linux-secret/".
 fn whole_folders(prefixes: &[String]) -> F {
     match prefixes.iter().position(|p| !p.ends_with('/')) {
@@ -2126,6 +2137,13 @@ fn r2_reach(
             return no(
                 format!("prefixes[{i}]"),
                 "has no empty part (a leading / or //), and no . or .. between slashes",
+            );
+        }
+        // The prefixes are in the record of each key, and no record holds an e-mail address: such a target would give no key.
+        if email_shaped(p) {
+            return no(
+                format!("prefixes[{i}]"),
+                "holds the shape of an e-mail address, which no audit record may hold",
             );
         }
         if prefixes[..i].contains(p) {
@@ -6959,6 +6977,25 @@ mod tests {
                     .unwrap_err()
                     .starts_with("r2.prefixes[0]: has no empty part"),
                 "{bad}"
+            );
+        }
+        for (prefix, refused) in [
+            ("users/a@example.com/", true),
+            ("a@b.c", true),
+            ("users/@example.com/x", true),
+            ("users/a@example/", false),
+            ("a@.com/", false),
+            ("@b.cc", false),
+            ("v1.2/", false),
+        ] {
+            let mut t = a_target();
+            let mut r = t.r2.as_option().cloned().unwrap();
+            r.prefixes = vec![prefix.into()];
+            t.r2 = r.into();
+            assert_eq!(
+                said(minter_target("build-cache", &t)).is_err(),
+                refused,
+                "{prefix}"
             );
         }
         // A target's prefix is a string prefix, so it need not end in "/", and dots inside a part are a name.

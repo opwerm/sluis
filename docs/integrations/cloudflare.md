@@ -61,7 +61,7 @@ program ── the key ──> R2
    }
    ```
 
-   `lifetime` is between 15 minutes and 12 hours, and 1 hour when it is absent. `prefixes` may be absent, and the key then reaches the whole bucket. **A prefix is a string prefix of the object names, not a folder:** `linux` also reaches `linux-secret/x`, so end it in `/` unless you mean that. No prefix starts with `/`, has `//`, or has `.` or `..` between slashes. `jurisdiction` is `eu` or `fedramp` for a bucket that has one. `access` is `read` or `read-write`, for objects only.
+   `lifetime` is between 15 minutes and 12 hours, and 1 hour when it is absent. `prefixes` may be absent, and the key then reaches the whole bucket. **A prefix is a string prefix of the object names, not a folder:** `linux` also reaches `linux-secret/x`, so end it in `/` unless you mean that. No prefix starts with `/`, has `//`, has `.` or `..` between slashes, or holds the shape of an e-mail address, which no audit record may hold. `jurisdiction` is `eu` or `fedramp` for a bucket that has one. `access` is `read` or `read-write`, for objects only.
 
    **Each prefix of the limits ends in `/`,** because a target's prefix is compared with it as a string.
 
@@ -123,7 +123,7 @@ One key cannot be taken back. It ends by itself, after an hour when the target s
 
 ### What is recorded
 
-`exchange.key` has the program, its pod, the target, the decision and the end of the key. `cloudflare.key` has the same decision, the bucket, the access and the parent key's name. No record holds a key.
+`exchange.key` has the program, its pod, the target, the decision and the end of the key. `cloudflare.key` has the same decision, the account and jurisdiction, the bucket, the prefixes, the access and the parent key's name. No record holds a key, its session token or the parent's secret.
 
 ## API tokens
 
