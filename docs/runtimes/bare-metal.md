@@ -321,6 +321,16 @@ The [small console](/decisions/0111-a-small-console-shows-the-people-and-ends-ac
 - **A change of the client takes effect within seconds.** The sign-ins of the old client no longer count.
 - **Who may do what is in the policy,** not in the console ([Policy](/reference/policy/)). `session` decides about each call again, with a token of the operator.
 
+## The adapter for Cloudflare
+
+`adapter-cloudflare` signs [keys for buckets of R2](/integrations/cloudflare/). It is an add-on with a package of its own, `sluis-adapter-cloudflare`, so a board without Cloudflare has neither the program nor its unit.
+
+1. **Update the other packages,** `sluis-store`, `sluis-key` and `sluis-identity` included, to the same version.
+2. **Install the package `sluis-adapter-cloudflare`** at that version.
+3. **Start `sluis-adapter-cloudflare@dev.service`.** On the test boards, `SLUIS_BOARDS_CLOUDFLARE=1` makes `boards-deploy` do it.
+
+Without it a program that asks for a key of R2 gets the answer 503.
+
 ## Supported operating systems
 
 The packages and the boards run on the same three distributions ([Packages](/distribution/packages/#supported-platforms)). The systemd floor is 252, the version in Amazon Linux 2023, so the units use `LoadCredentialEncrypted=` and the deploy refuses a board below it. There are no build profiles: the packaging is the build. One cluster may mix distributions, because the package set is the same, at the price of a wider test surface.

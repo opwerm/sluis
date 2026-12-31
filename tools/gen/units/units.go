@@ -841,9 +841,9 @@ func replaced(d string, du driverProc, chosen string) bool {
 // packageOf is the package that holds a registry name's executable, unit, user and directories (ADR 0013, "Host packages
 // follow the foundation and the modules"; docs/distribution/packages.md): the foundation (store, key, exporter) one package
 // each; a driver a package of its own, named for the registry name (sluis-driver-key-software); the audit module in two
-// (the writer and the witness; the indexer and the reader); the console; kv; programs; quota; the node agent; policy and entry, which are the foundation's
+// (the writer and the witness; the indexer and the reader); the console; kv; programs; quota; the adapter for Cloudflare, an add-on; the node agent; policy and entry, which are the foundation's
 // too, in `sluis` (BasePackage: owner decision of 2026-11-08), and with entry the audit front and the console front, its further instances, which run
-// the same executable; and the rest, the work actors with the first-party adapters, in sluis-identity.
+// the same executable; and the rest, the work actors with the other first-party adapters, in sluis-identity.
 //
 // The forwarder is the harness's and is in none, and entry joins its group (sluis-harness-forwarder-%i) to give its socket to it:
 // on a host that has only packages, nothing makes that group, so entry does not start. Which package makes it is for the packages
@@ -852,7 +852,7 @@ func packageOf(regName string) string {
 	switch regName {
 	case "policy", "entry":
 		return BasePackage
-	case "store", "key", "exporter", "console", "kv", "programs", "quota", "sluis-node":
+	case "store", "key", "exporter", "console", "kv", "programs", "quota", "adapter-cloudflare", "sluis-node":
 		return "sluis-" + strings.TrimPrefix(regName, "sluis-")
 	case "writer", "witness":
 		return "sluis-audit-writer"
