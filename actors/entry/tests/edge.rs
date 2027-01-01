@@ -11,7 +11,7 @@ use std::time::Duration;
 use buffa::Message as _;
 use connectrpc::error::ErrorCode;
 use connectrpc::{RequestContext, Response, Router, ServiceRequest, ServiceResult, ServiceStream};
-use entry::{Config, Front, Sockets};
+use entry::{Config, Front, Outside, Sockets};
 use serde_json::Value;
 use sluis_kit::{Allow, Identities, ServerConfig, refusal};
 use sluis_proto::atoom::transport::v1alpha1::{
@@ -118,6 +118,8 @@ struct Fake {
     issuer: Mutex<Option<String>>,
     /// `Boundary.device_verification_client`; empty, the default, is the approval page off.
     device_client: Mutex<String>,
+    /// `Boundary.edge`; empty, the default, is no edge declared.
+    edge: Mutex<String>,
     emitted: Mutex<Vec<Value>>,
     /// The `RateBound` item that store@ holds; `None` is no document (every limit is its default).
     rate_bound: Mutex<Option<RateBound>>,
@@ -748,6 +750,7 @@ impl StoreService for FakeStore {
                     .clone()
                     .unwrap_or_else(|| ISSUER.into()),
                 device_verification_client: self.0.device_client.lock().unwrap().clone(),
+                edge: self.0.edge.lock().unwrap().clone(),
                 environment: if self.0.production.load(std::sync::atomic::Ordering::SeqCst) {
                     "production".into()
                 } else {
@@ -1184,9 +1187,18 @@ async fn up_front(table: Table, front: Front) -> Up {
 
 /// `window` is the time in which refusals share a record.
 async fn up_window(table: Table, front: Front, window: Duration) -> Up {
+    up_declaring(table, front, window, None).await
+}
+
+/// With `edge`, `entry` is told of the connector's socket and the `Boundary` declares that edge. The socket is waited for when
+/// the edge is `cloudflare`.
+async fn up_declaring(table: Table, front: Front, window: Duration, edge: Option<&str>) -> Up {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     let fake = Arc::new(Fake::default());
+    if let Some(e) = edge {
+        *fake.edge.lock().unwrap() = e.to_owned();
+    }
     let mut stop = Vec::new();
     let sockets = Sockets {
         session: d.join("session.sock"),
@@ -1257,6 +1269,9 @@ async fn up_window(table: Table, front: Front, window: Duration) -> Up {
     stop.push(tx);
     let mut cfg = config(&socket, &sockets, 0o600);
     cfg.front = front;
+    if edge.is_some() {
+        cfg.outside = Some(Outside { socket_gid: None });
+    }
     if front == Front::Console {
         bundle(&d.join("bundle"));
         cfg.bundle = Some(d.join("bundle"));
@@ -1280,6 +1295,9 @@ async fn up_window(table: Table, front: Front, window: Duration) -> Up {
         &socket,
     ] {
         wait_for(s).await;
+    }
+    if edge == Some("cloudflare") {
+        wait_for(&d.join("dev-outside.sock")).await;
     }
     Up {
         _dir: dir,
@@ -1330,7 +1348,17 @@ impl Resp {
 
 /// One HTTP/1.1 request over the socket, then the whole answer.
 async fn http(up: &Up, method: &str, target: &str, headers: &[(&str, &str)], body: &[u8]) -> Resp {
-    let mut s = tokio::net::UnixStream::connect(&up.socket).await.unwrap();
+    http_at(&up.socket, method, target, headers, body).await
+}
+
+async fn http_at(
+    socket: &Path,
+    method: &str,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> Resp {
+    let mut s = tokio::net::UnixStream::connect(socket).await.unwrap();
     let mut req = format!(
         "{method} {target} HTTP/1.1\r\nHost: sluis.dev.local.test\r\nConnection: close\r\n"
     );
@@ -7571,4 +7599,340 @@ async fn a_front_starts_only_with_the_bundle_that_is_its_own() {
         assert!(got.expect("it does not start").is_err(), "{front:?}");
         assert!(!socket.exists(), "{front:?}");
     }
+}
+
+// ---------------------------------------------------------------- the outside socket (ADR 0061)
+
+const CF: &str = "CF-Connecting-IP";
+
+/// One request for each row of the route table: the name its audit record has, the front that serves it, a request that
+/// reaches it, and whether the outside socket serves it. The names are held against the audit catalogue, which `entry`'s own
+/// tests hold against the table, so a new row fails a test here until it has its case and its answer about the door.
+struct Case {
+    route: &'static str,
+    front: Front,
+    method: &'static str,
+    target: &'static str,
+    outside: bool,
+}
+
+const fn case(
+    route: &'static str,
+    front: Front,
+    method: &'static str,
+    target: &'static str,
+    outside: bool,
+) -> Case {
+    Case {
+        route,
+        front,
+        method,
+        target,
+        outside,
+    }
+}
+
+const ID: Front = Front::Identity;
+
+#[rustfmt::skip]
+const CASES: &[Case] = &[
+    case("health", ID, "GET", "/healthz", false),
+    case("authorize", ID, "GET", "/authorize?client_id=sluis-cli", true),
+    case("callback", ID, "GET", "/callback?code=c&state=s", true),
+    case("passkeys_add", ID, "GET", "/passkeys/add", false),
+    case("passkeys_register", ID, "POST", "/passkeys/register", false),
+    case("passkeys_signin", ID, "POST", "/passkeys/signin", true),
+    case("token", ID, "POST", "/token", true),
+    case("device", ID, "GET", "/device", true),
+    case("device_decision", ID, "POST", "/device/decision", true),
+    case("agent_consent", ID, "POST", "/login/agent-consent", true),
+    case("signout", ID, "GET", "/signout", true),
+    case("sessions", ID, "GET", "/sessions", true),
+    case("end_session", ID, "GET", "/end_session", true),
+    case("device_authorization", ID, "POST", "/device_authorization", true),
+    case("userinfo", ID, "GET", "/userinfo", true),
+    case("revoke", ID, "POST", "/revoke", true),
+    case("discovery", ID, "GET", "/.well-known/openid-configuration", true),
+    case("jwks", ID, "GET", "/jwks", true),
+    case("credentials", ID, "GET", "/credentials/some-target", false),
+    case("kv", ID, "POST", "/sluis.kv.v2alpha1.KvService/Get", false),
+    case("sessions_api", ID, "POST", "/sluis.sessions.v2alpha1.SessionsService/List", false),
+    case("persons_api", ID, "POST", "/sluis.persons.v2alpha1.PersonsService/ListHolds", false),
+    case("search", Front::Audit, "POST", "/sluis.reader.v2alpha1.ReaderService/Search", false),
+    case("console_api", Front::Console, "POST", "/api/sluis.console.v2alpha1.OperatorService/Nothing", false),
+    case("console_page", Front::Console, "GET", "/", false),
+];
+
+/// An identity front with the outside socket, where this process is the edge connector; and the path of that socket.
+async fn up_outside() -> (Up, PathBuf) {
+    let up = up_declaring(me_as("edge-connector", 0), ID, LONG, Some("cloudflare")).await;
+    let socket = up.socket.with_file_name("dev-outside.sock");
+    (up, socket)
+}
+
+/// verifies: REQ-SEC-056
+#[test]
+fn every_route_has_a_case_for_the_two_doors() {
+    const ACTIONS: &str = include_str!("../../../docs/architecture/audit-actions.yaml");
+    let listed: std::collections::BTreeSet<&str> = ACTIONS
+        .split("name: entry.")
+        .skip(1)
+        .map(|s| {
+            let end = s.find(|c: char| !(c.is_ascii_lowercase() || c == '_'));
+            &s[..end.unwrap_or(s.len())]
+        })
+        .collect();
+    let mut cases: std::collections::BTreeSet<&str> = CASES.iter().map(|c| c.route).collect();
+    assert_eq!(cases.len(), CASES.len(), "a route has two cases");
+    // A refused peer and a path that is no route have no row.
+    cases.extend(["connection", "unrouted"]);
+    assert_eq!(cases, listed);
+}
+
+/// The control of the cases: on the forwarder's socket each reaches its own row, so that a refusal of the same request on the
+/// outside socket says something.
+///
+/// verifies: REQ-SEC-056
+#[tokio::test]
+async fn the_forwarders_socket_serves_every_case() {
+    for front in [ID, Front::Audit, Front::Console] {
+        let up = up_front(me_as("harness-forwarder", 0), front).await;
+        for c in CASES.iter().filter(|c| c.front == front) {
+            let r = http(&up, c.method, c.target, &[], b"").await;
+            // An answered health probe and an answered page of the console write no record (S-3).
+            if matches!(c.route, "health" | "console_page") {
+                assert_eq!(r.status, 200, "{}", c.route);
+            } else {
+                let code = format!("entry.{}", c.route);
+                assert_eq!(
+                    last_record(&up)["metadata"]["event_code"],
+                    code.as_str(),
+                    "{}",
+                    c.route
+                );
+            }
+        }
+    }
+}
+
+/// verifies: REQ-SEC-056
+#[tokio::test]
+async fn the_outside_socket_serves_the_outside_routes_and_no_other() {
+    let (up, outside) = up_outside().await;
+    for c in CASES {
+        let before = up.fake.emitted.lock().unwrap().len();
+        let r = http_at(&outside, c.method, c.target, &[], b"").await;
+        let recs = up.fake.emitted.lock().unwrap().clone();
+        assert_eq!(recs.len(), before + 1, "{}: one record", c.route);
+        let rec = recs.last().unwrap();
+        assert_eq!(rec["src_endpoint"]["name"], "edge-connector", "{}", c.route);
+        if c.outside {
+            let code = format!("entry.{}", c.route);
+            assert_eq!(rec["metadata"]["event_code"], code.as_str(), "{}", c.route);
+        } else {
+            assert_eq!(r.status, 404, "{}", c.route);
+            assert_eq!(
+                rec["metadata"]["event_code"], "entry.unrouted",
+                "{}",
+                c.route
+            );
+            assert_eq!(rec["status_code"], "route", "{}", c.route);
+        }
+    }
+    let calls = up.fake.calls.lock().unwrap();
+    assert!(calls.passkey_add.is_empty() && calls.passkey_register.is_empty());
+    assert!(calls.key.is_empty() && calls.search.is_empty() && calls.console.is_empty());
+    assert!(calls.kv.is_empty() && calls.sessions.is_empty());
+}
+
+/// A path that is served at home only is answered outside as a path that is nowhere, whatever the method: no `Allow`, no
+/// other status, header or byte, beside the id of the request.
+///
+/// verifies: REQ-SEC-056
+#[tokio::test]
+async fn a_home_only_path_answers_outside_as_an_unknown_path_does() {
+    let (_up, outside) = up_outside().await;
+    let bare = |r: Resp| {
+        let id = r.h("atoom-correlation-id").unwrap().to_owned();
+        let headers: Vec<(String, String)> = r
+            .headers
+            .iter()
+            .filter(|(k, _)| k != "atoom-correlation-id" && k != "date")
+            .cloned()
+            .collect();
+        (r.status, headers, r.text().replace(&id, ""))
+    };
+    for method in ["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"] {
+        let unknown = bare(http_at(&outside, method, "/nowhere", &[], b"").await);
+        assert_eq!(unknown.0, 404);
+        for c in CASES.iter().filter(|c| !c.outside) {
+            // The console's page takes every path of its own front, and none of the identity front's.
+            let got = bare(http_at(&outside, method, c.target, &[], b"").await);
+            assert_eq!(got, unknown, "{method} {}", c.target);
+        }
+    }
+}
+
+/// The address that `session` is told, for a `POST /device_authorization` with these headers.
+async fn address_of(up: &Up, socket: &Path, headers: &[(&str, &str)]) -> String {
+    let mut all = vec![FORM];
+    all.extend_from_slice(headers);
+    let r = http_at(
+        socket,
+        "POST",
+        "/device_authorization",
+        &all,
+        b"client_id=sluis-cli",
+    )
+    .await;
+    assert_eq!(r.status, 200, "{headers:?}");
+    let calls = up.fake.calls.lock().unwrap();
+    calls.device.last().unwrap().address.clone()
+}
+
+/// verifies: REQ-SEC-057
+#[tokio::test]
+async fn outside_the_address_is_the_edges_and_a_forwarded_one_is_ignored() {
+    let (up, outside) = up_outside().await;
+    assert_eq!(address_of(&up, &outside, &[(CF, A), (XFF, B)]).await, A);
+    assert_eq!(address_of(&up, &outside, &[(XFF, B), (CF, A)]).await, A);
+    // With no address of the edge there is none: a forwarded one does not stand in.
+    assert_eq!(address_of(&up, &outside, &[(XFF, B)]).await, "");
+    assert_eq!(address_of(&up, &outside, &[]).await, "");
+    assert_eq!(
+        address_of(&up, &outside, &[(CF, "not-an-address"), (XFF, B)]).await,
+        ""
+    );
+}
+
+/// verifies: REQ-SEC-057
+#[tokio::test]
+async fn at_home_the_address_is_the_forwarded_one_and_the_edges_header_is_ignored() {
+    // The same declared edge, on the forwarder's socket.
+    let up = up_declaring(me_as("harness-forwarder", 0), ID, LONG, Some("cloudflare")).await;
+    let home = up.socket.clone();
+    assert_eq!(address_of(&up, &home, &[(CF, A), (XFF, B)]).await, B);
+    assert_eq!(address_of(&up, &home, &[(CF, A)]).await, "");
+}
+
+/// A limit by address outside counts the edge's address: a forged `X-Forwarded-For` neither escapes it nor spends another's,
+/// and a request with no address of the edge counts against its client alone (ADR 0061).
+///
+/// verifies: REQ-SEC-057
+#[tokio::test]
+async fn a_limit_by_address_outside_counts_the_edges_address() {
+    let (up, outside) = up_outside().await;
+    *up.fake.rate_bound.lock().unwrap() = Some(RateBound {
+        token_address: lim(2, 3600),
+        ..RateBound::default()
+    });
+    let body = token_body("sluis-cli");
+    let send = async |headers: &[(&str, &str)]| {
+        let mut all = vec![FORM];
+        all.extend_from_slice(headers);
+        http_at(&outside, "POST", "/token", &all, body.as_bytes())
+            .await
+            .status
+    };
+    assert_eq!(send(&[(CF, A), (XFF, "198.51.100.1")]).await, 200);
+    assert_eq!(send(&[(CF, A), (XFF, "198.51.100.2")]).await, 200);
+    assert_eq!(send(&[(CF, A), (XFF, "198.51.100.3")]).await, 429);
+    assert_eq!(send(&[(CF, B), (XFF, A)]).await, 200);
+    for _ in 0..4 {
+        assert_eq!(send(&[(XFF, A)]).await, 200);
+    }
+}
+
+/// Each socket admits its one peer, by the uid the kernel says, and no other: the forwarder is a stranger outside, and the
+/// connector is a stranger at home.
+///
+/// verifies: REQ-SEC-056
+#[tokio::test]
+async fn each_socket_serves_its_own_peer_and_refuses_every_other() {
+    for (name, block, outside_serves, home_serves) in [
+        ("edge-connector", 0, true, false),
+        ("harness-forwarder", 0, false, true),
+        ("edge-connector", 1, false, false),
+        ("entry", 0, false, false),
+    ] {
+        let up = up_declaring(me_as(name, block), ID, LONG, Some("cloudflare")).await;
+        let outside = up.socket.with_file_name("dev-outside.sock");
+        for (socket, serves) in [(&outside, outside_serves), (&up.socket, home_serves)] {
+            let mut s = tokio::net::UnixStream::connect(socket).await.unwrap();
+            let _ = s
+                .write_all(b"GET /jwks HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+                .await;
+            let mut raw = Vec::new();
+            let _ = tokio::time::timeout(Duration::from_secs(60), s.read_to_end(&mut raw)).await;
+            assert_eq!(!raw.is_empty(), serves, "{name}@{block} on {socket:?}");
+            if !serves {
+                for _ in 0..200 {
+                    if last_is_refused_peer(&up) {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                assert!(last_is_refused_peer(&up), "{name}@{block} on {socket:?}");
+            }
+        }
+    }
+}
+
+fn last_is_refused_peer(up: &Up) -> bool {
+    up.fake.emitted.lock().unwrap().last().is_some_and(|r| {
+        r["metadata"]["event_code"] == "entry.connection" && r["status_code"] == "peer"
+    })
+}
+
+/// A watch on the outside socket opens a connection as the connector and closes it without a request. That is no request and
+/// no refusal: it writes no audit record.
+///
+/// verifies: REQ-SEC-056
+#[tokio::test]
+async fn a_connection_that_asks_nothing_writes_no_record() {
+    let (up, outside) = up_outside().await;
+    for _ in 0..3 {
+        drop(tokio::net::UnixStream::connect(&outside).await.unwrap());
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    // The socket still serves, and the record of that request is the only one.
+    assert_eq!(
+        http_at(&outside, "GET", "/jwks", &[], b"").await.status,
+        200
+    );
+    let recs = up.fake.emitted.lock().unwrap().clone();
+    assert_eq!(recs.len(), 1, "{recs:?}");
+    assert_eq!(recs[0]["metadata"]["event_code"], "entry.jwks");
+}
+
+/// No socket for the connector unless the unit asks for it and the `Boundary` declares `edge: cloudflare`; and it has the
+/// mode of the other socket.
+///
+/// verifies: REQ-SEC-056
+#[tokio::test]
+async fn the_outside_socket_is_there_for_the_declared_edge_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+    for edge in [None, Some(""), Some("forwarder")] {
+        let up = up_declaring(me_as("harness-forwarder", 0), ID, LONG, edge).await;
+        // With the flag, `entry` asks the store for the edge at its start: wait for that, and for what would follow it.
+        for _ in 0..300 {
+            if edge.is_none() || *up.fake.store_gets.lock().unwrap() > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(http(&up, "GET", "/healthz", &[], b"").await.status, 200);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(
+            !up.socket.with_file_name("dev-outside.sock").exists(),
+            "{edge:?}"
+        );
+    }
+    let (_up, outside) = up_outside().await;
+    assert_eq!(
+        http_at(&outside, "GET", "/jwks", &[], b"").await.status,
+        200
+    );
+    let mode = std::fs::metadata(&outside).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
 }
