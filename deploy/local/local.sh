@@ -72,6 +72,10 @@
 #   SLUIS_LOCAL_PRESET       unset or empty (default): the core, with the token certificate off, no intermediate, no hand-off
 #                            and no ca; `certificate`: the opt-in preset that turns the token certificate on (below). `up`
 #                            keeps the preset of the run in $state/preset, and handoff, handoff-check and keyset-check read it
+#   SLUIS_LOCAL_OUTSIDE      unset or empty (default): no outside address; `1`: the outside variant (compose.outside.yaml): the
+#                            Boundary declares `edge: cloudflare`, entry has the edge connector's socket, and a stand-in
+#                            connector listens on SLUIS_LOCAL_OUTSIDE_PORT (default 8444), and for the tests on
+#                            SLUIS_LOCAL_OUTSIDE_RAW_PORT (default 8445). `up` keeps it in $state/outside for every later command
 # The state of a run (the CA, the config documents, the subjects of the test users, the credentials, the
 # throwaway root and the hand-off files) is below .cache/local and is deleted by `down`; the volumes go with it. No
 # configuration is signed: the documents are plain, and the config volume is root's and read-only to the services.
@@ -146,6 +150,16 @@ release)
 	;;
 *) echo "local: SLUIS_LOCAL_IMAGES is '$images_mode', want build or release" >&2; exit 2 ;;
 esac
+# The outside variant: `up` takes it from the environment, every other command from the state of the run.
+outside=${SLUIS_LOCAL_OUTSIDE:-}
+case "$outside" in
+'' | 1) ;;
+*) echo "local: SLUIS_LOCAL_OUTSIDE is '$outside', want 1 or nothing" >&2; exit 2 ;;
+esac
+if [ "${1:-}" != up ]; then
+	outside=$(cat "$state/outside" 2>/dev/null || true)
+fi
+if [ "$outside" = 1 ]; then compose+=(-f deploy/local/compose.outside.yaml); fi
 # The nodes that `add-node` made: a Compose file for each, which every command reads, so that `down` takes them too.
 one_node=("${compose[@]}")
 for f in "$state"/node-*.yaml; do
@@ -329,6 +343,13 @@ config_source() {
 	[ ! -s "$state/policy.cedar" ] || cp "$state/policy.cedar" "$state/config/policy.cedar"
 	# And for the Boundary: the person smoke takes the console away from it for a moment.
 	[ ! -s "$state/boundary.json" ] || cp "$state/boundary.json" "$state/config/boundary.json"
+	# The limits of entry, which the outside smoke lowers for a moment.
+	[ ! -s "$state/rate-bound.json" ] || cp "$state/rate-bound.json" "$state/config/rate-bound.json"
+	# The outside variant: the Boundary of the run says that an edge stands in front of it.
+	if [ "$outside" = 1 ]; then
+		jq '.default.edge = "cloudflare"' "$state/config/boundary.json" >"$state/config/boundary.tmp" &&
+			mv "$state/config/boundary.tmp" "$state/config/boundary.json" || return 1
+	fi
 	# The least generation of the KV store dev, once `least-generation` has named one.
 	if [ -s "$state/least-generation" ]; then
 		jq --argjson n "$(<"$state/least-generation")" '.default.least_generations = [{store: "dev", generation: $n}]' \
@@ -460,7 +481,13 @@ cmd_up() {
 		echo "local: this run was started as '$(<"$state/preset")' and SLUIS_LOCAL_PRESET says '${preset:-core}'; run 'just local-down' first" >&2
 		exit 1
 	fi
+	# So is the outside variant: the Boundary and the services of a run do not change under it.
+	if [ -s "$state/preset" ] && [ "$(cat "$state/outside" 2>/dev/null || true)" != "$outside" ]; then
+		echo "local: this run was started with SLUIS_LOCAL_OUTSIDE '$(cat "$state/outside" 2>/dev/null || true)' and it is '$outside' now; run 'just local-down' first" >&2
+		exit 1
+	fi
 	mkdir -p "$state"
+	[ "$outside" != 1 ] || printf '1\n' >"$state/outside"
 	# The form comes first: a run with a preset and no form is an older one (older_run).
 	printf 'pair\n' >"$state/key-form"
 	printf '%s\n' "${preset:-core}" >"$state/preset"

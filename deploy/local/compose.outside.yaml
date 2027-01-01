@@ -1,0 +1,69 @@
+# The outside variant of the local installation (docs/contributing/local-harness.md, "The outside variant"). local.sh adds this
+# file when the run was started with SLUIS_LOCAL_OUTSIDE=1. entry makes a second socket for the edge connector's user, and a
+# stand-in for the tunnel's connector listens in front of it. It is a test harness: nothing here goes into a deployment.
+#
+# Unlike compose.yaml it is written by hand. `command` of entry replaces the one of compose.yaml as a whole, so a flag that
+# is added there is added here too.
+services:
+  entry:
+    command: ["serve", "--boundary", "dev", "--socket", "/run/sluis/entry/dev.sock", "--socket-gid", "61027", "--outside-socket-gid", "61029"]
+    # Compose adds these to the groups of compose.yaml: entry gives the second socket to this group.
+    group_add: ["61029"]
+
+  # The certificate of the public name for the stand-in, readable by its user alone.
+  init-outside:
+    image: alpine@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f
+    command:
+      - sh
+      - -euc
+      - |
+        chown 61029:61029 /tls
+        chmod 0500 /tls
+        install -o 61029 -g 61029 -m 0444 /seed/ca/leaf.pem /tls/leaf.pem
+        install -o 61029 -g 61029 -m 0400 /seed/ca/leaf.key /tls/leaf.key
+    network_mode: none
+    volumes:
+      - ${SLUIS_LOCAL_SEED:?set by deploy/local/local.sh}:/seed:ro
+      - outside-tls:/tls
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+
+  # The stand-in connector (Caddyfile.outside). It runs as the connector's user, which is what entry admits on the socket.
+  edge-connector:
+    image: caddy@sha256:e70b164da81ef698b3ad19af799ea6086ce6d9e48ed4079eb9fe26f6fbf14ee5
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    user: "61029:61029"
+    ports:
+      # The public name, as a visitor reaches it.
+      - "127.0.0.1:${SLUIS_LOCAL_OUTSIDE_PORT:-8444}:8443"
+      # For the tests alone: the headers reach entry as they were sent.
+      - "127.0.0.1:${SLUIS_LOCAL_OUTSIDE_RAW_PORT:-8445}:9443"
+    environment:
+      - "XDG_DATA_HOME=/tmp/caddy-data"
+      - "XDG_CONFIG_HOME=/tmp/caddy-config"
+    volumes:
+      - outside-tls:/tls:ro
+      - run-entry:/run/sluis/entry:ro
+      - ./Caddyfile.outside:/etc/caddy/Caddyfile:ro
+    read_only: true
+    cap_drop: [ALL]
+    # The executable of the image carries this file capability, and does not start without it in the bounding set.
+    cap_add: ["NET_BIND_SERVICE"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp"]
+    healthcheck:
+      # The port alone: a request through the connector would write an audit record every few seconds.
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8443"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    restart: "on-failure"
+    depends_on:
+      init-outside: { condition: service_completed_successfully }
+      entry: { condition: service_started }
+
+volumes:
+  outside-tls: {}
