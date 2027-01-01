@@ -798,7 +798,7 @@ requirements:
       - {kind: integration-test, ref: "a stranger empties the bucket of the address and the operator goes on; a cookie that nobody accepted, one that was refused as signed out and one of a sign-out count by the address"}
   - id: REQ-SEC-055
     area: SEC
-    statement: "The console front of entry MUST bound the audit records of the requests that it refuses before a limit has admitted them, with one record for the number of those that have none of their own."
+    statement: "On the console front and on the edge connector's socket entry MUST bound the audit records of the requests that it refuses before a limit has admitted them or that a limit refuses, and on that socket of the public documents, with one record for the number of those that have none of their own."
     rationale: "Such a request costs its sender nothing, so a stranger could fill the audit log with it (ADR 0005, ADR 0036)."
     level: MUST
     source: design-decision
@@ -878,7 +878,7 @@ requirements:
       - {kind: integration-test, ref: "every route on both sockets, each socket's own peer, and no socket without the declared edge"}
   - id: REQ-SEC-057
     area: SEC
-    statement: "On the edge connector's socket entry MUST take the client address from CF-Connecting-IP alone, never from X-Forwarded-For."
+    statement: "On the edge connector's socket entry MUST take the client address from CF-Connecting-IP alone, never from X-Forwarded-For, and refuse a request without exactly one usable address."
     rationale: "Whoever sends a request writes X-Forwarded-For; an address taken from it would let them escape a limit or spend another's (ADR 0036, ADR 0061)."
     level: MUST
     source: design-decision
@@ -889,4 +889,18 @@ requirements:
     standards: []
     tests: [actors/entry/tests/edge.rs]
     verification:
-      - {kind: integration-test, ref: "a forged X-Forwarded-For, a missing CF-Connecting-IP and a limit by address on the outside socket"}
+      - {kind: integration-test, ref: "a forged X-Forwarded-For, a missing, repeated or unreadable CF-Connecting-IP and a limit by address on the outside socket"}
+  - id: REQ-SEC-058
+    area: SEC
+    statement: "What arrives on the edge connector's socket MUST NOT take from the forwarder's socket its service or its limits per client."
+    rationale: "The internet reaches one of the two sockets of one process; sign-in at home goes on whatever arrives there (ADR 0061)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: [bare-metal]
+    actors: [entry]
+    standards: []
+    tests: [actors/entry/tests/edge.rs, actors/entry/tests/accept.rs]
+    verification:
+      - {kind: integration-test, ref: "a client's limit used up outside, no free file descriptor, the connections outside at their cap, a socket that cannot be made and one source that sends too much"}

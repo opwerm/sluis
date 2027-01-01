@@ -151,6 +151,14 @@ A declaration counts on the board that has it, and on the others only as an item
 
 **A suspected PIN** is changed with `sluis node pin`, which delivers the new PIN to the board over the unlock channel. Until that command exists, replace the board.
 
+## The socket of the edge connector
+
+**To stop serving the internet, stop the tunnel connector, or change the `Boundary` and restart `entry`.** On bare metal with `edge: cloudflare`, `entry` has [a socket for the connector](/architecture/deployment/#the-edge-connector-reaches-a-unix-socket). It reads `edge` once, at its start. A `Boundary` that no longer says `edge: cloudflare` therefore keeps the socket open, and `cloudflared` keeps forwarding to it, until `entry` is restarted:
+
+1. Stop `cloudflared`. It takes the public hostname down at once; the forwarder's socket at home is not touched.
+2. To take the socket away too, change `edge` in the `Boundary`, then `systemctl restart sluis-entry@<boundary>.service`.
+3. Check that `<boundary>-outside.sock` is gone.
+
 ## An audit, issuance or witness log key
 
 The log, its checkpoint keys, its witnesses and the key-change record are audit's ([audit 0008](https://github.com/truvity/audit/blob/master/docs/decisions/0008-the-log.md), [audit 0009](https://github.com/truvity/audit/blob/master/docs/decisions/0009-witnesses-and-verification.md)). The runbooks for verifying a log and for a failed verification are audit's too ([audit runbooks](https://github.com/truvity/audit/blob/master/docs/runbooks/README.md)). `ca`'s issuance log is written through audit's emitter and signed through key@ with the issuance-log key ([0023](/decisions/0023-certificate-authorities/#issuance-log-and-revocation)).
