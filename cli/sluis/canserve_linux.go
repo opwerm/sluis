@@ -9,9 +9,11 @@ import (
 	"syscall"
 )
 
-// dialAs connects to the socket with the effective uid and gid given, which only root may do. The kernel records the
-// credentials of the THREAD that connects, so one thread changes its own (a raw call; syscall.Setresuid would change the
-// whole process), connects and ends: the goroutine never unlocks it, so no other code runs with those credentials.
+// dialAs connects to the socket as the uid and gid given, which only root may do. The kernel records the credentials of
+// the THREAD that connects, so one thread changes its own (raw calls; syscall.Setresuid would change the whole process):
+// it drops its supplementary groups and takes the effective ids. The real and saved ids stay 0, so the thread could go
+// back to root; it does not, it only connects. The goroutine never unlocks the thread, so Go runs nothing else on it: the
+// thread ends with the goroutine, or, if it is the main thread, stays parked.
 func dialAs(ctx context.Context, socket string, uid, gid int) (net.Conn, error) {
 	type dialed struct {
 		conn net.Conn
@@ -34,6 +36,10 @@ func dialAs(ctx context.Context, socket string, uid, gid int) (net.Conn, error) 
 // connectAs changes the credentials of the calling thread, for good, and connects.
 func connectAs(socket string, uid, gid int) (net.Conn, error) {
 	keep := ^uintptr(0) // -1: leave that id as it is
+	// First, while the thread still may: no supplementary group of root goes with the connection.
+	if _, _, e := syscall.RawSyscall(syscall.SYS_SETGROUPS, 0, 0, 0); e != 0 {
+		return nil, fmt.Errorf("%w: %w", errCannotBecome, e)
+	}
 	if _, _, e := syscall.RawSyscall(syscall.SYS_SETRESGID, keep, uintptr(gid), keep); e != 0 {
 		return nil, fmt.Errorf("%w: %w", errCannotBecome, e)
 	}
