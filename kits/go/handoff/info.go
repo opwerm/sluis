@@ -26,9 +26,10 @@ const (
 // The pieces are version 0, a subject that is one common name (printable ASCII of 1 to 64 characters, no space at either end
 // and no two in a row, written as the contract's subject rules ask), the key, and one attribute, extensionRequest, that
 // holds four extensions in order: basic constraints (critical, cA, path length 0), key usage (critical, keyCertSign and
-// cRLSign), name constraints (critical; at least one permitted DNS name or URI host in the contract's lower-case host-name
-// form; permitted IP ranges may be added, each an address and a contiguous mask with no host bits; with a range nothing is
-// excluded, and with none both address families are, so that REQ-PKI-046 is enforced where the signature is made) and
+// cRLSign), name constraints (critical; at least one permitted DNS name in the contract's lower-case host-name form, and
+// no other permitted name; and one of two forms for IP addresses: both address families excluded, or nothing excluded
+// and so no IP limit at all. A URI limit, a permitted IP range and one excluded family alone are refused, so that
+// REQ-PKI-045 and REQ-PKI-046 are enforced where the signature is made) and
 // extended key usage (not critical, serverAuth then clientAuth: maintainer decision E1 A, 2026-11-14). Anything else
 // is refused. The key therefore signs a request for an intermediate of this profile and nothing that could be read as
 // another structure: the info begins with the INTEGER 0 and carries a context tag where a TBSCertificate carries its
@@ -134,11 +135,7 @@ func checkNameConstraints(der []byte) ([]byte, error) {
 				if len(b.Bytes) > maxBase || !ValidDNSName(string(b.Bytes)) {
 					return nil, bad
 				}
-			case 6: // a URI host
-				if len(b.Bytes) > maxBase+1 || !ValidURIHost(string(b.Bytes)) {
-					return nil, bad
-				}
-			case 7: // an address and its mask
+			case 7: // an address and its mask, in an excluded subtree
 				if len(b.Bytes) != 8 && len(b.Bytes) != 32 {
 					return nil, bad
 				}
@@ -157,24 +154,15 @@ func checkNameConstraints(der []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A DNS name or URI host is permitted, and each permitted range is one the contract allows.
-	names, ranges := false, false
+	// Only DNS names are permitted: no URI limit and no IP range.
 	for _, b := range permitted {
-		if b.Tag != 7 {
-			names = true
-			continue
-		}
-		if _, ok := ipRangeOf(b.Bytes); !ok {
+		if b.Tag != 2 {
 			return nil, bad
 		}
-		ranges = true
 	}
-	if !names {
-		return nil, bad
-	}
-	// With a permitted range nothing is excluded. With none, the two all-IP ranges are excluded and nothing beside them
-	// (IP1 A, 2026-11-13): a DNS or URI exclusion is refused beside them as well.
-	if ranges && len(excluded) != 0 || !ranges && (len(excluded) != 2 || !excludesAllIP(excluded)) {
+	// Nothing is excluded, or exactly the two all-IP ranges and nothing beside them (IP1 A, 2026-11-13): a DNS
+	// exclusion is refused beside them as well.
+	if len(excluded) != 0 && (len(excluded) != 2 || !excludesAllIP(excluded)) {
 		return nil, bad
 	}
 	return encodeNameConstraints(permitted, excluded)

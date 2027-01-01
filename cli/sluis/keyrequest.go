@@ -7,7 +7,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,8 +60,10 @@ func (a *app) requestCommand() command {
 		out, purpose, socket, cn, caBundle string
 		replace                            bool
 		stem                               string
-		trustDomains, zones                repeated
-		ranges                             repeated
+		zones                              repeated
+		leafNeedsIP                        bool
+		// The flags that are gone, kept so that a script that gives one is told what to do instead.
+		trustDomains, ranges repeated
 	)
 	return command{
 		name: "key request",
@@ -72,15 +73,22 @@ func (a *app) requestCommand() command {
 			fs.StringVar(&socket, "socket", "", "key@'s admin socket; by default "+keyAdminSocketPrefix+"/<boundary>/admin.sock")
 			fs.StringVar(&cn, "common-name", "", "the common name of the intermediate: 1 to 64 printable ASCII characters, no space at either end and no two in a row; by default \"sluis <boundary> intermediate\"")
 			fs.StringVar(&caBundle, "ca-bundle", "", "the CA bundle this host holds, when it holds one: a request whose common name or key is that of a root in it is refused, as a certifier refuses it")
-			fs.Var(&trustDomains, "trust-domain", "a permitted URI host of the intermediate: the boundary's SPIFFE trust domain; repeat for each")
 			fs.Var(&zones, "dns-zone", "a permitted DNS name of the intermediate: a public host or a zone of the boundary; repeat for each")
-			fs.Var(&ranges, "ip-range", "a permitted IP range of the intermediate, IPv4 or IPv6, with no bit set beyond its length, such as 192.0.2.0/24; repeat for each. The certifier accepts a range only when its list holds exactly that entry. With a range, no address outside the ranges is permitted in either family; with none, every address is excluded")
+			fs.BoolVar(&leafNeedsIP, "leaf-needs-ip", false, "a leaf of this intermediate needs an IP address: the request then says nothing about IP addresses, and the intermediate does not limit them at all; without it every IP address is excluded")
+			fs.Var(&trustDomains, "trust-domain", "removed: an intermediate carries no URI limit")
+			fs.Var(&ranges, "ip-range", "removed: an intermediate carries no IP range; see --leaf-needs-ip")
 			fs.StringVar(&stem, "stem", "", "the name of the two files; by default <boundary>-<host name>-<first 8 digits of the SHA-256 of the request>, so that every request has a name of its own")
 			fs.BoolVar(&replace, "replace", false, "replace a request of the same --stem; an answer to the old request is then refused")
 		},
 		run: func(ctx context.Context, positional []string, res *result) error {
 			if len(positional) != 0 {
 				return cli.Usage(errors.New("key request takes no argument"))
+			}
+			if len(trustDomains) != 0 {
+				return cli.Usage(errors.New("--trust-domain was removed: an intermediate carries no URI limit, because common programs refuse a good certificate under one. Leave the flag out and name the DNS names with --dns-zone. Whoever reads a SPIFFE ID checks the trust domain itself"))
+			}
+			if len(ranges) != 0 {
+				return cli.Usage(errors.New("--ip-range was removed: an intermediate carries no IP range, because common programs refuse a good certificate under one. Leave the flag out to exclude every IP address, or give --leaf-needs-ip for no IP limit"))
 			}
 			if a.boundary == "" || !validBoundary(a.boundary) {
 				return cli.Usage(errors.New("name the boundary with --boundary"))
@@ -112,16 +120,9 @@ func (a *app) requestCommand() command {
 					return refused(reasonOf(err), "ca-bundle")
 				}
 			}
-			cons := handoff.Constraints{URIHosts: trustDomains, DNS: zones}
-			for _, r := range ranges {
-				p, err := netip.ParsePrefix(r)
-				if err != nil {
-					return cli.Usage(errors.New("--ip-range: not a prefix"))
-				}
-				cons.IPRanges = append(cons.IPRanges, p)
-			}
+			cons := handoff.Constraints{DNS: zones, LeafNeedsIP: leafNeedsIP}
 			if err := cons.Validate(); err != nil {
-				return cli.Usage(fmt.Errorf("name the boundary's names with --trust-domain and --dns-zone, and its ranges with --ip-range: %w", err))
+				return cli.Usage(fmt.Errorf("name the boundary's DNS names with --dns-zone: %w", err))
 			}
 			return a.makeRequest(ctx, name, socket, out, replace, handoff.RequestSpec{Subject: pkix.Name{CommonName: cn}, Constraints: cons, Roots: roots}, res)
 		},

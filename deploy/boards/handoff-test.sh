@@ -94,7 +94,7 @@ SLUIS_BOARD_CARD_SERIALS="b3=31337" SLUIS_HANDOFF_ATTEST_ROOT="$work/card/attest
 # --- the names of the request: one plain host name, in the form of ritueel's contract and equal to the entry its policy would list ---
 n=$(sed -n 's/^names=//p' deploy/boards/handoff.sh)
 if [[ "$n" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$ && ${#n} -le 253 && ${n##*.} =~ [^0-9] ]]; then ok "names: '$n' is a lower-case host name of the contract's form"; else bad "names: '$n' is not a host name of the contract's form"; fi
-[ "$n" != "${n#.}" ] && bad "names: a period at the start" || ok "names: no period at the start, so the URI host and the DNS name are one entry"
+[ "$n" != "${n#.}" ] && bad "names: a period at the start" || ok "names: no period at the start, so the name is the whole entry of a policy list"
 
 # --- the plan: the commands, the pin, public files only ---
 if deploy/boards/handoff.sh plan b1 >"$work/nouser.out" 2>&1; then bad "plan with no ssh user"; else contains "$(<"$work/nouser.out")" "SLUIS_BOARD_SSH_USER" && ok "plan: no ssh user, refused" || bad "plan text: $(<"$work/nouser.out")"; fi
@@ -103,7 +103,7 @@ for u in 'a b' '-oProxyCommand=x' 'a;b' '1x'; do
 done
 SLUIS_BOARD_SSH_USER=ops deploy/boards/handoff.sh plan b1 >"$work/plan.out" 2>&1 || { cat "$work/plan.out"; bad "plan"; }
 plan=$(<"$work/plan.out")
-for want in "key request --boundary dev --trust-domain dev.boards.test --dns-zone dev.boards.test" "key install /var/lib/sluis/keys/answer" "--root-pin $pin" "--root-list" "ca-bundle.pem" "boards-handoff-certify b1"; do
+for want in "key request --boundary dev --dns-zone dev.boards.test" "key install /var/lib/sluis/keys/answer" "--root-pin $pin" "--root-list" "ca-bundle.pem" "boards-handoff-certify b1"; do
 	contains "$plan" "$want" && ok "plan: $want" || bad "plan lacks: $want"
 done
 if contains "$plan" "root.key" || contains "$plan" "private"; then bad "plan names the root's key"; else ok "plan: the root's key is not named"; fi

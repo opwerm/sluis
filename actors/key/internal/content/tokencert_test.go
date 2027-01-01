@@ -175,7 +175,7 @@ func TestTokenCertificateRefusesEveryOtherShape(t *testing.T) {
 		return b
 	}
 	cri, _ := handoff.CertificationRequestInfo(f.spki, handoff.RequestSpec{
-		Subject: pkix.Name{CommonName: "Example Intermediate (TEST ONLY)"}, Constraints: handoff.Constraints{URIHosts: []string{"dev.example.org"}, DNS: []string{"dev.example.org"}},
+		Subject: pkix.Name{CommonName: "Example Intermediate (TEST ONLY)"}, Constraints: handoff.Constraints{DNS: []string{"dev.example.org"}},
 	})
 	u, _ := url.Parse("spiffe://dev.example.org/ns/x")
 	cases := map[string][]byte{
@@ -271,7 +271,7 @@ func TestTokenCertificateRefusesEveryOtherShape(t *testing.T) {
 func TestTheRequestInfoCheckAndTheCertificateCheckNeverBothAccept(t *testing.T) {
 	f := newFixture(t)
 	spec := handoff.RequestSpec{
-		Subject: pkix.Name{CommonName: "Example Intermediate (TEST ONLY)"}, Constraints: handoff.Constraints{URIHosts: []string{"dev.example.org"}, DNS: []string{"dev.example.org"}},
+		Subject: pkix.Name{CommonName: "Example Intermediate (TEST ONLY)"}, Constraints: handoff.Constraints{DNS: []string{"dev.example.org"}},
 	}
 	// The info is for the intermediate's own key; the certificate is for the token key. Both checks take their key from
 	// key@, so the keys differ and the structures are tried against both.

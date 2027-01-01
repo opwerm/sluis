@@ -133,7 +133,7 @@ commands:
   doctor                   check the host before a key is made on it: kernel, random numbers, systemd and the clock (read only)
   node unlock NODE         give the locked card driver of this node its PIN (standard input or --secret-fd)
   node status NODE         say whether the card driver of this node holds its PIN: locked or unlocked (no PIN is read)
-  key request              make the request of the boundary's intermediate (--trust-domain, --dns-zone, --out) for root custody
+  key request              make the request of the boundary's intermediate (--dns-zone, --leaf-needs-ip, --out) for root custody
   key install DIR          check the answers in DIR (--ca-bundle, --root-list) and hand one certificate to key@, for the key of --boundary on this node
   key status               list the keys key@ holds on this node with their store, fingerprint and certificate expiry; exit 10, 11 or 12
                            for a notice (60 days), an alert (30) or a critical alert (14 days or expired)

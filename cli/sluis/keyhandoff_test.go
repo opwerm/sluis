@@ -120,7 +120,7 @@ func newFakeHandoff(t *testing.T) *fakeHandoff {
 	return &fakeHandoff{key: k, store: "software"}
 }
 
-var reqNames = []string{"--trust-domain", "dev.example.org", "--dns-zone", "dev.example.org", "--dns-zone", "dev.example.internal"}
+var reqNames = []string{"--dns-zone", "dev.example.org", "--dns-zone", "dev.example.internal"}
 
 func doRequest(ta *testApp, sock, out string, extra ...string) int {
 	args := append([]string{"key", "request", "--boundary", "dev", "--socket", sock, "--out", out, "--stem", "dev-x509-intermediate"}, reqNames...)
@@ -131,7 +131,7 @@ func doRequest(ta *testApp, sock, out string, extra ...string) int {
 // verifies: REQ-PKI-045
 // verifies: REQ-PKI-046
 // `sluis key request` writes a PKCS#10 request and the proof of where the key lives, which pass the certifier's checks 1
-// to 5; the request carries critical name constraints that permit the boundary's names and exclude every IP range; it
+// to 5; the request carries critical name constraints that permit the boundary's DNS names, set no URI limit and exclude every IP address; it
 // prints the key's fingerprint and the files, in text and in the JSON object of cli.md.
 func TestKeyRequestWritesTheRequestAndTheProof(t *testing.T) {
 	f := newFakeHandoff(t)
@@ -165,7 +165,7 @@ func TestKeyRequestWritesTheRequestAndTheProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !cert.PermittedDNSDomainsCritical || strings.Join(cert.PermittedDNSDomains, ",") != "dev.example.org,dev.example.internal" ||
-		len(cert.PermittedURIDomains) != 1 || cert.PermittedURIDomains[0] != "dev.example.org" {
+		len(cert.PermittedURIDomains) != 0 || len(cert.ExcludedURIDomains) != 0 {
 		t.Errorf("name constraints: critical %v, DNS %v, URI %v", cert.PermittedDNSDomainsCritical, cert.PermittedDNSDomains, cert.PermittedURIDomains)
 	}
 	if len(cert.PermittedIPRanges) != 0 || len(cert.ExcludedIPRanges) != 2 {
@@ -199,13 +199,14 @@ func TestKeyRequestWritesTheRequestAndTheProof(t *testing.T) {
 	}
 }
 
-// With ranges declared, they are permitted and nothing is excluded.
-func TestKeyRequestWithDeclaredRanges(t *testing.T) {
+// verifies: REQ-PKI-046
+// With --leaf-needs-ip the request says nothing about IP addresses: nothing is permitted and nothing is excluded.
+func TestKeyRequestWhenALeafNeedsAnIPAddress(t *testing.T) {
 	f := newFakeHandoff(t)
 	sock := serveHandoff(t, f)
 	ta := newTestApp(t)
 	out := t.TempDir()
-	if code := doRequest(ta, sock, out, "--ip-range", "10.20.0.0/16", "--ip-range", "2001:db8::/32"); code != 0 {
+	if code := doRequest(ta, sock, out, "--leaf-needs-ip"); code != 0 {
 		t.Fatalf("exit %d; %s", code, ta.err.String())
 	}
 	from := time.Now()
@@ -213,37 +214,35 @@ func TestKeyRequestWithDeclaredRanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cert.PermittedIPRanges) != 2 || len(cert.ExcludedIPRanges) != 0 {
-		t.Errorf("permitted %v, excluded %v", cert.PermittedIPRanges, cert.ExcludedIPRanges)
+	if len(cert.PermittedIPRanges) != 0 || len(cert.ExcludedIPRanges) != 0 || len(cert.PermittedDNSDomains) != 2 {
+		t.Errorf("permitted %v, excluded %v, DNS %v", cert.PermittedIPRanges, cert.ExcludedIPRanges, cert.PermittedDNSDomains)
 	}
 }
 
-// A range in a wrong form, and ranges with no name, are usage errors before key@ is asked: no server listens on the
-// socket, so a command that asked it would exit 1.
-func TestKeyRequestRefusesRangesBeforeAskingForAKey(t *testing.T) {
+// verifies: REQ-PKI-045
+// verifies: REQ-PKI-046
+// The flags that are gone are usage errors that name what to do instead, before key@ is asked: no server listens on the
+// socket, so a command that asked it would exit 1. They are never ignored.
+func TestKeyRequestRefusesTheRemovedFlags(t *testing.T) {
 	sock := filepath.Join(t.TempDir(), "none.sock")
 	name := []string{"--dns-zone", "example.org"}
 	for label, tc := range map[string]struct {
 		args []string
-		want string
+		want []string
 	}{
-		"ranges and no name": {[]string{"--ip-range", "192.0.2.0/24"}, "IP ranges alone are refused"},
-		"host bits":          {append([]string{"--ip-range", "192.0.2.7/24"}, name...), "bits set beyond"},
-		"IPv6 host bits":     {append([]string{"--ip-range", "2001:db8::1/32"}, name...), "bits set beyond"},
-		"IPv4 written as IPv6": {
-			append([]string{"--ip-range", "::ffff:192.0.2.0/120"}, name...), "written as IPv4",
-		},
-		"a range twice": {append([]string{"--ip-range", "2001:db8::/32", "--ip-range", "2001:DB8::/32"}, name...), "named twice"},
-		"no prefix":     {append([]string{"--ip-range", "192.0.2.0"}, name...), "not a prefix"},
+		"a trust domain": {[]string{"--trust-domain", "example.org"}, []string{"--trust-domain was removed", "--dns-zone"}},
+		"an IP range":    {[]string{"--ip-range", "192.0.2.0/24"}, []string{"--ip-range was removed", "--leaf-needs-ip"}},
 	} {
 		t.Run(label, func(t *testing.T) {
 			ta := newTestApp(t)
-			args := append([]string{"key", "request", "--boundary", "dev", "--socket", sock, "--out", t.TempDir()}, tc.args...)
-			if code := ta.do(args...); code != 2 {
+			args := append([]string{"key", "request", "--boundary", "dev", "--socket", sock, "--out", t.TempDir()}, name...)
+			if code := ta.do(append(args, tc.args...)...); code != 2 {
 				t.Fatalf("exit %d, want 2; %s", code, ta.err.String())
 			}
-			if !strings.Contains(ta.err.String(), tc.want) {
-				t.Errorf("the error %q does not say %q", ta.err.String(), tc.want)
+			for _, want := range tc.want {
+				if !strings.Contains(ta.err.String(), want) {
+					t.Errorf("the error %q does not say %q", ta.err.String(), want)
+				}
 			}
 		})
 	}
@@ -254,17 +253,16 @@ func TestKeyRequestUsage(t *testing.T) {
 	sock := serveHandoff(t, f)
 	ta := newTestApp(t)
 	for name, args := range map[string][]string{
-		"no boundary":                     {"key", "request", "--socket", sock, "--out", t.TempDir(), "--trust-domain", "dev.example.org"},
+		"no boundary":                     {"key", "request", "--socket", sock, "--out", t.TempDir(), "--dns-zone", "dev.example.org"},
 		"no names":                        {"key", "request", "--boundary", "dev", "--socket", sock, "--out", t.TempDir()},
-		"another purpose":                 {"key", "request", "--boundary", "dev", "--socket", sock, "--out", t.TempDir(), "--trust-domain", "d.example.org", "--purpose", "ssh-user"},
-		"a bad range":                     {"key", "request", "--boundary", "dev", "--socket", sock, "--out", t.TempDir(), "--ip-range", "198.51.100.7/8"},
-		"an argument":                     {"key", "request", "extra", "--boundary", "dev", "--socket", sock, "--trust-domain", "d.example.org"},
+		"another purpose":                 {"key", "request", "--boundary", "dev", "--socket", sock, "--out", t.TempDir(), "--dns-zone", "d.example.org", "--purpose", "ssh-user"},
+		"an argument":                     {"key", "request", "extra", "--boundary", "dev", "--socket", sock, "--dns-zone", "d.example.org"},
 		"an upper-case dn":                {"key", "request", "--boundary", "dev", "--socket", sock, "--out", t.TempDir(), "--dns-zone", "Dev.Example.org"},
 		"a numeric last label":            {"key", "request", "--boundary", "dev", "--socket", sock, "--out", t.TempDir(), "--dns-zone", "dev.example.123"},
-		"a hyphen at the edge of a label": {"key", "request", "--boundary", "dev", "--socket", sock, "--out", t.TempDir(), "--trust-domain", "-dev.example.org"},
-		"a common name of 65 characters":  {"key", "request", "--boundary", "dev", "--socket", sock, "--out", t.TempDir(), "--trust-domain", "d.example.org", "--common-name", strings.Repeat("n", 65)},
-		"a common name with two spaces":   {"key", "request", "--boundary", "dev", "--socket", sock, "--out", t.TempDir(), "--trust-domain", "d.example.org", "--common-name", "sluis  dev"},
-		"a common name that is not ASCII": {"key", "request", "--boundary", "dev", "--socket", sock, "--out", t.TempDir(), "--trust-domain", "d.example.org", "--common-name", "sluis d\u00e9v"},
+		"a hyphen at the edge of a label": {"key", "request", "--boundary", "dev", "--socket", sock, "--out", t.TempDir(), "--dns-zone", "-dev.example.org"},
+		"a common name of 65 characters":  {"key", "request", "--boundary", "dev", "--socket", sock, "--out", t.TempDir(), "--dns-zone", "d.example.org", "--common-name", strings.Repeat("n", 65)},
+		"a common name with two spaces":   {"key", "request", "--boundary", "dev", "--socket", sock, "--out", t.TempDir(), "--dns-zone", "d.example.org", "--common-name", "sluis  dev"},
+		"a common name that is not ASCII": {"key", "request", "--boundary", "dev", "--socket", sock, "--out", t.TempDir(), "--dns-zone", "d.example.org", "--common-name", "sluis d\u00e9v"},
 	} {
 		if code := ta.do(args...); code != 2 {
 			t.Errorf("%s: exit %d, want 2; %s", name, code, ta.err.String())

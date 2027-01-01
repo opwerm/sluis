@@ -5,9 +5,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
-	"encoding/hex"
 	"fmt"
-	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -60,44 +58,38 @@ func TestCheckInfo(t *testing.T) {
 }
 
 // verifies: REQ-PKI-046
-// key@ signs permitted IP ranges beside a name and with nothing excluded, and no other form of them.
-func TestCheckInfoWithPermittedIPRanges(t *testing.T) {
+// verifies: REQ-PKI-045
+// key@ signs exactly two forms of name constraints: permitted DNS names with every IP address excluded, and permitted
+// DNS names with nothing excluded. A URI limit, a permitted range and one excluded family alone are refused.
+func TestCheckInfoSignsExactlyTwoForms(t *testing.T) {
 	key := newKey(t)
 	spki := spkiOf(t, &key.PublicKey)
-	spec := testSpec()
-	spec.Constraints.IPRanges = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("2001:db8::/32")}
-	good, err := CertificationRequestInfo(spki, spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := CheckInfo(good, spki); err != nil {
-		t.Fatalf("the info this package builds with ranges: %v", err)
-	}
-	if err := CheckRequestProfileOf(t, makeRequest(t, key, spec)); err != nil {
-		t.Errorf("the contract's profile refuses it: %v", err)
-	}
 	base := func(tag int, b []byte) asn1.RawValue {
 		return asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: tag, Bytes: b}
 	}
-	ip := func(h string) asn1.RawValue {
-		b, err := hex.DecodeString(h)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return base(7, b)
-	}
 	name := base(2, []byte("dev.example.org"))
-	v4 := ip("c0000200ffffff00")
-	all := []asn1.RawValue{base(7, make([]byte, 8)), base(7, make([]byte, 32))}
-	for label, tc := range map[string]struct{ permitted, excluded []asn1.RawValue }{
-		"ranges and no name":        {[]asn1.RawValue{v4}, nil},
-		"host bits":                 {[]asn1.RawValue{name, ip("c0000207ffffff00")}, nil},
-		"a mask with a gap":         {[]asn1.RawValue{name, ip("c0000200ff00ff00")}, nil},
-		"IPv4 written as IPv6":      {[]asn1.RawValue{name, ip("00000000000000000000ffffc0000200ffffffffffffffffffffffffffffff00")}, nil},
-		"both exclusions beside":    {[]asn1.RawValue{name, v4}, all},
-		"one exclusion beside":      {[]asn1.RawValue{name, v4}, all[1:]},
-		"a third excluded range":    {[]asn1.RawValue{name}, append(slices.Clone(all), v4)},
-		"the same exclusion thrice": {[]asn1.RawValue{name}, []asn1.RawValue{all[0], all[1], all[1]}},
+	uri := base(6, []byte("dev.example.org"))
+	rng := base(7, []byte{192, 0, 2, 0, 255, 255, 255, 0})
+	v4, v6 := base(7, make([]byte, 8)), base(7, make([]byte, 32))
+	all := []asn1.RawValue{v4, v6}
+	for label, tc := range map[string]struct {
+		permitted, excluded []asn1.RawValue
+		signed              bool
+	}{
+		"every IP address excluded":   {[]asn1.RawValue{name}, all, true},
+		"excluded in the other order": {[]asn1.RawValue{name}, []asn1.RawValue{v6, v4}, true},
+		"no IP limit":                 {[]asn1.RawValue{name}, nil, true},
+		"a URI limit":                 {[]asn1.RawValue{name, uri}, all, false},
+		"a URI limit, no IP limit":    {[]asn1.RawValue{name, uri}, nil, false},
+		"a URI limit alone":           {[]asn1.RawValue{uri}, all, false},
+		"a permitted range":           {[]asn1.RawValue{name, rng}, nil, false},
+		"a permitted range beside":    {[]asn1.RawValue{name, rng}, all, false},
+		"ranges and no name":          {[]asn1.RawValue{rng}, nil, false},
+		"only IPv4 excluded":          {[]asn1.RawValue{name}, []asn1.RawValue{v4}, false},
+		"only IPv6 excluded":          {[]asn1.RawValue{name}, []asn1.RawValue{v6}, false},
+		"IPv4 excluded twice":         {[]asn1.RawValue{name}, []asn1.RawValue{v4, v4}, false},
+		"a third excluded range":      {[]asn1.RawValue{name}, []asn1.RawValue{v4, v6, v4}, false},
+		"a narrower range excluded":   {[]asn1.RawValue{name}, []asn1.RawValue{rng, v6}, false},
 	} {
 		t.Run(label, func(t *testing.T) {
 			nc, err := encodeNameConstraints(tc.permitted, tc.excluded)
@@ -113,8 +105,8 @@ func TestCheckInfoWithPermittedIPRanges(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if CheckInfo(info, spki) == nil {
-				t.Fatal("signed")
+			if err := CheckInfo(info, spki); (err == nil) != tc.signed {
+				t.Fatalf("signed = %v (%v), want %v", err == nil, err, tc.signed)
 			}
 		})
 	}
@@ -302,24 +294,21 @@ func TestCheckInfoRefusesWhatTheParserIgnoresAndWhatIsUnbounded(t *testing.T) {
 	}
 
 	// Name constraints.
-	ncCases := map[string]Constraints{}
 	base := func(tag int, b []byte) asn1.RawValue {
 		return asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: tag, Bytes: b}
 	}
 	zero8, zero32 := make([]byte, 8), make([]byte, 32)
 	for name, tc := range map[string]struct{ permitted, excluded []asn1.RawValue }{
-		"no IP permitted and none excluded": {[]asn1.RawValue{base(2, []byte("dev.example.org"))}, nil},
-		"only IPv4 excluded":                {[]asn1.RawValue{base(2, []byte("dev.example.org"))}, []asn1.RawValue{base(7, zero8)}},
-		"only IPv6 excluded":                {[]asn1.RawValue{base(2, []byte("dev.example.org"))}, []asn1.RawValue{base(7, zero32)}},
-		"an IP base of 5 octets":            {[]asn1.RawValue{base(2, []byte("dev.example.org")), base(7, make([]byte, 5))}, nil},
-		"an upper-case DNS base":            {[]asn1.RawValue{base(2, []byte("Dev.example.org"))}, []asn1.RawValue{base(7, zero8), base(7, zero32)}},
-		"a DNS base above 253 octets":       {[]asn1.RawValue{base(2, bytes.Repeat([]byte("a"), 254))}, []asn1.RawValue{base(7, zero8), base(7, zero32)}},
-		"an empty base":                     {[]asn1.RawValue{base(2, nil)}, []asn1.RawValue{base(7, zero8), base(7, zero32)}},
+		"only IPv4 excluded":          {[]asn1.RawValue{base(2, []byte("dev.example.org"))}, []asn1.RawValue{base(7, zero8)}},
+		"only IPv6 excluded":          {[]asn1.RawValue{base(2, []byte("dev.example.org"))}, []asn1.RawValue{base(7, zero32)}},
+		"an IP base of 5 octets":      {[]asn1.RawValue{base(2, []byte("dev.example.org")), base(7, make([]byte, 5))}, nil},
+		"an upper-case DNS base":      {[]asn1.RawValue{base(2, []byte("Dev.example.org"))}, []asn1.RawValue{base(7, zero8), base(7, zero32)}},
+		"a DNS base above 253 octets": {[]asn1.RawValue{base(2, bytes.Repeat([]byte("a"), 254))}, []asn1.RawValue{base(7, zero8), base(7, zero32)}},
+		"an empty base":               {[]asn1.RawValue{base(2, nil)}, []asn1.RawValue{base(7, zero8), base(7, zero32)}},
 		// IP1 A: the excluded subtrees are the two all-IP ranges and nothing beside them, so a DNS exclusion is refused too.
 		"a DNS exclusion beside both ranges": {[]asn1.RawValue{base(2, []byte("dev.example.org"))}, []asn1.RawValue{base(7, zero8), base(7, zero32), base(2, []byte("bad.example.org"))}},
 		"a DNS exclusion alone":              {[]asn1.RawValue{base(2, []byte("dev.example.org"))}, []asn1.RawValue{base(2, []byte("bad.example.org"))}},
 	} {
-		_ = ncCases
 		t.Run(name, func(t *testing.T) {
 			nc, err := encodeNameConstraints(tc.permitted, tc.excluded)
 			if err != nil {

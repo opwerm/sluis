@@ -38,7 +38,7 @@ func TestWriteVectors(t *testing.T) {
 	ispki, _ := x509.MarshalPKIXPublicKey(&ik.PublicKey)
 	info, err := handoff.CertificationRequestInfo(ispki, handoff.RequestSpec{
 		Subject:     pkix.Name{CommonName: "sluis dev intermediate"},
-		Constraints: handoff.Constraints{URIHosts: []string{"dev.example.org"}, DNS: []string{"dev.example.org"}},
+		Constraints: handoff.Constraints{DNS: []string{"dev.example.org"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -85,13 +85,16 @@ func TestWriteVectors(t *testing.T) {
 	}
 	for _, e := range doc["published"].([]any) {
 		k := e.(map[string]any)
+		// An RSA entry keeps its stand-in chain: the key set must not carry it (REQ-KEYS-265).
+		if k["jwk"].(map[string]any)["kty"] == "RSA" {
+			continue
+		}
 		if _, ok := k["x5c"]; !ok {
 			continue
 		}
 		k["x5c"] = []any{v.Token, v.Intermediate, v.Root}
 		k["jwk"].(map[string]any)["x5c"] = []any{stdb64(tokDER), stdb64(ider), stdb64(rder)}
 	}
-	doc["note"] = "Known answers for the published key set (REQ-KEYS-006): a ring key in, the JWK (RFC 7517 section 4, RFC 7518 section 6.2) out. The keys are two P-384 keys made with `openssl ecparam -name secp384r1 -genkey`; spki is the DER of `openssl ec -pubout`, and x and y are the base64url (no padding) of the two halves of the `pub:` point in `openssl ec -text`, not computed by the code under test. x5c is standard base64 of the certificate bytes (RFC 7517 section 4.7); the chain of the entry with one is the real chain of token-certificate-vector.json: the token certificate, the intermediate, the root. `published` lists the ring keys, in order, that the set must list, with the entry each must produce; `left_out` lists ring keys the set must not list."
 	out, _ = json.MarshalIndent(doc, "", "  ")
 	if err := os.WriteFile(keysetVectorFile, append(out, '\n'), 0o644); err != nil { //nolint:gosec // a test vector
 		t.Fatal(err)

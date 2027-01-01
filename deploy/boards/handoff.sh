@@ -33,11 +33,9 @@ state=${SLUIS_BOARDS_STATE:-.cache/boards}
 dir=$state/handoff
 zone=boards.test
 # The names the board's intermediate may certify: the boundary of the boards' installation (prepare.sh names its host
-# sluis.dev.boards.test), so one trust domain and one DNS zone below the zone of the root. The same plain lower-case host name is
-# the URI host and the DNS name of the request, with no period at its start, and the whole entry that ritueel's policy would list
-# for the requester. The split: a host alone as a URI constraint means the host alone to OpenSSL but also its subdomains to Go, so a
-# Go verifier and an OpenSSL verifier read it apart (ADR 0023, "The intermediate's name constraints"; docs/runtimes/local.md). The
-# test certifier of this directory takes the zone instead.
+# sluis.dev.boards.test), so one DNS zone below the zone of the root. A plain lower-case host name with no period at its start,
+# and the whole entry that ritueel's policy would list for the requester. The request has no URI limit (ADR 0023, "The
+# intermediate's name constraints"). The test certifier of this directory takes the zone instead.
 names=dev.boards.test
 stem=dev-x509-intermediate
 certs=kits/go/handoff/yubico
@@ -105,7 +103,7 @@ cmd_plan() {
 # The files that move are public.
 #
 # 1. At the board: ask key@ for the request (it signs through the card; the PIN is released as at any start).
-ssh $user@$board 'sudo -n /usr/bin/sluis key request --boundary dev --trust-domain $names --dns-zone $names --out /var/lib/sluis/keys/request --stem $stem'
+ssh $user@$board 'sudo -n /usr/bin/sluis key request --boundary dev --dns-zone $names --out /var/lib/sluis/keys/request --stem $stem'
 # 2. Bring the request and its proof to the admin host.
 mkdir -p $dir/requests/$board
 for f in $stem.csr.pem $stem.proof.json; do ssh $user@$board "sudo -n cat /var/lib/sluis/keys/request/\$f" >$dir/requests/$board/\$f; done
