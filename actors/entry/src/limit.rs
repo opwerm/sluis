@@ -436,13 +436,12 @@ impl Limiter {
         let (Some(windows), id) = (&self.windows, format!("{}/{subject}", limit.word())) else {
             return Err(Refuse::new(503, "rate_store"));
         };
-        let now = now_ms();
         // The requests of this process on one bucket write it one after the other: many at once, as from a proxy that
         // refreshes for each of its parallel requests, would else find it moved by each other until they are refused.
         let turn = self.turn(&id);
         let in_turn = async {
             let _turn = turn.lock().await;
-            self.spend(windows, &id, limit, rate.clamped(), now).await
+            self.spend(windows, &id, limit, rate.clamped()).await
         };
         // One limit for the wait and the writing together: with a store that does not answer, the requests that wait are
         // refused with the one that writes, not one after the other.
@@ -458,10 +457,11 @@ impl Limiter {
         id: &str,
         limit: Limit,
         rate: Rate,
-        now: i64,
     ) -> Result<(), Denied> {
         let down = Refuse::new(503, "rate_store");
         let ttl = rate.window;
+        // Read once the turn is held: a token is counted at the time it is taken, not at the time it was asked for.
+        let now = now_ms();
         let mut known = self.recall(id, now);
         for _ in 0..ATTEMPTS {
             let Some(next) = take(known.map(|s| s.level), rate, now) else {
