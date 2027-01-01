@@ -153,11 +153,11 @@ A declaration counts on the board that has it, and on the others only as an item
 
 ## The socket of the edge connector
 
-**To stop serving the internet, stop the tunnel connector, or change the `Boundary` and restart `entry`.** On bare metal with `edge: cloudflare`, `entry` has [a socket for the connector](/architecture/deployment/#the-edge-connector-reaches-a-unix-socket). It reads `edge` once, at its start. A `Boundary` that no longer says `edge: cloudflare` therefore keeps the socket open, and `cloudflared` keeps forwarding to it, until `entry` is restarted:
+**To stop serving the internet, stop the tunnel connector, or change the `Boundary`.** On bare metal with `edge: cloudflare`, `entry` has [a socket for the connector](/architecture/deployment/#the-edge-connector-reaches-a-unix-socket). It reads the `Boundary` about once a minute. One that no longer declares `edge: cloudflare` for development closes the socket and its connections, with no restart. While `entry` cannot read the `Boundary`, the socket stays open.
 
 1. Stop `cloudflared`. It takes the public hostname down at once; the forwarder's socket at home is not touched.
-2. To take the socket away too, change `edge` in the `Boundary`, then `systemctl restart sluis-entry@<boundary>.service`.
-3. Check that `<boundary>-outside.sock` is gone.
+2. To take the socket away too, change `edge` in the `Boundary`.
+3. After about a minute, check that `<boundary>-outside.sock` is gone. If it is not, `systemctl restart sluis-entry@<boundary>.service`: a new `entry` makes the socket only when it has read a `Boundary` that declares it.
 
 ## An audit, issuance or witness log key
 

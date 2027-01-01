@@ -52,9 +52,7 @@ fn config(f: &Flags) -> anyhow::Result<Config> {
         .map(|g| g.parse::<u32>())
         .transpose()
         .context("--outside-socket-gid: a numeric group id")?
-        .map(|g| Outside {
-            socket_gid: Some(g),
-        });
+        .map(|g| Outside::new(Some(g)));
     let sockets = Sockets::under(&run_dir, &boundary);
     let bundle = f
         .matches
