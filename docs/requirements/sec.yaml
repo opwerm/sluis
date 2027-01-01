@@ -375,13 +375,13 @@ requirements:
     rationale: "Volumetric protection is the edge's, and an installation without one is exposed."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
     standards: []
     issues: [916, 1857]
     verification:
-      - {kind: integration-test, ref: "config check warning test"}
+      - {kind: integration-test, ref: "actors/store/tests/validate.rs::a_production_boundary_that_declares_no_edge_is_a_warning"}
   - id: REQ-SEC-026
     area: SEC
     statement: "An open circuit breaker of a connection MUST refuse its new sign-ins with UNAVAILABLE without calling the upstream."
@@ -810,3 +810,31 @@ requirements:
     tests: [actors/entry/tests/edge.rs]
     verification:
       - {kind: integration-test, ref: "thirty refusals of a kind make ten records and one with the number twenty, at the end of the window and at the stop of the process"}
+  - id: REQ-SEC-056
+    area: SEC
+    statement: "When the Boundary declares edge: cloudflare, entry on bare-metal MUST serve the edge connector on a socket of its own that admits no other peer, serves only the routes marked for it and answers every other path as it answers a path that does not exist."
+    rationale: "What a tunnel reaches is decided route by route, so a route that answers with a secret or changes another person's rights is not on the internet by default (ADR 0061)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: [bare-metal]
+    actors: [entry]
+    standards: []
+    tests: [actors/entry/tests/edge.rs]
+    verification:
+      - {kind: integration-test, ref: "every route on both sockets, each socket's own peer, and no socket without the declared edge"}
+  - id: REQ-SEC-057
+    area: SEC
+    statement: "On the edge connector's socket entry MUST take the client address from CF-Connecting-IP alone, never from X-Forwarded-For."
+    rationale: "Whoever sends a request writes X-Forwarded-For; an address taken from it would let them escape a limit or spend another's (ADR 0036, ADR 0061)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: [bare-metal]
+    actors: [entry]
+    standards: []
+    tests: [actors/entry/tests/edge.rs]
+    verification:
+      - {kind: integration-test, ref: "a forged X-Forwarded-For, a missing CF-Connecting-IP and a limit by address on the outside socket"}
