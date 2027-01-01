@@ -1205,7 +1205,16 @@ async fn up_prepared(
     edge: Option<&str>,
     prepare: impl FnOnce(&Path),
 ) -> Up {
-    up_in(table, front, window, edge, false, prepare).await
+    up_in(
+        table,
+        front,
+        window,
+        edge,
+        false,
+        Outside::new(None),
+        prepare,
+    )
+    .await
 }
 
 /// [`up_prepared`] with the environment of the `Boundary`, which is set before `entry` starts.
@@ -1215,6 +1224,7 @@ async fn up_in(
     window: Duration,
     edge: Option<&str>,
     production: bool,
+    outside: Outside,
     prepare: impl FnOnce(&Path),
 ) -> Up {
     let dir = tempfile::tempdir().unwrap();
@@ -1297,7 +1307,7 @@ async fn up_in(
     let mut cfg = config(&socket, &sockets, 0o600);
     cfg.front = front;
     if edge.is_some() {
-        cfg.outside = Some(Outside { socket_gid: None });
+        cfg.outside = Some(outside);
     }
     if front == Front::Console {
         bundle(&d.join("bundle"));
@@ -8008,7 +8018,8 @@ async fn the_outside_socket_is_there_for_the_declared_edge_alone() {
 #[tokio::test]
 async fn outside_development_there_is_no_outside_socket() {
     let table = me_as("harness-forwarder", 0);
-    let up = up_in(table, ID, LONG, Some("cloudflare"), true, |_| {}).await;
+    let pace = Outside::new(None);
+    let up = up_in(table, ID, LONG, Some("cloudflare"), true, pace, |_| {}).await;
     for _ in 0..300 {
         if *up.fake.store_gets.lock().unwrap() > 0 {
             break;
@@ -8018,6 +8029,138 @@ async fn outside_development_there_is_no_outside_socket() {
     assert_eq!(http(&up, "GET", "/jwks", &[], b"").await.status, 200);
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(!up.socket.with_file_name("dev-outside.sock").exists());
+}
+
+/// The pace of the readings and of the tries of the outside socket, short enough for a test to wait several of them.
+const PACE: Duration = Duration::from_millis(200);
+
+/// [`up_both`] with the readings and tries at [`PACE`].
+async fn up_paced(prepare: impl FnOnce(&Path)) -> (Up, PathBuf, Arc<AtomicBool>) {
+    let connector = Arc::new(AtomicBool::new(false));
+    let flag = connector.clone();
+    let me = rustix::process::geteuid().as_raw();
+    let table: Table = Box::new(move |u| {
+        let name = if flag.load(Ordering::SeqCst) {
+            "edge-connector"
+        } else {
+            "harness-forwarder"
+        };
+        (u == me).then_some((name, 0))
+    });
+    let pace = Outside {
+        socket_gid: None,
+        retry: PACE,
+        recheck: PACE,
+    };
+    let up = up_in(table, ID, LONG, Some("cloudflare"), false, pace, prepare).await;
+    let outside = up.socket.with_file_name("dev-outside.sock");
+    (up, outside, connector)
+}
+
+async fn wait_gone(path: &Path) {
+    for _ in 0..300 {
+        if !path.exists() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("socket {} did not go", path.display());
+}
+
+/// The status of `/jwks` on the socket of the edge connector.
+async fn jwks_outside(outside: &Path, connector: &AtomicBool) -> u16 {
+    connector.store(true, Ordering::SeqCst);
+    let status = http_at(outside, "GET", "/jwks", &[(CF, A)], b"")
+        .await
+        .status;
+    connector.store(false, Ordering::SeqCst);
+    status
+}
+
+/// A socket that could not be made is made only if the `Boundary` still allows it: one that has changed meanwhile gets
+/// none, until it changes back.
+///
+/// verifies: REQ-SEC-056
+#[tokio::test]
+async fn a_boundary_that_changed_while_the_outside_socket_could_not_be_made_gets_none() {
+    let (up, outside, connector) =
+        up_paced(|d| std::fs::write(d.join("dev-outside.sock"), b"in the way").unwrap()).await;
+    for _ in 0..300 {
+        if *up.fake.store_gets.lock().unwrap() > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    tokio::time::sleep(PACE).await;
+    up.fake.production.store(true, Ordering::SeqCst);
+    tokio::time::sleep(PACE * 3).await;
+    std::fs::remove_file(&outside).unwrap();
+    tokio::time::sleep(PACE * 5).await;
+    assert!(!outside.exists());
+    assert_eq!(http(&up, "GET", "/jwks", &[], b"").await.status, 200);
+
+    up.fake.production.store(false, Ordering::SeqCst);
+    wait_for(&outside).await;
+    assert_eq!(jwks_outside(&outside, &connector).await, 200);
+}
+
+/// A change of either field of the `Boundary` closes the socket of the edge connector with its connections, and a change
+/// back opens it again; the first socket serves all along.
+///
+/// verifies: REQ-SEC-056
+#[tokio::test]
+async fn a_changed_boundary_closes_the_outside_socket_and_a_change_back_opens_it() {
+    let (up, outside, connector) = up_paced(|_| {}).await;
+    for field in ["environment", "edge"] {
+        wait_for(&outside).await;
+        assert_eq!(jwks_outside(&outside, &connector).await, 200, "{field}");
+        // A connection in the middle of its request head.
+        connector.store(true, Ordering::SeqCst);
+        let mut held = tokio::net::UnixStream::connect(&outside).await.unwrap();
+        held.write_all(b"GET /jwks HTTP/1.1\r\n").await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        connector.store(false, Ordering::SeqCst);
+
+        if field == "environment" {
+            up.fake.production.store(true, Ordering::SeqCst);
+        } else {
+            *up.fake.edge.lock().unwrap() = String::new();
+        }
+        wait_gone(&outside).await;
+        let mut rest = Vec::new();
+        // Well before the limit on a request head would end it.
+        tokio::time::timeout(Duration::from_secs(2), held.read_to_end(&mut rest))
+            .await
+            .expect("the held connection is closed")
+            .ok();
+        assert!(rest.is_empty(), "{field}");
+        assert!(tokio::net::UnixStream::connect(&outside).await.is_err());
+        assert_eq!(http(&up, "GET", "/jwks", &[], b"").await.status, 200);
+
+        up.fake.production.store(false, Ordering::SeqCst);
+        *up.fake.edge.lock().unwrap() = "cloudflare".to_owned();
+    }
+    wait_for(&outside).await;
+    assert_eq!(jwks_outside(&outside, &connector).await, 200);
+}
+
+/// While the `Boundary` cannot be read an open socket stays as it is, and it is read again once it can be.
+///
+/// verifies: REQ-SEC-056
+#[tokio::test]
+async fn an_open_outside_socket_stays_while_the_boundary_cannot_be_read() {
+    let (up, outside, connector) = up_paced(|_| {}).await;
+    assert_eq!(jwks_outside(&outside, &connector).await, 200);
+    *up.fake.store_fails.lock().unwrap() = true;
+    tokio::time::sleep(PACE * 5).await;
+    assert!(outside.exists());
+    assert!(tokio::net::UnixStream::connect(&outside).await.is_ok());
+    assert_eq!(http(&up, "GET", "/healthz", &[], b"").await.status, 200);
+
+    up.fake.production.store(true, Ordering::SeqCst);
+    *up.fake.store_fails.lock().unwrap() = false;
+    wait_gone(&outside).await;
+    assert_eq!(http(&up, "GET", "/healthz", &[], b"").await.status, 200);
 }
 
 /// An identity front with the outside socket, where this process is the forwarder, or the connector while the flag is set:
