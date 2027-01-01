@@ -1,6 +1,7 @@
 package programsd
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"log/slog"
@@ -62,6 +63,7 @@ func (l Listen) certificateOK(now time.Time) bool {
 func (s *Server) listen(l Listen, port net.Listener) (*bound, error) {
 	open := newConnections()
 	conf := tlsConfig(l, s.auth, s.lines)
+	conf.AcceptTimeout = cmp.Or(s.accept, conf.AcceptTimeout)
 	conf.Listener = &bounded{Listener: port, open: open}
 	conf.Allow = socket.AllowCaller(func(c socket.Caller, path string) string {
 		w := c.Workload
