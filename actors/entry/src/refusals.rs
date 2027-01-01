@@ -4,16 +4,20 @@
 //! audit records as they send requests. On the console front each kind of such a refusal has a bucket: the first [`BURST`] in a window have
 //! a record each, and the rest are counted and make one record at the end of the window, with their number (`suppressed`). A stop
 //! writes that record too. A crash or a kill loses the numbers of the running window: they are in memory only. The answer to the caller is the
-//! same in all cases.
+//! same in all cases. The edge connector's socket shares records the same way, for what no limit admitted and for what a limit refused
+//! ([`crate::handler`]).
 //!
-//! A kind is the route, the status, the reason and the class of the method. All four are words of `entry`, so the kinds are few, whatever is
-//! sent. An address is none of them: one bucket for each would make the memory and the records grow with the addresses of a stranger.
+//! A kind is the socket, the route, the status, the reason and the class of the method. All five are words of `entry`, so the kinds are few,
+//! whatever is sent. An address is none of them: one bucket for each would make the memory and the records grow with the addresses of a
+//! stranger.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
 use http::Method;
+
+use crate::routes::Socket;
 
 /// The length of a window. All kinds have the same one, and `serve` ends it.
 pub(crate) const WINDOW: Duration = Duration::from_secs(60);
@@ -23,6 +27,7 @@ pub(crate) const BURST: u64 = 10;
 /// What a refusal is, as far as a record says it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Refusal {
+    pub socket: Socket,
     pub route: &'static str,
     pub status: u16,
     pub reason: &'static str,
@@ -32,6 +37,7 @@ pub(crate) struct Refusal {
 
 impl Refusal {
     pub(crate) fn new(
+        socket: Socket,
         route: &'static str,
         status: u16,
         reason: &'static str,
@@ -45,6 +51,7 @@ impl Refusal {
             Method::OPTIONS
         };
         Self {
+            socket,
             route,
             status,
             reason,
@@ -87,11 +94,18 @@ mod tests {
     #[test]
     fn the_first_have_a_record_and_the_rest_a_number() {
         let r = Refusals::default();
-        let a = Refusal::new("console_api", 400, "console_version", &Method::POST);
-        let b = Refusal::new("console_api", 403, "cross_site", &Method::POST);
+        let of = |socket, status, reason| {
+            Refusal::new(socket, "console_api", status, reason, &Method::POST)
+        };
+        let a = of(Socket::Forwarder, 400, "console_version");
+        let b = of(Socket::Forwarder, 403, "cross_site");
         let own = (0..25).filter(|_| r.note(a.clone())).count();
         assert_eq!(own, 10);
         assert!(r.note(b), "another kind has its own bucket");
+        assert!(
+            r.note(of(Socket::Outside, 400, "console_version")),
+            "each socket has its own bucket"
+        );
         assert_eq!(r.end(), [(a.clone(), 15)]);
         // The next window begins with nothing.
         assert!(r.end().is_empty());
@@ -103,6 +117,7 @@ mod tests {
     fn a_method_that_a_caller_invents_makes_no_kind() {
         let of = |m: &str| {
             Refusal::new(
+                Socket::Forwarder,
                 "console_api",
                 405,
                 "method",

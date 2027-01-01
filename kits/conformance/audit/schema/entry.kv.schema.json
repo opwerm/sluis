@@ -203,6 +203,12 @@
       },
       "route": {
        "$ref": "defs.schema.json#/$defs/word"
+      },
+      "suppressed": {
+       "$ref": "defs.schema.json#/$defs/uint"
+      },
+      "window_s": {
+       "$ref": "defs.schema.json#/$defs/uint"
       }
      },
      "required": [
