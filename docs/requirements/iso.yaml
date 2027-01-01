@@ -608,7 +608,7 @@ requirements:
       - {kind: test-vectors, ref: "T-20: host A renews with a CSR naming host B; refused"}
   - id: REQ-ISO-040
     area: ISO
-    statement: "An actor MUST accept a call from another boundary only over mutual TLS with a client certificate whose SPIFFE ID is in a trust domain it declares as trusted."
+    statement: "An actor MUST accept a call from another boundary only over mutual TLS with a client certificate whose SPIFFE ID is in a trust domain it declares as trusted and whose chain goes through an intermediate of that trust domain."
     rationale: "The trust domain is the boundary, so the certificate itself says where the caller comes from."
     level: MUST
     source: design-decision

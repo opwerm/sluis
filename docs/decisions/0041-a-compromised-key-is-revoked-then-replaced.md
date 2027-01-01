@@ -13,6 +13,8 @@ Proposal: [issue #1341](https://github.com/truvity/sluis/issues/1341).
 
 > **Amended 2026-12-31 by [0115](/decisions/0115-every-data-key-that-seals-gets-new-generations-and-an-operator-retires-the-old-ones/).** Under "Data keys": the actor that writes a value seals it again, not `key@`, and the generations are `key@`'s own, not a block of atoom. The old generation of the `grant` key goes by the retire command of 0115, not at once. None of this is built yet.
 
+> **Amended 2027-01-01 by the note of that date in [0023](/decisions/0023-certificate-authorities/).** Under "Intermediates and SSH CA keys" and the X.509 intermediate row of "What each kind does": after a stolen node, the second root certifies the remaining intermediates again and the first root leaves every trust file; this does not rest on the CRL of the root key. The anchors are the roots, not the intermediates, because nginx, PostgreSQL and Java do not work with an intermediate alone as a limited anchor. So an intermediate that leaves the bundle stays accepted where its root is an anchor.
+
 ## Context
 
 A key is replaced on a suspected compromise, and a compromise is answered by revocation and a transition (see the [principles](/principles/) on rotation and on layered trust). This record says how, for every kind of key that sluis holds. Which keys exist and what each is for is [0006](/decisions/0006-keys-and-sealing/)'s.

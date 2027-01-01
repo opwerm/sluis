@@ -19,7 +19,7 @@ Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
 >   - after the new signing, every server and client that shows a certificate sends its leaf and the new intermediate only, never both intermediates, because OpenSSL-based programs and Envoy take the first that fits;
 >   - the second root has no certificate, still valid, for a key of the stolen node.
 > - **The order, and its price.** Sign again, switch every sender, then remove the first root, and reload or restart every reader that does not read its trust file again by itself. The stolen intermediate stays trusted by each reader until that reader has the new file. Afterwards there is one root fewer, and a new second root has to reach every trust file.
-> - **Not built yet.** `sluis key request` still writes a URI limit for `--trust-domain` and IP ranges for `--ip-range`: give neither. Without them it writes the DNS names and excludes all IP addresses. A request with no IP limit at all is in ritueel's contract, but key@ does not sign it today.
+> - **What is built.** `sluis key request` writes the DNS names and excludes all IP addresses. With `--leaf-needs-ip` it writes the DNS names and no IP limit. It writes no URI limit, and `--trust-domain` and `--ip-range` are removed and answer with what to do instead. key@ signs these two forms and no other: it refuses a URI limit, a permitted range and one excluded family alone. A request is not authority: the holder of the root decides what is certified. The checks of `ca` on its leaves are planned with `ca`.
 
 ## Context
 
