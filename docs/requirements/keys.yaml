@@ -4358,7 +4358,7 @@ requirements:
       - {kind: integration-test, ref: "a node that is not yet a recipient answers unavailable with the word wrap, and opens the value after the rewrap pass"}
   - id: REQ-KEYS-316
     area: KEYS
-    statement: "`programs` MUST record each use of a key and each refusal of a known caller before it answers, except that of the refusals over a limit, a connection that finds no place included, it records one a minute for a ServiceAccount."
+    statement: "`programs` MUST record each use of a key and each refusal of a known caller before it answers, except that of the refusals over a limit, a connection that finds no place included, it records one a minute for a ServiceAccount and a limit."
     rationale: "A key that is opened without a record is an access that nobody can see later (ADR 0093)."
     level: MUST
     source: design-decision
@@ -4373,6 +4373,7 @@ requirements:
       - {kind: integration-test, ref: "the audit writer is stopped; a call that would pass and one that would be refused both answer unavailable, and no value leaves"}
       - {kind: integration-test, ref: "of the refusals over a limit one a minute is recorded, with the number of the others"}
       - {kind: integration-test, ref: "the connection after the last place of a ServiceAccount is recorded with its identity before it is closed, and the next one within the minute is not"}
+      - {kind: integration-test, ref: "each limit has a count of its own; a record that fails takes no minute, and the next one counts the refusal that was lost"}
   - id: REQ-KEYS-317
     area: KEYS
     statement: "The unit of `programs` MUST have no network of its own on a board."

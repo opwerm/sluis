@@ -1952,12 +1952,12 @@ actions:
     policy: optional
     fields:
       <<: *program
-      # Which rule: unlisted (no ProgramKeys document gives the right), policy (a rule forbids it), per_minute or at_once (a limit),
-      # all_at_once (the limit of all callers together), the part of the message that is wrong, message (it could not be read) or unimplemented.
-      # A connection that found no place is closed and answered nothing: at_once is the limit of its ServiceAccount, all_at_once that of its
-      # address or of all connections.
+      # Which rule: unlisted (no ProgramKeys document gives the right), policy (a rule forbids it), per_minute or at_once (a limit of
+      # calls), all_at_once (the limit of the calls of all callers together), connections, connections_address or connections_all (no
+      # place for a connection: of its ServiceAccount, of its address, or of all; it is closed and answered nothing), the part of the
+      # message that is wrong, message (it could not be read) or unimplemented.
       why: {type: word, required: true}
-      # A limit: the refusals of this workload since its last record of one, which were not recorded one by one.
+      # A limit: the refusals of this workload at the limit in `why` since its last record of that limit, which were not recorded.
       suppressed: {type: uint}
     example:
       caller: workload

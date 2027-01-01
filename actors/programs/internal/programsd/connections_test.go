@@ -17,6 +17,7 @@ import (
 	"connectrpc.com/connect"
 
 	sealv1alpha1 "atoom.id/blocks/seal/gen/atoom/seal/v1alpha1"
+	"atoom.id/socket"
 )
 
 // quietConn is a connection of which only the address and the end count.
@@ -175,6 +176,9 @@ func TestTheNextConnectionOfOneAddressIsNotServed(t *testing.T) {
 	if err := capabilities(t, e.as("photos/photos-keeper")); answered(err) {
 		t.Errorf("the connection after the last place: %v", err)
 	}
+	if records := e.refusedPlaces(); len(records) != 1 || records[0].Unmapped.Sluis.Why != "connections_address" {
+		t.Errorf("the records are %+v", records)
+	}
 	e.server.lines.Close()
 	if log := e.log.String(); !strings.Contains(log, "too many are open") || !strings.Contains(log, "limit=source") {
 		t.Errorf("the journal is %s", log)
@@ -220,7 +224,7 @@ func TestOneServiceAccountHasSoManyPlaces(t *testing.T) {
 		t.Errorf("%d values were sealed", seals)
 	}
 	records := e.refusedPlaces()
-	if len(records) != 1 || records[0].Unmapped.Sluis.Why != "at_once" || records[0].Unmapped.Sluis.Workload.ID != keeperID ||
+	if len(records) != 1 || records[0].Unmapped.Sluis.Why != "connections" || records[0].Unmapped.Sluis.Workload.ID != keeperID ||
 		records[0].API.Operation != "Seal" || records[0].Unmapped.Sluis.Source != "127.0.0.1" {
 		t.Fatalf("the records are %+v", records)
 	}
@@ -243,6 +247,29 @@ func TestOneServiceAccountHasSoManyPlaces(t *testing.T) {
 	e.server.lines.Close()
 	if log := e.log.String(); !strings.Contains(log, "limit=identity") {
 		t.Errorf("the journal is %s", log)
+	}
+}
+
+// verifies: REQ-KEYS-316, REQ-KEYS-372
+//
+// With the writer down a connection without a place is not recorded. With the writer back the next one is, within the same
+// minute, and counts the one that was lost.
+func TestARefusedPlaceIsRecordedWhenTheWriterIsBack(t *testing.T) {
+	e := newEnv(t)
+	from := socket.Caller{Kind: socket.CallerWorkload, Remote: "192.0.2.1:1000", Workload: socket.Workload{
+		Cluster: "home", Namespace: "photos", ServiceAccount: "photos", Pod: "photos-0", PodUID: "5f3c2d1e-0000-4000-8000-000000000001",
+		TokenID: strings.Repeat("a", 96),
+	}}
+	e.transport.down(true)
+	e.server.refusedAPlace(from, "", "all")
+	e.transport.down(false)
+	if records := e.refusedPlaces(); len(records) != 0 {
+		t.Fatalf("with the writer down: %+v", records)
+	}
+	e.server.refusedAPlace(from, "", "all")
+	records := e.refusedPlaces()
+	if len(records) != 1 || records[0].Unmapped.Sluis.Why != "connections_all" || records[0].Unmapped.Sluis.Suppressed != 1 {
+		t.Errorf("the records are %+v\n%s", records, e.log)
 	}
 }
 

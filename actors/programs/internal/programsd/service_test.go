@@ -627,7 +627,7 @@ func retryAfter(t testing.TB, err error, want string) {
 // verifies: REQ-KEYS-326, REQ-KEYS-366
 //
 // The limits of an identity over the wire: the eleventh call at once and the sixty-first of a minute are refused with the same
-// word, one record says so, and another identity goes on.
+// word, one record of each of the two limits says so, and another identity goes on.
 func TestTheLimitsOfAnIdentity(t *testing.T) {
 	e := newEnv(t)
 	keeper := e.as("photos/photos-keeper")
@@ -677,7 +677,7 @@ func TestTheLimitsOfAnIdentity(t *testing.T) {
 			over = append(over, r)
 		}
 	}
-	if len(over) != 1 || over[0].Unmapped.Sluis.Why != "at_once" || over[0].Unmapped.Sluis.Workload.ID != photosID {
+	if len(over) != 2 || over[0].Unmapped.Sluis.Why != "at_once" || over[1].Unmapped.Sluis.Why != "per_minute" || over[0].Unmapped.Sluis.Workload.ID != photosID {
 		t.Errorf("the records of the limit are %+v", over)
 	}
 	e.later(40 * time.Second)

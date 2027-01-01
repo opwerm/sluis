@@ -155,7 +155,10 @@ func (s *Server) callBy(ctx context.Context, from socket.Caller, path string) (*
 	}}, nil
 }
 
-// refusedAPlace records that a connection of a known caller found no place: the first refusal of an identity in a minute. There is
+// placeReasons are the words of a record for the limits of connections (connections.accept), apart from those of the limits of calls.
+var placeReasons = map[string]string{"identity": "connections", "source": "connections_address", "all": "connections_all"}
+
+// refusedAPlace records that a connection of a known caller found no place: the first refusal of an identity at a limit in a minute. There is
 // no answer to it: the connection is closed.
 func (s *Server) refusedAPlace(from socket.Caller, path, limit string) {
 	ctx := context.Background()
@@ -163,20 +166,23 @@ func (s *Server) refusedAPlace(from socket.Caller, path, limit string) {
 	if err != nil {
 		return // the clusters cannot be read, so the caller has no name
 	}
-	why := "all_at_once" // a limit that callers share: of one address, or of all
-	if limit == "identity" {
-		why = "at_once"
+	if o := s.limits.refuse(c.who.id, placeReasons[limit]); o.tell {
+		_ = s.denyOver(ctx, c, o)
 	}
-	if o := s.limits.refuse(c.who.id, why); o.tell {
-		_ = s.deny(ctx, c, connect.CodeResourceExhausted, wordRate, "", fact{why: o.why, silent: o.silent})
-	}
+}
+
+// denyOver records a refusal over a limit, and tells the limits whether the record was written.
+func (s *Server) denyOver(ctx context.Context, c *call, o *over) *connect.Error {
+	out := s.deny(ctx, c, connect.CodeResourceExhausted, wordRate, "", fact{why: o.why, silent: o.silent})
+	o.done(out.Code() == connect.CodeResourceExhausted) // a record that failed is another answer
+	return out
 }
 
 // overLimit is the answer to a call over a limit, with Retry-After where the time is known.
 func (s *Server) overLimit(ctx context.Context, c *call, o *over) *connect.Error {
 	var out *connect.Error
 	if o.tell {
-		out = s.deny(ctx, c, connect.CodeResourceExhausted, wordRate, "", fact{why: o.why, silent: o.silent})
+		out = s.denyOver(ctx, c, o)
 	} else {
 		out = refusal.New(connect.CodeResourceExhausted, wordRate, "")
 	}
