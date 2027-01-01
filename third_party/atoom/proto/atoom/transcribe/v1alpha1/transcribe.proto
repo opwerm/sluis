@@ -186,4 +186,16 @@ message Extent {
   uint64 read_ms = 2;   // the part that was heard
   bool input_cut = 3;   // the recording is longer than what was kept: "only the first minutes"
   bool text_cut = 4;    // text of what was heard was cut at the text limit
+  // The speech that the engine heard and has no text for. Set: the engine reports it, and with no times nothing was lost that the
+  // engine knows of. Unset: the engine does not report it, which says nothing about what was lost.
+  UnreadSpeech unread = 5;
+}
+
+// UnreadSpeech is where speech was heard and no text came out. It is the engine's own report: music or noise can look like
+// speech, and a time of which only a part of the text is missing need not be in it.
+message UnreadSpeech {
+  // In the order of the recording, without overlap, each within the recording; at most 1024. A time that starts after the part
+  // that was kept (Limits.duration_ms) is left out: input_cut says it. When the engine names more than fit, the last one covers
+  // all the rest, and so can cover speech that was read.
+  repeated TimeSpan times = 1;
 }
