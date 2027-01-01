@@ -20,7 +20,7 @@ pub(crate) enum Door {
 }
 
 /// The socket a request came in on. Each admits one peer and reads the client's address from one header.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Socket {
     /// `<boundary>.sock` and the sockets of the other fronts: the forwarder's, which serves every row.
     Forwarder,
@@ -586,15 +586,16 @@ mod tests {
     #[test]
     fn the_lists_are_the_fields_of_the_contracts() {
         // `passkey_marker` and `session_cookie` are cookies: a parameter of such a name is ignored and counted like any other.
+        // `outside` is what entry says of the socket, and no parameter.
         assert_eq!(
             fields(SESSION, "AuthorizeRequest"),
-            set(AUTHORIZE, &["passkey_marker", "session_cookie"])
+            set(AUTHORIZE, &["passkey_marker", "session_cookie", "outside"])
         );
         // `cookie`, `session_cookie` and `authorization` are headers; every other field is a parameter.
         // `error_uri` is recognised and dropped: no contract field carries it.
         assert_eq!(
             &fields(SESSION, "CallbackRequest") | &set(&["error_uri"], &[]),
-            set(CALLBACK, &["cookie", "session_cookie"])
+            set(CALLBACK, &["cookie", "session_cookie", "outside"])
         );
         let token = [TOKEN_CODE, TOKEN_REFRESH, TOKEN_DEVICE].concat();
         assert_eq!(
@@ -672,7 +673,7 @@ mod tests {
             fields(SESSION, "PasskeySignInRequest"),
             set(
                 PASSKEYS_SIGNIN,
-                &["cookie", "signin_cookie", "session_cookie"]
+                &["cookie", "signin_cookie", "session_cookie", "outside"]
             )
         );
         assert_eq!(fields(READER, "SearchRequest"), set(SEARCH, &[]));
@@ -740,7 +741,7 @@ mod tests {
     fn the_field_reader_reads_a_message() {
         let f = fields(SESSION, "CallbackRequest");
         assert!(
-            f.contains("cookie") && f.contains("iss") && f.len() == 7,
+            f.contains("cookie") && f.contains("iss") && f.len() == 8,
             "{f:?}"
         );
     }

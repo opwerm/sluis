@@ -64,6 +64,7 @@ message AuthorizeRequest {
   string passkey_marker = 17;        // the value of the sluis passkey marker cookie, if sent: a constant that says a passkey was registered or used in this browser, and nothing of a person
   string session_cookie = 18;        // the value of the sluis session cookie, if sent: the browser's sessions, sealed (SessionCookie)
   repeated string resource = 19;     // every value of the resource parameter (RFC 8707); session takes one and answers invalid_target to more
+  bool outside = 20;                 // set by entry, never read from the request: it came in on the socket of the edge connector, where no passkey is added
 }
 
 // CallbackRequest is the answer of the upstream to the sign-in redirect.
@@ -75,6 +76,7 @@ message CallbackRequest {
   string iss = 5;                // RFC 9207 issuer identification, if sent
   string cookie = 6;             // the value of the sluis sign-in cookie, if sent
   string session_cookie = 7;     // the value of the sluis session cookie, if sent (SessionCookie)
+  bool outside = 8;              // set by entry, never read from the request (AuthorizeRequest.outside)
 }
 
 // TokenRequest is the token request (RFC 6749 section 4.1.3 and 6, RFC 8628 section 3.4).
@@ -159,6 +161,7 @@ message PasskeySignInRequest {
   string cookie = 2;          // the value of the sluis ceremony cookie, which holds the sealed ceremony
   string signin_cookie = 3;   // the value of the sluis sign-in cookie, which holds the pending sign-in
   string session_cookie = 4;  // the value of the sluis session cookie, if sent (SessionCookie)
+  bool outside = 5;           // set by entry, never read from the request (AuthorizeRequest.outside)
 }
 
 // RevokeRequest is the token revocation request (RFC 7009 section 2.1). The client authenticates as at the token endpoint.
