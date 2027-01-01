@@ -25,7 +25,9 @@
 //! - **A store that fails fails closed:** the request is refused with 503, as the discovery document is, and never let through
 //!   unbounded.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::net::{IpAddr, Ipv6Addr};
 use std::sync::Mutex as StdMutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -43,6 +45,7 @@ use tokio::sync::Mutex;
 use crate::Sockets;
 use crate::known::{Counted, Known};
 use crate::refuse::Refuse;
+use crate::routes::Socket;
 
 /// The label of the keyed hash of a source address. key@ binds it into the input, so no other use of the `mac` key makes
 /// the same hash of the same bytes.
@@ -267,7 +270,10 @@ impl Limiter {
             let limit = Limit::ConsoleSignIn;
             let rate = limit.rate(&self.settings().await?.limits);
             match self.known.count(cookie, rate, now_ms()) {
-                Counted::Admitted => return Ok(()),
+                Counted::Admitted => {
+                    note_admitted();
+                    return Ok(());
+                }
                 Counted::Over => return Err(limit.over()),
                 Counted::Unknown => {}
             }
@@ -289,19 +295,26 @@ impl Limiter {
         self.admit(limit, &hash, limit.rate(&settings.limits)).await
     }
 
-    /// Counts a request against the client it names (`client_id` of the request, or the user of a Basic header).
+    /// Counts a request against the client it names (`client_id` of the request, or the user of a Basic header). Each socket
+    /// has its own buckets per client, so what arrives on one takes nothing from the limit of a client on the other.
     ///
     /// # Errors
     ///
     /// As [`Limiter::address`].
-    pub(crate) async fn client(&self, limit: Limit, client_id: &str) -> Result<(), Denied> {
+    pub(crate) async fn client(
+        &self,
+        limit: Limit,
+        socket: Socket,
+        client_id: &str,
+    ) -> Result<(), Denied> {
         let settings = self.settings().await?;
-        let subject = if settings.clients.contains(client_id) {
-            format!("c/{client_id}")
-        } else {
-            // An undeclared client is refused by the actor behind, whatever it names: all of them share one bucket, so a
-            // request cannot make a bucket by naming a client, and cannot spend the bucket of a client that is declared.
-            "other".to_owned()
+        // An undeclared client is refused by the actor behind, whatever it names: all of them share one bucket, so a
+        // request cannot make a bucket by naming a client, and cannot spend the bucket of a client that is declared.
+        let subject = match (socket, settings.clients.contains(client_id)) {
+            (Socket::Forwarder, true) => format!("c/{client_id}"),
+            (Socket::Forwarder, false) => "other".to_owned(),
+            (Socket::Outside, true) => format!("c-outside/{client_id}"),
+            (Socket::Outside, false) => "other-outside".to_owned(),
         };
         self.admit(limit, &subject, limit.rate(&settings.limits))
             .await
@@ -451,6 +464,7 @@ impl Limiter {
                         },
                         now,
                     );
+                    note_admitted();
                     return Ok(());
                 }
                 Err(Conflict::Failed(_)) => return Err(down),
@@ -529,19 +543,85 @@ fn ip_of(text: &str) -> Option<IpAddr> {
 
 /// Makes the headers of a request of the outside socket say the client's address as everything here reads it (ADR 0061): what
 /// the request holds in `X-Forwarded-For` is the visitor's own and is removed, and the address of `CF-Connecting-IP`, which
-/// the edge wrote, takes its place. Of several such headers the last counts. With none that is an address the request has no
-/// source address, and is counted against its client only (ADR 0036).
-pub(crate) fn take_edge_address(h: &mut HeaderMap) {
-    let address = h
-        .get_all("cf-connecting-ip")
-        .iter()
-        .next_back()
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.rsplit(',').next())
-        .and_then(|v| ip_of(v.trim()));
+/// the edge wrote, takes its place. `false` when the request does not have exactly one such header holding one address: such
+/// a request is not served.
+pub(crate) fn take_edge_address(h: &mut HeaderMap) -> bool {
+    let mut all = h.get_all("cf-connecting-ip").iter();
+    let address = match (all.next(), all.next()) {
+        (Some(v), None) => v.to_str().ok().and_then(|v| ip_of(v.trim())),
+        _ => None,
+    };
     h.remove("x-forwarded-for");
-    if let Some(v) = address.and_then(|a| HeaderValue::from_str(&a.to_string()).ok()) {
-        h.insert("x-forwarded-for", v);
+    match address.and_then(|a| HeaderValue::from_str(&a.to_string()).ok()) {
+        Some(v) => {
+            h.insert("x-forwarded-for", v);
+            true
+        }
+        None => false,
+    }
+}
+
+tokio::task_local! {
+    /// Whether a limit has counted the request of this task and admitted it.
+    static ADMITTED: Cell<bool>;
+}
+
+fn note_admitted() {
+    // Outside a request nobody asks.
+    let _ = ADMITTED.try_with(|a| a.set(true));
+}
+
+/// Runs the handling of a request, and says whether a limit admitted it.
+pub(crate) async fn counting<F: Future>(request: F) -> (F::Output, bool) {
+    ADMITTED
+        .scope(Cell::new(false), async {
+            let out = request.await;
+            (out, ADMITTED.with(Cell::get))
+        })
+        .await
+}
+
+/// What one source may send on the edge connector's socket, before anything else is read of a request: above the limit of any
+/// one route, so that those are met first.
+const SOURCE_RATE: Rate = Rate {
+    limit: 600,
+    window: Duration::from_secs(60),
+};
+/// The most sources that are counted at once.
+const SOURCES_MAX: usize = 4096;
+
+/// The count per source of the edge connector's socket, in the memory of this process. An IPv6 source is its /64.
+#[derive(Default)]
+pub(crate) struct Sources(StdMutex<HashMap<Vec<u8>, Level>>);
+
+impl Sources {
+    /// Counts a request of the source that the headers name. With every place taken by a source that is still counted, a
+    /// further source is let through uncounted: the limits of the routes still bound it, and it is not refused for the others.
+    pub(crate) fn admit(&self, headers: &HeaderMap) -> bool {
+        let Some(source) = forwarded_address(headers) else {
+            return true;
+        };
+        self.admit_at(source, now_ms())
+    }
+
+    fn admit_at(&self, source: Vec<u8>, now: i64) -> bool {
+        let Ok(mut held) = self.0.lock() else {
+            return true;
+        };
+        if held.len() >= SOURCES_MAX && !held.contains_key(&source) {
+            let full = u64::from(SOURCE_RATE.limit) * TOKEN;
+            held.retain(|_, l| refilled(Some(*l), SOURCE_RATE, now) < full);
+            if held.len() >= SOURCES_MAX {
+                return true;
+            }
+        }
+        match take(held.get(&source).copied(), SOURCE_RATE, now) {
+            Some(next) => {
+                held.insert(source, next);
+                true
+            }
+            None => false,
+        }
     }
 }
 
@@ -771,10 +851,12 @@ mod tests {
     fn the_address_of_the_edge_replaces_what_the_request_says_of_itself() {
         let cases: &[(&[&str], Option<&str>)] = &[
             (&["203.0.113.9"], Some("203.0.113.9")),
-            (&["198.51.100.1", "203.0.113.9"], Some("203.0.113.9")),
-            (&["198.51.100.1, 203.0.113.9"], Some("203.0.113.9")),
+            (&[" 203.0.113.9 "], Some("203.0.113.9")),
+            (&["198.51.100.1", "203.0.113.9"], None),
+            (&["203.0.113.9", "203.0.113.9"], None),
+            (&["198.51.100.1, 203.0.113.9"], None),
             (&["2001:db8::1"], Some("2001:db8::1")),
-            (&["203.0.113.9", "unknown"], None),
+            (&["unknown"], None),
             (&["203.0.113.9:443"], None),
             (&[""], None),
             (&[], None),
@@ -784,7 +866,7 @@ mod tests {
             for v in *edge {
                 h.append("cf-connecting-ip", HeaderValue::from_str(v).unwrap());
             }
-            take_edge_address(&mut h);
+            assert_eq!(take_edge_address(&mut h), want.is_some(), "{edge:?}");
             assert_eq!(
                 forwarded_ip(&h).map(|a| a.to_string()).as_deref(),
                 *want,
@@ -792,6 +874,21 @@ mod tests {
             );
             assert!(h.get_all("x-forwarded-for").iter().count() <= 1);
         }
+    }
+
+    #[test]
+    fn a_source_has_its_count_and_an_ipv6_source_is_its_network() {
+        let sources = Sources::default();
+        let of = |a: &str| forwarded_address(&headers(&[a])).unwrap();
+        let first = of("203.0.113.9");
+        assert!((0..600).all(|_| sources.admit_at(first.clone(), 1_000)));
+        assert!(!sources.admit_at(first.clone(), 1_000));
+        assert!(sources.admit_at(of("203.0.113.10"), 1_000));
+        // A tenth of a second fills one request again.
+        assert!(sources.admit_at(first.clone(), 1_100));
+        assert!(!sources.admit_at(first, 1_100));
+        assert_eq!(of("2001:db8::1"), of("2001:db8::ffff:1"));
+        assert_ne!(of("2001:db8::1"), of("2001:db8:0:1::1"));
     }
 
     #[test]
