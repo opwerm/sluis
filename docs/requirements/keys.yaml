@@ -5095,7 +5095,7 @@ requirements:
       - {kind: integration-test, ref: "keys of the ring that the slots do not list are told and not revoked; those of another node are not told; a ring that cannot be read stops nothing"}
   - id: REQ-KEYS-360
     area: KEYS
-    statement: "key@ MUST keep the audit fact of a declaration in its state directory from before it takes the declaration until the audit transport has it, send what is kept at its start and at every reload under the same message id, and start also when that file is missing or damaged."
+    statement: "key@ MUST keep the audit fact of a declaration in its state directory from before it takes the declaration until the audit transport has it, send what is kept at its start and at every reload under the same message id, or, when the fact is too old for the transport, as a repair under a new message id whose original_id names the first one, and start also when that file is missing or damaged."
     rationale: "A stop between the steps, or a transport that is down, would else lose the fact of a withdrawal; one message id is stored once, so a repeat does no harm (ADR 0041)."
     level: MUST
     source: design-decision
@@ -5107,9 +5107,11 @@ requirements:
     issues: [1365]
     tests:
       - actors/key/internal/keyd/unsent_test.go
+      - actors/key/internal/keyd/unsent_age_test.go
       - actors/key/main_test.go
     verification:
       - {kind: integration-test, ref: "key@ is killed at each step: the fact arrives once, under one id; a transport that was down gets it later; a document taken again at each reload is one fact; a bad file is put aside and stops no start"}
+      - {kind: integration-test, ref: "a fact too old to be sent goes out once as a repair, written before it is sent; a file of an earlier release serves too; an unreadable record stays and holds nothing up"}
   - id: REQ-KEYS-361
     area: KEYS
     statement: "A rotation of a data key MUST name the highest generation, by 1024 at most above the one it made, that has an item in the store, in its answer, its audit fact and the log, and the command ends with exit code 6 and that number."

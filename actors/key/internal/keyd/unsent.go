@@ -14,12 +14,15 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"sluis.id/kits/go/audit"
 )
 
 // The audit fact of a declaration is not lost when key@ stops between the steps, or when the audit transport does not take it
 // (REQ-KEYS-360). key@ makes the message of the fact before it takes the declaration, and keeps it in a file of its state directory until the
 // transport has it. Every reload sends what is still there, unchanged and under the same message id: the writer of the audit log stores one id
-// once, so a message that was sent already does no harm.
+// once, so a message that was sent already does no harm. One that is too old to be sent is made again as a repair, under a new id
+// that names the old one (repair.go).
 //
 // The file is a help and never a condition. One that is missing, damaged or not key@'s own is logged and ignored, and one that cannot be
 // written leaves the fact as it was before there was a file: it is sent once, and counted when it is lost. Nothing in store@ makes key@
@@ -114,10 +117,20 @@ func (s *Server) sendFact(ctx context.Context, kept keptFact, t, r tally, event 
 	if kept.fresh || !slices.Equal(f.Pending, pending) {
 		ev := event(t, r)
 		ev.MessageID, ev.Blocking = f.ID, true
+		if old, err := eventOf(f.Record); err == nil {
+			ev.OriginalID = old.OriginalID // a fact that is a repair stays one
+		}
 		id, record, err := s.cfg.Auditor.Prepare(ctx, ev)
+		repaired := false
 		if err != nil { // the id is too old for a record of now: the fact gets another one
 			ev.MessageID = ""
 			id, record, err = s.cfg.Auditor.Prepare(ctx, ev)
+			// A fact that waited past what the library sends is a repair of the message that it had (repair.go).
+			if err == nil && ev.OriginalID == "" && tooOldFor(f.ID, id) {
+				ev.OriginalID = f.ID
+				id, record, err = s.cfg.Auditor.Prepare(ctx, ev)
+				repaired = true
+			}
 		}
 		if err != nil {
 			if kept.fresh {
@@ -125,22 +138,37 @@ func (s *Server) sendFact(ctx context.Context, kept keptFact, t, r tally, event 
 			}
 			return s.auditBlocking(ctx, ev)
 		}
+		old := f.ID
 		f.ID, f.Record, f.Written, f.Pending = id, record, slices.Concat(t.written, prefixed(stickyRecipient, r.written)), pending
 		next := slices.Clone(d.unsent)
 		next[i] = f
 		if err := s.saveUnsent(next); err != nil {
-			d.unsent = next
 			slog.Warn("the file of the audit facts that wait cannot be written", "err", err)
+			if repaired { // a repair is not sent before the file holds it
+				return err
+			}
+			d.unsent = next
+		}
+		if repaired {
+			logRepair(id, old)
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditTimeout)
 	defer cancel()
-	if err := s.cfg.Auditor.Send(ctx, f.ID, f.Record); err != nil {
+	sent, err := s.deliver(ctx, f)
+	if err != nil {
 		slog.Error("the audit fact of a declaration was not taken by the transport: key@ keeps it and sends it again at the next reload", "err", err)
 		return err
 	}
-	s.dropFact(f.ID)
+	s.dropFact(sent)
 	return nil
+}
+
+// tooOldFor says whether the message of the id old is too old to be sent at the time at which the id now was made.
+func tooOldFor(old, now string) bool {
+	was, ok1 := audit.ParseUUIDv7(old)
+	is, ok2 := audit.ParseUUIDv7(now)
+	return ok1 && ok2 && is-was > audit.OccurredAtMaxAge.Milliseconds()
 }
 
 // prefixed is the names as the sticky set has them.
@@ -196,14 +224,15 @@ func (s *Server) sendUnsent(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditTimeout)
 	defer cancel()
 	for _, f := range d.unsent {
-		if err := s.cfg.Auditor.Send(ctx, f.ID, f.Record); err != nil {
-			if _, dup := s.reported.LoadOrStore("unsent:"+f.ID, struct{}{}); !dup {
-				slog.Warn("the audit fact of a declaration still waits for the audit transport", "id", f.ID, "err", err)
+		sent, err := s.deliver(ctx, f)
+		if err != nil {
+			if _, dup := s.reported.LoadOrStore("unsent:"+sent, struct{}{}); !dup {
+				slog.Warn("the audit fact of a declaration still waits for the audit transport", "id", sent, "err", err)
 			}
 			continue
 		}
-		slog.Info("the audit fact of an earlier declaration was sent", "id", f.ID)
-		s.dropFact(f.ID)
+		slog.Info("the audit fact of an earlier declaration was sent", "id", sent)
+		s.dropFact(sent)
 	}
 }
 
@@ -247,6 +276,7 @@ func (s *Server) restoreUnsent() {
 			aside = path
 		}
 		slog.Error("the file of the audit facts that wait is ignored: the fact of an earlier declaration may be missing in the audit log. Look what it holds",
+			"alert", alertFactUnsent,
 			"file", aside, "err", err)
 	default:
 		s.declarations.unsent = facts
