@@ -45,9 +45,14 @@ var (
 // deliver sends a kept fact, with the lock held, as it is or, when its time does not serve, as a repair. It returns the id of the
 // message that the file holds for the fact now, which is the one to drop when err is nil.
 func (s *Server) deliver(ctx context.Context, f unsentFact) (string, error) {
-	if ev, err := eventOf(f.Record); err == nil && !ofTheLine(ev, f) {
-		s.stuck(f.ID, errOtherFact)
-		return f.ID, errOtherFact
+	// Only the fact of a declaration that is the one of its line is sent: any other record stays in the file.
+	ev, err := eventOf(f.Record)
+	if err == nil && !ofTheLine(ev, f) {
+		err = errOtherFact
+	}
+	if err != nil {
+		s.stuck(f.ID, err)
+		return f.ID, err
 	}
 	synced := s.clockSynced()
 	if !synced || !s.ahead(f.ID) {
@@ -58,7 +63,7 @@ func (s *Server) deliver(ctx context.Context, f unsentFact) (string, error) {
 	}
 	var next unsentFact
 	var original string
-	err := errClockNotSynced
+	err = errClockNotSynced
 	if synced {
 		if next, original, err = s.repair(ctx, f); err == nil {
 			err = s.replaceUnsent(f.ID, next)
@@ -68,7 +73,7 @@ func (s *Server) deliver(ctx context.Context, f unsentFact) (string, error) {
 		s.stuck(f.ID, err)
 		return f.ID, fmt.Errorf("the fact cannot be made again: %w", err)
 	}
-	logRepair(next.ID, original)
+	logRepair(next.ID, original, f.ID)
 	return next.ID, s.cfg.Auditor.Send(ctx, next.ID, next.Record)
 }
 
@@ -92,8 +97,13 @@ func (s *Server) earlier(id string) bool {
 	return ok && at < s.now().UnixMilli()
 }
 
-func logRepair(id, original string) {
-	slog.Warn("the time of an audit fact did not serve, and it is made again as a repair", "alert", alertFactRepaired, "id", id, "original_id", original)
+// logRepair says that the message replaced was made again as id. A repair that cannot name an original says which it replaced.
+func logRepair(id, original, replaced string) {
+	attrs := []any{"alert", alertFactRepaired, "id", id, "original_id", original}
+	if original == "" {
+		attrs = append(attrs, "replaced_id", replaced)
+	}
+	slog.Warn("the time of an audit fact did not serve, and it is made again as a repair", attrs...)
 }
 
 // repair makes the repair of a kept fact from the bytes that the file holds, so that a file of an earlier release serves too.
