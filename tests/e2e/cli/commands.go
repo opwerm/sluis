@@ -102,6 +102,7 @@ var firstVersion = map[string]coverage{
 	}},
 	"node unlock":              {Step: "node", Attested: []attestation{{Req: "REQ-KEYS-086", Needle: "sluis node unlock"}}},
 	"node status":              {Step: "node", Attested: []attestation{{Req: "REQ-DEPLOY-045", Needle: "sluis node status"}}},
+	"node can-serve":           {Step: "node"},
 	"key revoke --kid":         {Step: "key revoke"},
 	"key revoke --declaration": {Step: "key revoke"},
 	"key revoke --node":        {Step: "key revoke"},

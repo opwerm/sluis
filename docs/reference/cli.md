@@ -50,6 +50,7 @@ The CLI owns no mechanics that a neighbour owns. The card driver behind `sluis n
 | `sluis audit verify DIR --key VKEY` | The files of a tiled audit log in `DIR`, or of [a copy of one](/reference/backup-archive/#the-copy-of-the-audit-log), which has no `checkpoint` | Nothing | 0, 1, 2, 3 |
 | `sluis node unlock NODE [--socket PATH] [--secret-fd N]` | The PIN, from standard input or the descriptor; the card driver's status | The PIN into the locked card driver of the node it runs on | 0, 1, 2, 3 |
 | `sluis node status NODE [--socket PATH]` | The card driver's status: whether it holds the PIN | Nothing | 0, 1, 2, 3 |
+| `sluis node can-serve NODE [--socket PATH] [--key-socket PATH] [--entry-socket PATH] [--entry-user USER] [--key-set]` | The state of the units, the card driver's and key@'s status, `entry`'s health | Nothing; with `--key-set`, `entry`'s audit record of the call | 0, 1, 2, 3 |
 | `sluis key revoke --kid KID --reason REASON [--out FILE]` | Nothing | A key revocation declaration, to `FILE` or standard output | 0, 2 |
 | `sluis key revoke --declaration FILE [--socket PATH] [--issuer URL] [--entry-socket PATH] [--wait DURATION]` | The declaration; the issuer's discovery document and key set, and `entry`'s | The revocations, through key@ on the node it runs on, and whether the keys left the key sets | 0, 1, 2, 3, 5 |
 | `sluis key revoke --node NODE --reason REASON [--confirm-node NODE] [--even-if-keys-are-lost] [--kid KID ...] [--out FILE] [--socket PATH] [--issuer URL] [--entry-socket PATH] [--wait DURATION]` | The KeyPlan and the data key wraps, through key@ on the node it runs on; the issuer's discovery document and key set, and `entry`'s | The revocations of the node's keys and of its pair, through key@; the declaration to `FILE` | 0, 1, 2, 3, 5 |
@@ -71,6 +72,7 @@ Every row has a test in CI against the local installation that `just local-up` s
 | `login`, `token`, `logout` | `just local-person-smoke`, against the upstream identity provider's sign-in; after `logout` the refresh token is refused | |
 | `audit verify` | `just local-smoke` and `just local-person-smoke` verify the log of the run, and the first also refuses a copy with every entry bundle changed | |
 | `node unlock`, `node status` | `just local-cli-smoke`: where no card driver runs, the commands fail and claim no state, and `unlock` sends no PIN it was not given | [REQ-KEYS-086](/requirements/keys/#REQ-KEYS-086), [REQ-DEPLOY-045](/requirements/deploy/#REQ-DEPLOY-045) |
+| `node can-serve` | `just local-cli-smoke`: where no unit of a node runs, the answer is never yes. `go test`: against stand-ins for systemd, the card driver, key@ and `entry`, each failing part and a part that hangs | |
 | `key revoke --kid`, `--declaration`, `--check` | `just local-cli-smoke`: the declaration is delivered for a key that does not exist (revoked, audited, absent from the public key set), delivered again as `already revoked`, and `--check` as the forwarder's user confirms it absent from both key sets and exits 5 for a key the installation publishes | |
 | `key revoke --node` | `just local-cli-smoke`: key@ of the installation refuses a node that its KeyPlan does not have, and nothing is delivered. `go test`: the command against a stand-in for key@, and the call against key@ with three nodes: the declaration, each check, a delivery that stops half way | [REQ-KEYS-349](/requirements/keys/#REQ-KEYS-349), [REQ-KEYS-352](/requirements/keys/#REQ-KEYS-352) |
 | `key rotate` | `just local-kv-smoke`: as root in a container of the installation, a new generation of the key of the store `dev`; `sluis kv rewrap` then moves its values. `go test`: against a stand-in for key@, and the call against key@ with two nodes and against `kv`; each `--purpose` against key@ with two nodes | [REQ-KV-034](/requirements/kv/#REQ-KV-034) |
@@ -183,6 +185,30 @@ A board starts locked: the card driver has no PIN. The PIN rules, the locked sta
 - **`NODE` must be the node the driver serves.** A different name exits 3 with the reason `node` and prints no state.
 - **A driver that cannot be asked is a failure** (exit 1), never `locked` or `unlocked`.
 - **`--socket PATH`** names the admin socket, as for `unlock`.
+
+### `sluis node can-serve`
+
+`sluis node can-serve NODE --boundary B` says by its exit code whether the node it runs on can serve sign-ins now, for a watchdog that takes the node out of service. It is a command of its own and not a flag of `node status`, because its exit codes mean something else: there, 3 is a refusal and never says that a node is locked.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | It can serve: every check below passed. |
+| 3 | It cannot serve: a check failed, or an actor did not answer in time. `reasons` names the checks: `units`, `locked`, `card`, `keys`, `entry` or `key_set`. |
+| 1 | It could not find out: systemd could not be asked, the command may not open a socket, or `NODE` is not the node of the card driver. A check that failed outweighs one that could not be asked: the code is then 3. |
+| 2 | Usage error. |
+
+It prints one line on standard output; with `--output json`, `checks` lists `units`, `card`, `keys`, `entry` and, with `--key-set`, `key-set`, each `ok`, `fail` or `not-run`. All checks run side by side and the command ends within 5 seconds, also when an actor hangs. It changes nothing and prints no PIN, key or key id.
+
+| Check | What it asks | Audit record |
+|---|---|---|
+| `units` | `systemctl is-active` on `sluis-entry`, `-session`, `-signer`, `-policy`, `-exchange`, `-adapter-upstream-oidc`, `-store`, `-key`, the two `-drv-store-rqlite-*`, `-drv-store-credential` and `-drv-writer-spool` of the boundary | none |
+| `card` | The status of the card driver, as `node status`: the node is unlocked. Not needed where key@ holds its keys in software | none |
+| `keys` | The status of key@, as `key status`. key@ lists the certificates with a linearizable read, which the store answers only with a leader, and asks its key driver what it is. Nothing is signed | none |
+| `entry` | `GET /healthz` on `entry`'s socket | none while it is answered |
+| `key-set` | Only with `--key-set`: `GET /jwks` on the same socket, which must list a key | **one for each call**, so a watchdog that asks every few seconds leaves it out |
+
+- **It runs on the node, as root.** The admin sockets of the card driver and key@ serve root only, and `entry` serves only its caller's user, so the command connects to `entry`'s socket as that user (`--entry-user`, by default `sluis-harness-forwarder-B`) on one thread and stays root for the rest. A wrong user is refused by `entry`, and `entry` audits each such refusal.
+- **`--entry-socket PATH`** and **`--entry-user USER`** name another socket of `entry` and its caller; **`--key-socket PATH`** names key@'s admin socket, and **`--socket PATH`** the card driver's.
 
 ### `sluis key revoke`
 
@@ -760,7 +786,7 @@ And these where they apply:
 | Member | Commands | Meaning |
 |---|---|---|
 | `version`, `commit` | `version` | The release version and the commit. |
-| `checks` | `config check`, `config explain`, `doctor` | A list of `{ "name", "result", "path" }`; `result` is `ok`, `warn`, `fail` or `not-run`, and `path` names the field a check is about. `doctor` adds `note`, a sentence about what it found; `config check` adds `rule` to a failed line. |
+| `checks` | `config check`, `config explain`, `doctor`, `node can-serve` | A list of `{ "name", "result", "path" }`; `result` is `ok`, `warn`, `fail` or `not-run`, and `path` names the field a check is about. `doctor` adds `note`, a sentence about what it found; `config check` adds `rule` to a failed line, and `node can-serve` adds `note`. |
 | `fields` | `config explain` | A list of `{ "path", "value", "class", "layer", "version", "source", "checks" }`, with `"secret": true` when the value is a credential's reference and `"digest": true` when it is a digest ([`explain`](#sluis-config-check-and-explain)). |
 | `keys` | `key request`, `key status` | A list of `{ "purpose", "boundary", "store", "slot", "fingerprint", "certificate", "not_after", "days_left", "level" }`; `certificate` is `installed` or `none` (`key status`); `level` is `none`, `notice`, `alert` or `critical`. |
 | `requests` | `key request` | A list of `{ "stem", "kind", "files": [{ "path", "sha256" }] }`. |
