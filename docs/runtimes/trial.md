@@ -19,22 +19,25 @@ Take `v0.1.0-alpha.2` or newer.
 ## What you need
 
 - A Linux computer and a browser on it: Firefox, Chrome or Chromium. The trial was tried on x86-64 only. The images are made for arm64 too, but nobody has tried the trial there yet.
-- [Docker Engine](https://docs.docker.com/engine/install/), **version 28 or newer**, with its [Compose plugin](https://docs.docker.com/compose/install/linux/), version 2.25 or newer, that your user may use. `up` refuses an older Engine: [before 28.0.0](https://docs.docker.com/engine/network/port-publishing/), computers on the same network segment can reach a port that is published on `127.0.0.1`. `docker version` shows the version under **Server**.
+- [Docker Engine](https://docs.docker.com/engine/install/), **version 28 or newer**, with its [Compose plugin](https://docs.docker.com/compose/install/linux/), version 2.25 or newer. Your user must be able to use it without `sudo`: Docker's [post-installation step](https://docs.docker.com/engine/install/linux-postinstall/) adds you to the group `docker`; sign out and in again afterwards. Members of that group have the rights of root. `up` refuses an older Engine: [before 28.0.0](https://docs.docker.com/engine/network/port-publishing/), computers on the same network segment can reach a port that is published on `127.0.0.1`. `docker version` shows the version under **Server**.
 - `openssl`, which most Linux systems have. The other tools are the ones every Linux has.
 
-Nothing is built and nothing is installed on the computer. The first start downloads about 450 MB of images, so it needs the network, and the images take about 1.5 GB of disk space. `up` says which image it is at, and while it waits, how many parts are ready. Every start then takes one to three minutes, also when there is nothing to download. On a test machine, the running trial and the system under it used 2.0 GB of memory together; the test identity provider took about 620 MB of it.
+Nothing is built and nothing is installed on the computer. The first start downloads about 450 MB of images, so it needs the network, and the images take about 1.3 GB of disk space. `up` says which image it is at, and while it waits, how many parts are ready. On a test machine on 1 January 2027, the first start took three to four minutes, and a start after `down` under two. The running trial and the system under it used 2.0 to 2.2 GB of memory together; the test identity provider took about 750 MB of it.
 
 ## Start
 
-From the [releases page](https://github.com/opwerm/sluis/releases), take `sluis-trial_<version>.tar.gz` and `SHA256SUMS` of the same release. Check the file, unpack it and start:
+This downloads the two files of version `0.1.0-alpha.2`, checks the archive, unpacks it and starts the trial:
 
 ```sh
-# Example: <version> is the version of the release
-sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf sluis-trial_<version>.tar.gz
-cd sluis-trial_<version>
+curl -fLO https://github.com/opwerm/sluis/releases/download/v0.1.0-alpha.2/sluis-trial_0.1.0-alpha.2.tar.gz &&
+curl -fLO https://github.com/opwerm/sluis/releases/download/v0.1.0-alpha.2/SHA256SUMS &&
+sha256sum --check --ignore-missing SHA256SUMS &&
+tar -xzf sluis-trial_0.1.0-alpha.2.tar.gz &&
+cd sluis-trial_0.1.0-alpha.2 &&
 ./sluis-trial up
 ```
+
+For another version, take `sluis-trial_<version>.tar.gz` and `SHA256SUMS` of the same release from the [releases page](https://github.com/opwerm/sluis/releases). A release has about 300 files, and the list on the page is long.
 
 The releases are not signed yet. `SHA256SUMS` shows that the download is whole, and that the file is the one that the release page lists. It does not prove who made the release.
 

@@ -128,6 +128,15 @@ docker run -d --name other-keycloak -p 172.17.0.1:9280:8080 \
 
 `172.17.0.1` is the address of this computer on Docker's default network (`docker network inspect bridge` shows yours). The computer reaches it, and its containers do unless a firewall on the computer stops them; on a computer with `ufw` active they could not, and Keycloak then does not accept the discovery address. It is not `127.0.0.1`: [Docker's documentation](https://docs.docker.com/engine/network/port-publishing/) says that other computers on your network can reach such an address too, if they send their traffic for it through your computer. This Keycloak speaks plain HTTP, so do this only on a network you trust, make a user with no real data in it, and remove it when you are done: `docker rm -f -v other-keycloak`. Its admin console is at `http://172.17.0.1:9280/admin/`.
 
+In the second Keycloak, make a realm and a user first (a realm is its own set of users and clients):
+
+1. Open `http://172.17.0.1:9280/admin/` and sign in as `admin` with the password that the first command above printed.
+2. Choose **Manage realms**, then **Create realm**. **Realm name**: `other`. Choose **Create**.
+3. With `other` as the current realm, open **Users** and choose **Create new user** (or **Add user**). Fill in a made-up **Username**, **Email**, **First name** and **Last name**, and choose **Create**.
+4. On the **Credentials** tab of that user, choose **Set password**. Turn **Temporary** off and save.
+
+In the steps below, `<your realm>` is then `other`.
+
 **Redirect address:** `http://127.0.0.1:9180/realms/sluis-test/broker/keycloak/endpoint`
 
 The same fields work for another OpenID Connect provider.
@@ -193,7 +202,7 @@ It stays over `down` and `up`. To take it back:
 ./sluis-trial disallow <ID>
 ```
 
-A sign-in that the account has open may keep working until it ends. The ID stays the same as long as the trial's data does.
+A console that the account has open loses the rights too: it shows "Needs an operator" and "You may not do this, or there is no such person", with no **Sign out** button. Close that private window. The ID stays the same as long as the trial's data does.
 
 ## Remove your secrets
 
@@ -204,3 +213,5 @@ The client secret of your provider is in the database of the trial's Keycloak, i
 ```
 
 Then delete the client or application that you made at your provider.
+
+If you started the second Keycloak and keep the trial, remove both: run `docker rm -f -v other-keycloak`, and in the trial's Keycloak delete the provider under **Identity providers**. Until you delete it, its button stays on the sign-in page.
