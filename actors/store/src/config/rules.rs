@@ -793,6 +793,9 @@ fn boundary(b: &pb::Boundary) -> F {
     if !b.console_client.is_empty() && !valid_part(&b.console_client) {
         return no("console_client", "is not a client id");
     }
+    if !matches!(b.edge.as_str(), "" | "cloudflare" | "forwarder") {
+        return no("edge", "is not cloudflare or forwarder");
+    }
     if b.agent_sessions_per_client > AGENT_SESSIONS_MAX {
         return no(
             "agent_sessions_per_client",

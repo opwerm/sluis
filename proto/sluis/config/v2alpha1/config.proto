@@ -54,6 +54,10 @@ message Boundary {
   // host, which is not the issuer's and has no address of another client. `session` gives this client no token, only the cookie of
   // the console, and asks more of its operators than of any other client's. Empty, which is the default: there is no console.
   string console_client = 14 [(buf.validate.field).string.pattern = "^$|^[a-z0-9._-]{1,128}$"];
+  // What stands in front of the boundary (0061). "cloudflare": `entry` has a second socket for the edge connector, which serves
+  // the routes that may be reached from the internet and takes the client address from CF-Connecting-IP. "forwarder", and
+  // empty, which is the default: no such socket. `entry` reads it when it starts.
+  string edge = 15 [(buf.validate.field).string = {in: ["", "cloudflare", "forwarder"]}];
 }
 
 // KeyPlan is the kind KeyPlan: which keys exist and where they live; id "default".

@@ -74,6 +74,7 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("Boundary", "token_certificate", Show),
     ("Boundary", "device_verification_client", Show),
     ("Boundary", "console_client", Show),
+    ("Boundary", "edge", Show),
     ("KeyPlan", "purposes[].purpose", Show),
     ("KeyPlan", "purposes[].algorithm", Show),
     ("KeyPlan", "purposes[].slot", Show),

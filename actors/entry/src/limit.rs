@@ -31,7 +31,7 @@ use std::sync::Mutex as StdMutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
-use http::HeaderMap;
+use http::{HeaderMap, HeaderValue};
 use sluis_kit::{Client, dial};
 use sluis_proto::sluis::config::v2alpha1::InstallationClient;
 use sluis_proto::sluis::key::v2alpha1::{KeyServiceClient, MacRequest};
@@ -516,11 +516,33 @@ pub(crate) fn forwarded_ip(h: &HeaderMap) -> Option<IpAddr> {
         .flat_map(|v| v.split(','))
         .map(str::trim)
         .rfind(|s| !s.is_empty())?;
-    let text = last
+    ip_of(last)
+}
+
+fn ip_of(text: &str) -> Option<IpAddr> {
+    let text = text
         .strip_prefix('[')
         .and_then(|r| r.strip_suffix(']'))
-        .unwrap_or(last);
+        .unwrap_or(text);
     Some(text.parse::<IpAddr>().ok()?.to_canonical())
+}
+
+/// Makes the headers of a request of the outside socket say the client's address as everything here reads it (ADR 0061): what
+/// the request holds in `X-Forwarded-For` is the visitor's own and is removed, and the address of `CF-Connecting-IP`, which
+/// the edge wrote, takes its place. Of several such headers the last counts. With none that is an address the request has no
+/// source address, and is counted against its client only (ADR 0036).
+pub(crate) fn take_edge_address(h: &mut HeaderMap) {
+    let address = h
+        .get_all("cf-connecting-ip")
+        .iter()
+        .next_back()
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.rsplit(',').next())
+        .and_then(|v| ip_of(v.trim()));
+    h.remove("x-forwarded-for");
+    if let Some(v) = address.and_then(|a| HeaderValue::from_str(&a.to_string()).ok()) {
+        h.insert("x-forwarded-for", v);
+    }
 }
 
 /// The bytes that stand for the source address ([`forwarded_ip`]) in the keyed hash. A tag byte names the family, so no IPv4
@@ -741,6 +763,34 @@ mod tests {
             "999.1.1.1",
         ] {
             assert_eq!(forwarded_address(&headers(&[bad])), None, "{bad:?}");
+        }
+    }
+
+    /// On the outside socket the address is what the edge wrote, and nothing a visitor wrote in `X-Forwarded-For` is left.
+    #[test]
+    fn the_address_of_the_edge_replaces_what_the_request_says_of_itself() {
+        let cases: &[(&[&str], Option<&str>)] = &[
+            (&["203.0.113.9"], Some("203.0.113.9")),
+            (&["198.51.100.1", "203.0.113.9"], Some("203.0.113.9")),
+            (&["198.51.100.1, 203.0.113.9"], Some("203.0.113.9")),
+            (&["2001:db8::1"], Some("2001:db8::1")),
+            (&["203.0.113.9", "unknown"], None),
+            (&["203.0.113.9:443"], None),
+            (&[""], None),
+            (&[], None),
+        ];
+        for (edge, want) in cases {
+            let mut h = headers(&["192.0.2.66", "192.0.2.67"]);
+            for v in *edge {
+                h.append("cf-connecting-ip", HeaderValue::from_str(v).unwrap());
+            }
+            take_edge_address(&mut h);
+            assert_eq!(
+                forwarded_ip(&h).map(|a| a.to_string()).as_deref(),
+                *want,
+                "{edge:?}"
+            );
+            assert!(h.get_all("x-forwarded-for").iter().count() <= 1);
         }
     }
 

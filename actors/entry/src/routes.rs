@@ -19,6 +19,25 @@ pub(crate) enum Door {
     HomeOnly,
 }
 
+/// The socket a request came in on. Each admits one peer and reads the client's address from one header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Socket {
+    /// `<boundary>.sock` and the sockets of the other fronts: the forwarder's, which serves every row.
+    Forwarder,
+    /// `<boundary>-outside.sock`: the edge connector's, which serves the rows of [`Door::Outside`] alone.
+    Outside,
+}
+
+impl Socket {
+    /// The registry name of the one peer the socket admits, which is the caller of its audit records.
+    pub(crate) const fn caller(self) -> &'static str {
+        match self {
+            Self::Forwarder => "harness-forwarder",
+            Self::Outside => "edge-connector",
+        }
+    }
+}
+
 /// The paths of a row.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Pattern {
@@ -60,8 +79,6 @@ pub(crate) struct Row {
     pub allow: &'static str,
     /// The route as the audit record names it: `entry.<name>` of docs/architecture/audit-actions.yaml.
     pub name: &'static str,
-    // One socket serves everything as yet, so only a test reads it.
-    #[cfg_attr(not(test), expect(dead_code))]
     pub door: Door,
 }
 
@@ -106,8 +123,7 @@ routes! {
     Authorize: IDENTITY, Exact("/authorize"), [GET, POST] "GET, POST", route: "authorize", Outside;
     Callback: IDENTITY, Exact("/callback"), [GET] "GET", route: "callback", Outside;
     // The two routes that add a passkey are served at home only. A passkey belongs to the name of the site, so a person who
-    // is away cannot add one; opening these two to one person for a short time is where that would be built, in
-    // `Route::find`.
+    // is away cannot add one. Opening these two to one person for a short time would be built in `Route::find`.
     PasskeysAdd: IDENTITY, Exact("/passkeys/add"), [GET] "GET", route: "passkeys_add", HomeOnly;
     PasskeysRegister: IDENTITY, Exact("/passkeys/register"), [POST] "POST", route: "passkeys_register", HomeOnly;
     // A sign-in with a passkey that exists, a step of `/authorize`.
@@ -136,12 +152,17 @@ routes! {
 }
 
 impl Route {
-    /// The route of `path` on `front`: the first row that takes it. `None` is a path that no front serves.
-    pub(crate) fn find(front: Front, path: &str) -> Option<Self> {
-        Self::ALL.iter().copied().find(|r| {
+    /// The route of `path` on `front` as `socket` serves it: the first row that takes the path. `None` is a path that this
+    /// socket does not serve, which is answered alike whether another socket serves it or none does.
+    pub(crate) fn find(socket: Socket, front: Front, path: &str) -> Option<Self> {
+        let route = Self::ALL.iter().copied().find(|r| {
             let row = r.row();
             row.front.is_none_or(|f| f == front) && row.path.matches(path)
-        })
+        })?;
+        match (socket, route.row().door) {
+            (Socket::Forwarder, _) | (Socket::Outside, Door::Outside) => Some(route),
+            (Socket::Outside, Door::HomeOnly) => None,
+        }
     }
 }
 

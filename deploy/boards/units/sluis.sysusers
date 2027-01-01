@@ -10,6 +10,7 @@ g sluis-console-dev 61002
 g sluis-store-dev 61012
 g sluis-keyc-000-dev 61700
 g sluis-adapter-github-dev 61010
+g sluis-edge-connector-dev 61029
 g sluis-exchange-dev 61003
 g sluis-key-dev 61014
 g sluis-kv-dev 61032

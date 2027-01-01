@@ -1066,6 +1066,47 @@ fn a_recovery_key_that_no_data_key_is_wrapped_for_is_a_warning_outside_productio
     assert!(warnings(&checks).is_empty(), "{all}");
 }
 
+/// A production boundary that declares no edge is warned, whatever else the set says; one that names either edge is not, and
+/// nor is a boundary that is not production. A value that is no edge is refused.
+///
+/// verifies: REQ-SEC-025
+#[test]
+fn a_production_boundary_that_declares_no_edge_is_a_warning() {
+    let warnings = |checks: &[Value]| -> Vec<String> {
+        checks
+            .iter()
+            .filter(|c| c["name"] == "edge")
+            .map(|c| format!("{} {}", c["result"], c["path"]))
+            .collect()
+    };
+    let warned = ["\"warn\" \"Boundary.default.edge\"".to_owned()];
+    for (environment, edge, want) in [
+        ("development", None, &[][..]),
+        ("production", None, &warned[..]),
+        ("production", Some("cloudflare"), &[][..]),
+        ("production", Some("forwarder"), &[][..]),
+    ] {
+        let e = env();
+        // A production set has no http issuer.
+        e.edit("upstream", |v| {
+            v["workforce"]["issuer"] = "https://idp.example.com".into();
+        });
+        e.edit("boundary", |v| {
+            v["default"]["environment"] = environment.into();
+            if let Some(edge) = edge {
+                v["default"]["edge"] = edge.into();
+            }
+        });
+        let (code, checks, all) = run(&e.bootstrap(), e.docs.path());
+        assert_eq!(code, Some(0), "{environment} {edge:?}: {all}");
+        assert_eq!(warnings(&checks), want, "{environment} {edge:?}: {all}");
+    }
+    let e = env();
+    e.edit("boundary", |v| v["default"]["edge"] = "nginx".into());
+    let (code, _, all) = run(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(3), "{all}");
+}
+
 /// The joined public pair of a test vector.
 fn a_pair() -> Vec<u8> {
     let vectors: Value = serde_json::from_str(include_str!(

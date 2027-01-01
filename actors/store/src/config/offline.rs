@@ -45,6 +45,8 @@ pub const CLIENT_CLASS: &str = "client-class";
 pub const RESOURCE_SCOPES: &str = "resource-scopes";
 /// The check that reports the limits of agent sessions, in a set with an agent client.
 pub const AGENT_LIMITS: &str = "agent-limits";
+/// The warning of a production `Boundary` that declares no edge.
+pub const EDGE: &str = "edge";
 /// The check that reports which upstreams an agent client can sign a person in through, and warns when there is none.
 pub const AGENT_LEAVERS: &str = "agent-leavers";
 
@@ -208,6 +210,7 @@ pub fn load_dir(path: &Path, b: &Bootstrap, keep: bool) -> (Vec<Check>, Vec<Docu
             out.extend(client_agents(&docs));
             out.extend(agent_settings(&docs));
             out.extend(recovery_warning(&docs));
+            out.extend(edge_warning(&docs));
             out.extend(lock_mode(&docs));
             out.push(Check::ok("set", ""));
             (out, if keep { docs } else { Vec::new() })
@@ -261,6 +264,19 @@ fn recovery_warning(docs: &[Document]) -> Option<Check> {
         &format!("BackupPlan.default.recipients[{i}].public_key"),
         super::rules::UNWRAPPED_RECOVERY,
     ))
+}
+
+/// The warning of a production `Boundary` that declares no `edge` (ADR 0061, REQ-SEC-025). It reads that field and no other
+/// besides the environment: a declared `forwarder` is an answer and warns of nothing.
+fn edge_warning(docs: &[Document]) -> Option<Check> {
+    let b = item::<pb::Boundary>(docs, "Boundary")?;
+    (b.environment == "production" && b.edge.is_empty()).then(|| {
+        Check::warn(
+            EDGE,
+            "Boundary.default.edge",
+            "a production installation declares no edge: nothing is said of what stands between it and the internet",
+        )
+    })
 }
 
 /// The lock mode of the logs' blob, as the `AuditLog` document declares it, for a set that declares one: the report of

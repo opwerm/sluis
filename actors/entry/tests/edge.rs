@@ -1296,6 +1296,7 @@ fn config(socket: &Path, sockets: &Sockets, mode: u32) -> Config {
         socket: socket.to_path_buf(),
         socket_mode: mode,
         socket_gid: None,
+        outside: None,
         sockets: sockets.clone(),
         release: "0.0.0-test".into(),
         bundle: None,

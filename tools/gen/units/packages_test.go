@@ -206,7 +206,7 @@ func TestEveryDeclarationOfAGroupIsIdenticalAndAUserIsMadeByOnePackage(t *testin
 			all[n] = num
 		}
 	}
-	for _, name := range append(registryNames(), forwarder) {
+	for _, name := range append(registryNames(), forwarder, connector) {
 		uid, ok := registry.UID(name, dev.UIDBlock)
 		if !ok {
 			t.Fatalf("%s has no uid", name)
@@ -544,7 +544,7 @@ func TestIndexNamesFilesThatExist(t *testing.T) {
 		t.Fatalf("only %d rows", rows)
 	}
 	// The harness piece is a file of its own, and the package names are the file names.
-	for _, want := range []string{"sluis-harness-forwarder.sysusers", "sluis.tmpfiles", "sluis-node.sysusers"} {
+	for _, want := range []string{"sluis-harness-forwarder.sysusers", "sluis-edge-connector.sysusers", "sluis.tmpfiles", "sluis-node.sysusers"} {
 		if _, ok := files[want]; !ok {
 			t.Errorf("no %s", want)
 		}
@@ -593,6 +593,36 @@ func TestTheForwardersGroupIsDeclaredByThePackageThatJoinsIt(t *testing.T) {
 	}
 	if joiners != 3 {
 		t.Errorf("%d entry units join the forwarder's group, want 3", joiners)
+	}
+}
+
+// The edge connector's group is declared as the forwarder's is: its own file makes the user, and the package that holds entry
+// declares the group with the same number, so that entry starts on a host with no connector installed (ADR 0061).
+func TestTheConnectorsGroupIsDeclaredByThePackageThatJoinsIt(t *testing.T) {
+	files := generate(t)
+	group := userOf(connector, "dev")
+	uid, _ := registry.UID(connector, dev.UIDBlock)
+	if pkg := packageOf(connector); pkg != "" {
+		t.Errorf("the connector is the edge's and is in no package, not %q", pkg)
+	}
+	users, groups := 0, 0
+	for _, stem := range packageStems(files) {
+		u, g := sysusersDecls(files[stem+".sysusers"])
+		if _, ok := u[group]; ok {
+			users++
+			if stem != unitStem(connector) {
+				t.Errorf("%s makes the user %s", stem, group)
+			}
+		}
+		if num, ok := g[group]; ok {
+			groups++
+			if num != strconv.FormatUint(uint64(uid), 10) {
+				t.Errorf("%s declares %s as %s, the plan says %d", stem, group, num, uid)
+			}
+		}
+	}
+	if users != 1 || groups != 2 {
+		t.Errorf("%d files make the user and %d declare the group, want the connector's and the package of entry", users, groups)
 	}
 }
 

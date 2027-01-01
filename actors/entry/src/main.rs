@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, bail};
 use clap::Arg;
-use entry::{Config, Front, Sockets};
+use entry::{Config, Front, Outside, Sockets};
 use sluis_kit::cli::{self, Commands, Flags, Refused, shutdown_signal};
 
 struct Entry;
@@ -46,6 +46,15 @@ fn config(f: &Flags) -> anyhow::Result<Config> {
         .map(|g| g.parse::<u32>())
         .transpose()
         .context("--socket-gid: a numeric group id")?;
+    let outside = f
+        .matches
+        .get_one::<String>("outside-socket-gid")
+        .map(|g| g.parse::<u32>())
+        .transpose()
+        .context("--outside-socket-gid: a numeric group id")?
+        .map(|g| Outside {
+            socket_gid: Some(g),
+        });
     let sockets = Sockets::under(&run_dir, &boundary);
     let bundle = f
         .matches
@@ -60,6 +69,7 @@ fn config(f: &Flags) -> anyhow::Result<Config> {
         socket_gid: group,
         sockets,
         bundle,
+        outside,
         release: sluis_version::VERSION.to_owned(),
     })
 }
@@ -124,6 +134,13 @@ fn main() {
                 .value_name("GID")
                 .global(true)
                 .help("The group of the listening socket, the forwarder's (not 0)"),
+        )
+        .arg(
+            Arg::new("outside-socket-gid")
+                .long("outside-socket-gid")
+                .value_name("GID")
+                .global(true)
+                .help("The group of <boundary>-outside.sock, the edge connector's (not 0). The identity front makes that socket when the Boundary declares edge: cloudflare"),
         )
     })
 }

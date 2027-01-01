@@ -320,6 +320,8 @@ type actorSpec struct {
 	NoSocket bool // the actor has no --socket (key@ serves one socket per caller below --run-dir)
 	// Args are the actor's own flags; %i is the boundary, %H the host's name.
 	Args []string
+	// IdentityArgs follow Args on the command line of the actor's own unit, and no other front of the same executable has them.
+	IdentityArgs []string
 	// Credentials are systemd credentials the unit loads: the source file is LoadRoot/<boundary>/<stem>/<name>.
 	Credentials []string
 	// Joins are registry names whose group the unit joins although the call graph does not say so.
@@ -366,6 +368,11 @@ const configDir = "/etc/sluis/config/%i"
 // forwarder is the registry name of the edge's reverse proxy, the only caller of entry's listener. It is a harness piece,
 // not an actor: it has a uid and a group (the generator makes them) and no unit here.
 const forwarder = "harness-forwarder"
+
+// connector is the registry name of the edge's tunnel client, the only caller of the identity front's second listener,
+// <boundary>-outside.sock, which entry makes when the Boundary declares edge: cloudflare (ADR 0061). As the forwarder it has
+// a uid and a group and no unit here, and it is not part of sluis.
+const connector = "edge-connector"
 
 var actorSpecs = map[string]actorSpec{
 	// actors/key: the flags of actors/key/main.go. The run directory and the per-caller directories below it are made by
@@ -427,11 +434,13 @@ var actorSpecs = map[string]actorSpec{
 	"session": {AdminDir: true, Args: []string{"--admin-socket", "/run/sluis/session/%i/admin.sock", "--node", "%H"}},
 	// actors/entry: the listener is /run/sluis/entry/<boundary>.sock (the default of --socket here), 0660 for the
 	// forwarder's group, which entry joins to be allowed to give the socket to it; --run-dir has the default /run/sluis.
-	// The console is called by the front of its own host (consoleFront), so the identity front cannot open its socket.
+	// The console is called by the front of its own host (consoleFront), so the identity front cannot open its socket. The
+	// identity front alone has a second listener, for the edge connector's group, when the Boundary declares the edge.
 	"entry": {
-		Args:       []string{"--socket-gid", uidRef(forwarder)},
-		Joins:      []string{forwarder},
-		OtherFront: []string{"console"},
+		Args:         []string{"--socket-gid", uidRef(forwarder)},
+		IdentityArgs: []string{"--outside-socket-gid", uidRef(connector)},
+		Joins:        []string{forwarder, connector},
+		OtherFront:   []string{"console"},
 	},
 	// actors/adapter-upstream-oidc: the sockets of store@, the transport and key@ have the defaults of the plan. It holds
 	// no credential: the client secret of an Upstream is the secret kind UpstreamSecret, which store@ serves to it from
@@ -499,8 +508,8 @@ func Generate(o Options) ([]File, error) {
 		}
 	}
 	// The node agent has no unit yet, but key@ has a directory for it as one of its callers: its user must exist. The
-	// forwarder is the harness's, in no package: entry's socket belongs to its group.
-	for _, name := range []string{"sluis-node", forwarder} {
+	// forwarder is the harness's and the connector the edge's, each in no package: a socket of entry belongs to its group.
+	for _, name := range []string{"sluis-node", forwarder, connector} {
 		uid, ok := registry.UID(name, o.UIDBlock)
 		if !ok {
 			return nil, fmt.Errorf("%s has no uid in block %d", name, o.UIDBlock)
@@ -877,7 +886,7 @@ func packageOf(regName string) string {
 		return "sluis-audit-writer"
 	case "indexer", "reader":
 		return "sluis-audit-search"
-	case forwarder:
+	case forwarder, connector:
 		return ""
 	}
 	if strings.HasPrefix(regName, "driver-") {
@@ -1064,6 +1073,9 @@ func actorUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 		exec += fmt.Sprintf(" --socket /run/sluis/%s/%%i.sock", a.Name)
 	}
 	args := slices.Clone(spec.Args)
+	if u.Front == "" {
+		args = append(args, spec.IdentityArgs...)
+	}
 	if len(args) > 0 {
 		exec += " " + strings.Join(args, " ")
 	}
