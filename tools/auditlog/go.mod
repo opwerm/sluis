@@ -12,9 +12,9 @@ require (
 )
 
 require (
-	atoom.id/common v0.42.0 // indirect
-	atoom.id/socket v0.42.0 // indirect
-	atoom.id/source v0.42.0 // indirect
+	atoom.id/common v0.44.0 // indirect
+	atoom.id/socket v0.44.0 // indirect
+	atoom.id/source v0.44.0 // indirect
 	atoom.id/source/appconfig v0.24.0 // indirect
 	connectrpc.com/connect v1.21.1 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.48.0 // indirect

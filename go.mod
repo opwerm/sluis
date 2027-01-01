@@ -5,21 +5,21 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	atoom.id/blob v0.42.0
-	atoom.id/blob/s3 v0.42.0
-	atoom.id/blocks/seal v0.42.0
-	atoom.id/common v0.42.0
-	atoom.id/destination v0.42.0
-	atoom.id/key v0.42.0
-	atoom.id/key/pair v0.42.0
-	atoom.id/key/pinrelease v0.42.0
-	atoom.id/key/slotplan v0.42.0
-	atoom.id/key/software v0.42.0
-	atoom.id/key/yubikeypiv v0.42.0
-	atoom.id/socket v0.42.0
-	atoom.id/source v0.42.0
-	atoom.id/store v0.42.0
-	atoom.id/transport v0.42.0
+	atoom.id/blob v0.44.0
+	atoom.id/blob/s3 v0.44.0
+	atoom.id/blocks/seal v0.44.0
+	atoom.id/common v0.44.0
+	atoom.id/destination v0.44.0
+	atoom.id/key v0.44.0
+	atoom.id/key/pair v0.44.0
+	atoom.id/key/pinrelease v0.44.0
+	atoom.id/key/slotplan v0.44.0
+	atoom.id/key/software v0.44.0
+	atoom.id/key/yubikeypiv v0.44.0
+	atoom.id/socket v0.44.0
+	atoom.id/source v0.44.0
+	atoom.id/store v0.44.0
+	atoom.id/transport v0.44.0
 	connectrpc.com/connect v1.21.1
 	filippo.io/torchwood v0.11.0
 	github.com/aws/aws-sdk-go-v2 v1.48.0
@@ -39,9 +39,9 @@ require (
 )
 
 require (
-	atoom.id/driver v0.42.0 // indirect
-	atoom.id/key/pivattest v0.42.0 // indirect
-	atoom.id/strictjson v0.42.0 // indirect
+	atoom.id/driver v0.44.0 // indirect
+	atoom.id/key/pivattest v0.44.0 // indirect
+	atoom.id/strictjson v0.44.0 // indirect
 	filippo.io/mldsa v0.0.0-20260215214346-43d0283efc3e // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.27 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.9 // indirect
