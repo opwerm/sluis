@@ -31,6 +31,7 @@ const cookieIDLen = 26
 // follows the upstream's assertion is admit, which a sign-in with a passkey shares.
 func (s *Service) Callback(ctx context.Context, req *connect.Request[sessionv2alpha1.CallbackRequest]) (*connect.Response[typev2alpha1.HttpReply], error) {
 	r := req.Msg
+	ctx = withOutside(ctx, r.GetOutside())
 	now := s.now()
 	b, err := s.opts.Config.Boundary(ctx)
 	if err != nil {

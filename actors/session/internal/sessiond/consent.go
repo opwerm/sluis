@@ -251,6 +251,18 @@ func consentFacts(clientID, resourceClient string, scopes []string) map[string]a
 	return m
 }
 
+// outsideKey marks the context of a sign-in step that entry says came in on the socket of the edge connector.
+type outsideKey struct{}
+
+func withOutside(ctx context.Context, outside bool) context.Context {
+	return context.WithValue(ctx, outsideKey{}, outside)
+}
+
+func fromOutside(ctx context.Context) bool {
+	outside, _ := ctx.Value(outsideKey{}).(bool)
+	return outside
+}
+
 // needsPasskeyPage answers an agent's sign-in whose authentication used one factor. It is a page and no redirect: the
 // person can put it right, and signing in again the same way would not, so nothing sends them round again. Nothing is kept
 // of the sign-in.
@@ -260,7 +272,12 @@ func (s *Service) needsPasskeyPage(ctx context.Context, a *admission) (*connect.
 		return nil, aerr
 	}
 	next := "Ask whoever runs this sign-in how to add one."
-	if s.passkeysOn(ctx) {
+	switch {
+	case !s.passkeysOn(ctx):
+	case fromOutside(ctx):
+		// The edge connector's socket does not serve /passkeys/add: a link would lead nowhere.
+		next = "You can add a passkey at home."
+	default:
 		next = `<a href="/passkeys/add" data-sluis-action="add-passkey">Add a passkey</a>, then start again in the program.`
 	}
 	return htmlPage(ctx, http.StatusForbidden, "agent-passkey", "A passkey is needed", `<p>To allow an agent you need to sign in with more than one factor, such as a passkey. This sign-in used one. Nothing was allowed.</p>
