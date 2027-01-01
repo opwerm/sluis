@@ -3312,7 +3312,7 @@ var File_sluis_config_v2alpha1_config_proto protoreflect.FileDescriptor
 
 const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\n" +
-	"\"sluis/config/v2alpha1/config.proto\x12\x15sluis.config.v2alpha1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\x9e\x06\n" +
+	"\"sluis/config/v2alpha1/config.proto\x12\x15sluis.config.v2alpha1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\xe3\x06\n" +
 	"\bBoundary\x12\x1a\n" +
 	"\x04name\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x04name\x12\x1a\n" +
 	"\x04kind\x18\x02 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x04kind\x12\x1c\n" +
@@ -3321,8 +3321,9 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"productionR\venvironment\x12-\n" +
 	"\x06issuer\x18\x05 \x01(\tB\x15\xbaH\x12\xc8\x01\x01r\r2\v^https?://.R\x06issuer\x12\x1b\n" +
 	"\tuid_block\x18\x06 \x01(\rR\buidBlock\x123\n" +
-	"\x0edeclared_kinds\x18\a \x03(\tB\f\xbaH\t\x92\x01\x06\"\x04r\x02\x10\x01R\rdeclaredKinds\x12E\n" +
-	"\x0edefault_tenant\x18\b \x01(\tB\x1e\xbaH\x1br\x192\x17^$|^[a-z0-9._-]{1,128}$R\rdefaultTenant\x12V\n" +
+	"\x0edeclared_kinds\x18\a \x03(\tB\f\xbaH\t\x92\x01\x06\"\x04r\x02\x10\x01R\rdeclaredKinds\x12\x89\x01\n" +
+	"\x0edefault_tenant\x18\b \x01(\tBb\xbaH_\xba\x01A\n" +
+	"\x11default_tenant.id\x12\x0fis no tenant id\x1a\x1b!(this in ['-', '.', '..'])r\x192\x17^$|^[a-z0-9._-]{1,128}$R\rdefaultTenant\x12V\n" +
 	"\x14acr_values_supported\x18\t \x03(\tB$\xbaH!\x92\x01\x1e\x10\x10\x18\x01\"\x18r\x162\x14^[!#-\\[\\]-~]{1,256}$R\x12acrValuesSupported\x12+\n" +
 	"\x11token_certificate\x18\n" +
 	" \x01(\bR\x10tokenCertificate\x12\\\n" +

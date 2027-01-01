@@ -273,6 +273,16 @@
    "refused_path": "default.default_tenant"
   },
   {
+   "name": "default_tenant is two dots",
+   "payload": "default:\n  name: dev\n  kind: environment\n  level: L2\n  environment: development\n  issuer: https://sluis.example.test\n  default_tenant: \"..\"\n",
+   "refused_path": "default.default_tenant"
+  },
+  {
+   "name": "default_tenant is a hyphen alone",
+   "payload": "default:\n  name: dev\n  kind: environment\n  level: L2\n  environment: development\n  issuer: https://sluis.example.test\n  default_tenant: \"-\"\n",
+   "refused_path": "default.default_tenant"
+  },
+  {
    "name": "default_tenant has a slash",
    "payload": "default:\n  name: dev\n  kind: environment\n  level: L2\n  environment: development\n  issuer: https://sluis.example.test\n  default_tenant: a/b\n",
    "refused_path": "default.default_tenant"

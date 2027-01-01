@@ -240,12 +240,13 @@ func safeName(v string) string {
 	return safeWord(v, "-_.:")
 }
 
-// safeTenant is the same for a tenant id (the type "tenant" of the table): letters, digits and - _ ., or "*".
+// safeTenant is the tenant of a refusal: a tenant id (validTenant), or none; anything else, "*" too, is the word
+// "invalid", because the emitter refuses a record that names another word as its tenant.
 func safeTenant(v string) string {
-	if v == "*" {
+	if v == "" || validTenant(v) {
 		return v
 	}
-	return safeWord(v, "-_.")
+	return "invalid"
 }
 
 func safeWord(v, signs string) string {
