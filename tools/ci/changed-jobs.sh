@@ -135,8 +135,7 @@ judge() {
 
         # Documentation that a test or a crate reads. The registries of the architecture are read by name; its pages are pages.
         docs/architecture/actors.yaml) mark go tools -- "$said" ;;
-        docs/architecture/keys.yaml | docs/architecture/kinds.yaml) mark go rust -- "$said" ;;
-        docs/architecture/audit-actions.yaml) mark go -- "$said" ;;
+        docs/architecture/keys.yaml | docs/architecture/kinds.yaml | docs/architecture/audit-actions.yaml) mark go rust -- "$said" ;;
         docs/architecture/*.md) ;;
         docs/architecture/*) mark go tools rust -- "$said" ;;
         docs/distribution/dependencies.md | docs/concepts/audit.md) mark go tools -- "$said" ;;
