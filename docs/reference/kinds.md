@@ -77,7 +77,7 @@ Plain configuration, trusted by the source it is read from, written by infrastru
 
 ### `Boundary`
 
-Kind (environment or customer), level L1-L4, parent boundary, issuer host, uid block, the acr values the boundary lists, and the switch of the token certificate (`token_certificate`, off when absent: decision X1 A, ADR 0006).
+Kind (environment or customer), level L1-L4, parent boundary, issuer host, uid block, the acr values the boundary lists, the switch of the token certificate (`token_certificate`, off when absent: decision X1 A, ADR 0006), and what stands between the installation and the internet (`edge`: `cloudflare` or `forwarder`, ADR 0061; only `cloudflare` gives `entry` its second socket, for the connector).
 
 - **Class:** config; scope boundary; plain; profile Fixed; product layer core; serves the work family.
 - **Writer:** `IaC`.
