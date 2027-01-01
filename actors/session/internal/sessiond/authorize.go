@@ -27,7 +27,10 @@ const pendingLife = 10 * time.Minute
 // The bounds of what session takes from a client. They keep a request small enough to seal in a cookie and out of
 // an audit field.
 const (
-	maxState       = 256 // RFC 6749 appendix A.5 gives no bound
+	// maxState is long because a reverse proxy with an OpenID Connect sign-in of its own may put the whole address of the page
+	// into the state. RFC 6749 appendix A.5 gives no bound. A request with every field at its bound does not fit the sign-in
+	// cookie, and the check of maxCookie refuses it.
+	maxState       = 1024
 	maxNonce       = 256
 	maxRedirectURI = 1024
 	maxScope       = 256
@@ -36,9 +39,11 @@ const (
 	maxACRValues = 256
 	maxACRCount  = 8
 
-	// maxCookie is the longest sign-in cookie value entry passes on (HEADER_VALUE_MAX in entry's handler.rs). The
+	// maxCookie is what a browser keeps of one cookie, its name, the "=" and the value together; entry passes on a value
+	// of at most as many bytes (HEADER_VALUE_MAX in entry's handler.rs). The
 	// pending sign-in is sealed into it, so the client-supplied fields above (the state, the nonce, the redirect_uri and the
-	// scope) and the subject of an id_token_hint (maxHintSubject) are bounded to keep it under.
+	// scope) and the subject of an id_token_hint (maxHintSubject) are bounded. Each is bounded on its own: together they can
+	// pass it, and such a request is refused.
 	maxCookie = 4096
 )
 
@@ -324,9 +329,10 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 		return nil, unavailable("key", err)
 	}
 	cookie := pid + "." + base64.RawURLEncoding.EncodeToString(envelope) + suffix
-	// entry reads a cookie value of at most 4096 bytes (maxCookie). The bounds above keep a request well inside it;
-	// this is the check that no later change to them sets a cookie the browser's return would be refused for.
-	if len(cookie) > maxCookie {
+	// A browser keeps a cookie whose name and value are together at most 4096 bytes (maxCookie). An ordinary request is well
+	// inside it. One with several long fields together is not, and is refused here, at the client's redirect_uri, before a cookie
+	// is set that the browser would drop.
+	if len(SigninCookie)+1+len(cookie) > maxCookie {
 		return fail("invalid_request", "the request is too large", reasonRequest)
 	}
 	// The answer is the redirect to the upstream, or the page that offers a passkey first when this browser or this request has a

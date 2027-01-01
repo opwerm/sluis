@@ -824,7 +824,7 @@ requirements:
     standards: []
     issues: [793]
     verification:
-      - {kind: integration-test, ref: "a request with every field of the pending sign-in at its maximum gives a cookie within 4 KiB; the guard above it stays as defence and is unreachable with today's bounds"}
+      - {kind: integration-test, ref: "every field at its bound is refused at the redirect_uri with no cookie; with a state of 256 bytes the cookie is within 4 KiB and opens"}
   - id: REQ-SESS-051
     area: SESS
     statement: "Dropping a generation of a tenant's chain data key MUST end the session chains sealed under it."
@@ -1133,3 +1133,17 @@ requirements:
     tests: [actors/session/internal/sessiond/console_own_test.go]
     verification:
       - {kind: integration-test, ref: "the longest among applications and agents of what ends, for everything and for one entry, and absent when nothing ends"}
+  - id: REQ-SESS-076
+    area: SESS
+    statement: "session MUST return a client's state of up to 1024 bytes of printable ASCII unchanged, and refuse a longer one without reflecting it."
+    rationale: "A reverse proxy with an OpenID Connect sign-in of its own may put the whole address of the page into the state, and a page with a long address must still be signed in to."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    features: ["design"]
+    tests: [actors/session/internal/sessiond/authorize_test.go, actors/session/internal/sessiond/endsession_test.go]
+    verification:
+      - {kind: integration-test, ref: "1024 bytes come back unchanged and 1025 are refused; a state that carries a page address of 650 bytes is served; the form cookie of sign-out stays within 4 KiB"}

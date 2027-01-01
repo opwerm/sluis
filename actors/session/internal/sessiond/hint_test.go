@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"sluis.id/actors/session/internal/sessiond"
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
 )
@@ -226,7 +227,7 @@ func TestAuthorizeNeverSetsACookieLargerThan4KiBWithAHint(t *testing.T) {
 	r := e.authorize(p.req)
 	up := location(t, r)
 	v := cookieValue(t, r)
-	if v == "" || len(v) > 4096 {
+	if v == "" || len(sessiond.SigninCookie)+1+len(v) > 4096 {
 		t.Fatalf("a sign-in cookie of %d bytes", len(v))
 	}
 	t.Logf("the largest sign-in cookie with a hint is %d bytes of 4096", len(v))
