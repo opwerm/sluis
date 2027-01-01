@@ -367,7 +367,7 @@ func TestASuccessCannotLeaveItsSubjectBestEffort(t *testing.T) {
 }
 
 func TestNewRefusesAnIncompleteConfig(t *testing.T) {
-	ok := Config{Actor: "key", Boundary: "dev", Release: "r", Transport: &fakeTransport{}, Table: openTable(t)}
+	ok := Config{Actor: "key", Boundary: "dev", Release: "0.0.0", Transport: &fakeTransport{}, Table: openTable(t)}
 	if _, err := New(ok); err != nil {
 		t.Fatal(err)
 	}

@@ -254,7 +254,7 @@ fn the_table_refuses_a_record_whose_member_is_not_in_the_row_and_names_no_value(
     let e = t.validate(rec.to_string().as_bytes()).unwrap_err();
     let (reason, path) = refusal_of(&e);
     assert_eq!(reason, "schema");
-    assert!(path.starts_with("record"), "{path}");
+    assert_eq!(path, "unmapped.sluis");
 }
 
 /// The table of sluis is built once per process, by `Emitter::new` (so at the start of every actor that emits, and never per

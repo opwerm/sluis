@@ -630,7 +630,7 @@ async fn new_refuses_an_incomplete_config() {
     let ok = Config {
         actor: "key".into(),
         boundary: "dev".into(),
-        release: "r".into(),
+        release: "0.0.0".into(),
         transport_socket: PathBuf::from("/nonexistent/emit.sock"),
         key_socket: None,
         now: None,
