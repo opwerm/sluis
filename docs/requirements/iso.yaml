@@ -608,7 +608,7 @@ requirements:
       - {kind: test-vectors, ref: "T-20: host A renews with a CSR naming host B; refused"}
   - id: REQ-ISO-040
     area: ISO
-    statement: "An actor MUST accept a call from another boundary only over mutual TLS with a client certificate whose SPIFFE ID is in a trust domain it declares as trusted and whose chain goes through an intermediate of that trust domain."
+    statement: "An actor MUST accept a call from another boundary only over mutual TLS with a client certificate whose SPIFFE ID is in a trust domain it declares as trusted and whose chain goes through an intermediate whose public key is that of an intermediate in the bundle of that trust domain."
     rationale: "The trust domain is the boundary, so the certificate itself says where the caller comes from."
     level: MUST
     source: design-decision
@@ -622,6 +622,7 @@ requirements:
     verification:
       - {kind: test-vectors, ref: "T-21: a client certificate from an undeclared trust domain; refused"}
       - {kind: test-vectors, ref: "T-21: a certificate of env-a's trust domain whose path names an env-b actor; refused as an env-a caller"}
+      - {kind: test-vectors, ref: "a SPIFFE ID of env-a under an intermediate whose key is not in env-a's bundle, refused; the same key certified by another root, accepted"}
   - id: REQ-ISO-041
     area: ISO
     statement: "A JWT-SVID for a call between actors of different boundaries MUST carry the target's SPIFFE ID as its only audience."
