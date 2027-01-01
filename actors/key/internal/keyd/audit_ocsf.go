@@ -22,7 +22,7 @@ func ToAudit(ev Event) (audit.Event, error) {
 		return audit.Event{}, fmt.Errorf("key: no action %q in the action table", ev.Action)
 	}
 	entity, cause := entityOf(ev)
-	out := audit.Event{Status: audit.StatusSuccess, Tenant: ev.Tenant, ProductObject: ev.Fields, Entity: entity, MessageID: ev.MessageID}
+	out := audit.Event{Status: audit.StatusSuccess, Tenant: ev.Tenant, ProductObject: ev.Fields, Entity: entity, MessageID: ev.MessageID, OriginalID: ev.OriginalID}
 	// A summary of the refusal limiter stands for the calls it folded in (unmapped.sluis.suppressed): when it is lost, the
 	// emitter counts that many lost facts, not one.
 	if n, ok := ev.Fields["suppressed"].(int64); ok {

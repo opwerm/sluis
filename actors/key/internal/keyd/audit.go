@@ -44,6 +44,8 @@ type Event struct {
 	BestEffort bool
 	// MessageID is the id that the fact was kept under before (unsent.go); "" is a new one.
 	MessageID string
+	// OriginalID is set on a repair only (repair.go): the id of the message that was too old to be sent.
+	OriginalID string
 }
 
 // Auditor is where key@ sends its audit facts; the binary adapts the emitter library (kits/go/audit) to it. A
