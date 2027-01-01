@@ -917,21 +917,22 @@ echo '1: lo    inet 127.0.0.1/8 scope host lo'
 echo '2: eth0    inet 192.0.2.11/24 brd 192.0.2.255 scope global eth0'
 echo '2: eth0    inet6 2001:db8::11/64 scope global'
 F
-chmod +x "$ptbin/systemctl" "$ptbin/ip"
-port_status() { # listen, allow, and true or false: whether the board reaches its own port
+printf '#!/bin/bash\nexit 124\n' >"$ptbin/dial-timeout"
+chmod +x "$ptbin/systemctl" "$ptbin/ip" "$ptbin/dial-timeout"
+port_status() { # listen, allow, and how the board's connection to its own port ends: dial-timeout, true (it opens) or false (refused)
 	local rc=0
 	settle_reset
 	echo active >"$sc/port"; printf '%s\n' "$1" >"$sc/listen"; printf '%s\n' "$2" >"$sc/allow"
-	env -i PATH="$ptbin" SC="$sc" programs_dial="$(command -v "$3")" "$(command -v bash)" "$here/remote.sh" status "$work/status-stage" 2>&1 || rc=$?
+	env -i PATH="$ptbin" SC="$sc" programs_dial="$(PATH="$ptbin:$PATH" command -v "$3")" "$(command -v bash)" "$here/remote.sh" status "$work/status-stage" 2>&1 || rc=$?
 	echo "rc=$rc"
 }
-out=$(port_status '192.0.2.11:8443 (Stream)' '192.0.2.64/27 198.51.100.7/32' false)
+out=$(port_status '192.0.2.11:8443 (Stream)' '192.0.2.64/27 198.51.100.7/32' dial-timeout)
 sexpect "status: the port of programs with its address and hosts is fine" "$out" '^programs: the port is 192.0.2.11:8443, for the hosts 192.0.2.64/27 198.51.100.7/32$' '^rc=0$' '!WRONG'
-out=$(port_status '[2001:db8::11]:8443 (Stream)' '2001:db8:1::/64' false)
+out=$(port_status '[2001:db8::11]:8443 (Stream)' '2001:db8:1::/64' dial-timeout)
 sexpect "status: and on an IPv6 address" "$out" '^rc=0$' '!WRONG'
-out=$(port_status '192.0.2.11:8443 (Stream)' '' false)
+out=$(port_status '192.0.2.11:8443 (Stream)' '' dial-timeout)
 sexpect "status: a port that names no host fails" "$out" 'WRONG: no host is named' '^rc=1$'
-out=$(port_status '192.0.2.1:8443 (Stream)' '192.0.2.64/27' false)
+out=$(port_status '192.0.2.1:8443 (Stream)' '192.0.2.64/27' dial-timeout)
 sexpect "status: an address that no interface has fails, also when it begins like one that the board has" "$out" 'WRONG: no interface of this board has the address 192.0.2.1$' '^rc=1$'
 for a in 127.0.0.0/8 ::1/128 0.0.0.0/0 ::/0 192.0.2.11/32; do
 	out=$(port_status '192.0.2.11:8443 (Stream)' "192.0.2.64/27 $a" false)
@@ -939,6 +940,10 @@ for a in 127.0.0.0/8 ::1/128 0.0.0.0/0 ::/0 192.0.2.11/32; do
 done
 out=$(port_status '192.0.2.11:8443 (Stream)' '192.0.2.64/27' true)
 sexpect "status: a board that reaches its own port has no packet filter" "$out" 'WRONG: this board reaches its own port' '^rc=1$'
+out=$(port_status '192.0.2.11:8443 (Stream)' '192.0.2.64/27' false)
+sexpect "status: a refused connection does not show that the list is in force" "$out" 'WRONG: a connection from this board to its own port did not run into a timeout \(status 1\)' '^rc=1$'
+out=$(port_status '192.0.2.11:8443 (Stream)' '192.0.2.64/27 127.0.0.0/8' dial-timeout)
+sexpect "status: the warning about the list names the other boards too" "$out" 'WRONG: the list has 127.0.0.0/8: .* or an address of another board$' '^rc=1$'
 echo inactive >"$sc/port"
 out=$(env -i PATH="$ptbin" SC="$sc" "$(command -v bash)" "$here/remote.sh" status "$work/status-stage" 2>&1)
 sexpect "status: a board without the port says nothing about it" "$out" '!^programs:'
