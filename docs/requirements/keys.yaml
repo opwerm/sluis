@@ -5011,6 +5011,7 @@ requirements:
     issues: [1365]
     tests:
       - actors/key/internal/keyd/generation_step_test.go
+      - actors/key/internal/keyd/passed_over_test.go
     verification:
       - {kind: integration-test, ref: "a generation that is too far is reported and passed over, also after its value was opened; a far least generation, items at every number and nodes that disagree stop nothing for good"}
   - id: REQ-KEYS-358
