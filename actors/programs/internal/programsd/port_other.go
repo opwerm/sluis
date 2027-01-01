@@ -9,4 +9,4 @@ var errLinuxOnly = errors.New("systemd hands a port over on Linux only")
 
 func listeningTCP(int) error { return errLinuxOnly }
 
-func cannotOpenASocket() error { return errLinuxOnly }
+func keptFromTheNetwork() error { return errLinuxOnly }

@@ -56,16 +56,9 @@ func (l *limits) enter(id string) (leave func(), refused *over) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	u := l.m[id]
+	u := l.usageOf(id, now)
 	if u == nil {
-		if len(l.m) >= maxIdentities {
-			l.sweep(now)
-		}
-		if len(l.m) >= maxIdentities {
-			return nil, &over{why: "identities"}
-		}
-		u = &usage{}
-		l.m[id] = u
+		return nil, &over{why: "identities"}
 	}
 	why, retry := "", 0
 	switch {
@@ -78,13 +71,7 @@ func (l *limits) enter(id string) (leave func(), refused *over) {
 		why, retry = "per_minute", int((time.Minute-now.Sub(u.calls[u.next])+time.Second-1)/time.Second)
 	}
 	if why != "" {
-		if !u.told.IsZero() && now.Sub(u.told) < time.Minute {
-			u.silent++
-			return nil, &over{why: why, retry: retry}
-		}
-		o := &over{why: why, tell: true, silent: u.silent, retry: retry}
-		u.told, u.silent = now, 0
-		return nil, o
+		return nil, u.refused(now, why, retry)
 	}
 	u.calls[u.next] = now
 	u.next = (u.next + 1) % callsPerMinute
@@ -99,6 +86,45 @@ func (l *limits) enter(id string) (leave func(), refused *over) {
 			l.running--
 		})
 	}, nil
+}
+
+// refused is a refusal of this identity: the first in a minute is the one that is recorded. The caller has the lock.
+func (u *usage) refused(now time.Time, why string, retry int) *over {
+	if !u.told.IsZero() && now.Sub(u.told) < time.Minute {
+		u.silent++
+		return &over{why: why, retry: retry}
+	}
+	o := &over{why: why, tell: true, silent: u.silent, retry: retry}
+	u.told, u.silent = now, 0
+	return o
+}
+
+// refuse counts a refusal that is not one of a call, such as a connection without a place, with the refusals of the calls.
+func (l *limits) refuse(id, why string) *over {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	u := l.usageOf(id, now)
+	if u == nil {
+		return &over{why: why}
+	}
+	return u.refused(now, why, 0)
+}
+
+// usageOf is the count of an identity, made when it has none, or nil when there are too many identities. The caller has the lock.
+func (l *limits) usageOf(id string, now time.Time) *usage {
+	u := l.m[id]
+	if u == nil {
+		if len(l.m) >= maxIdentities {
+			l.sweep(now)
+		}
+		if len(l.m) >= maxIdentities {
+			return nil
+		}
+		u = &usage{}
+		l.m[id] = u
+	}
+	return u
 }
 
 // sweep forgets the identities that did nothing for a minute.

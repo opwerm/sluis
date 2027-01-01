@@ -1,6 +1,7 @@
 package programsd
 
 import (
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -12,7 +13,9 @@ import (
 // The places of the connections on which a call was accepted. A connection takes a place with its first accepted call and holds it
 // until it is closed. Before that the limits of the listener hold (tlsConfig).
 const (
-	// connectionsOfOne is how many places one address has.
+	// connectionsOfIdentity is how many places one identity has: a ServiceAccount, all its pods together.
+	connectionsOfIdentity = 16
+	// connectionsOfOne is how many places one address has; of IPv6 one /64.
 	connectionsOfOne = 64
 	// connectionsInAll is how many places there are.
 	connectionsInAll = 128
@@ -24,11 +27,15 @@ type connections struct {
 	mu     sync.Mutex
 	open   map[string]*counted
 	placed int
-	ofOne  map[netip.Addr]int
+	ofOne  map[netip.Prefix]int
+	of     map[account]int
 }
 
+// account is the ServiceAccount of a caller.
+type account struct{ cluster, namespace, name string }
+
 func newConnections() *connections {
-	return &connections{open: map[string]*counted{}, ofOne: map[netip.Addr]int{}}
+	return &connections{open: map[string]*counted{}, ofOne: map[netip.Prefix]int{}, of: map[account]int{}}
 }
 
 // counted is an open connection.
@@ -36,8 +43,9 @@ type counted struct {
 	net.Conn
 	of    *connections
 	name  string
-	from  netip.Addr
-	place bool // guarded by the lock of connections
+	from  netip.Prefix // what places are counted by
+	who   account      // whose place it is; set with place
+	place bool         // guarded by the lock of connections
 }
 
 // NetConn gives the connection under this one: the listener sets options of the socket.
@@ -47,7 +55,7 @@ func (o *counted) NetConn() net.Conn { return o.Conn }
 func (c *connections) add(conn net.Conn) *counted {
 	in := &counted{Conn: conn, of: c, name: conn.RemoteAddr().String()}
 	if a, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
-		in.from = a.AddrPort().Addr().Unmap()
+		in.from = origin(a.AddrPort().Addr())
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -56,6 +64,18 @@ func (c *connections) add(conn net.Conn) *counted {
 	}
 	c.open[in.name] = in
 	return in
+}
+
+// origin is what places of an address are counted by: an IPv4 address, also one written as IPv6, and of IPv6 the /64, which one host
+// has whole. It is the rule of the listener (atoom.id/socket) for the connections without an accepted token.
+func origin(a netip.Addr) netip.Prefix {
+	a = a.Unmap().WithZone("")
+	bits := 32
+	if a.Is6() {
+		bits = 64
+	}
+	p, _ := a.Prefix(bits) // the zero value for what has no address
+	return p
 }
 
 // remove forgets a connection and gives its place back. The caller has the lock.
@@ -71,32 +91,35 @@ func (c *connections) remove(o *counted) {
 	if c.ofOne[o.from]--; c.ofOne[o.from] == 0 {
 		delete(c.ofOne, o.from)
 	}
+	if c.of[o.who]--; c.of[o.who] == 0 {
+		delete(c.of, o.who)
+	}
 }
 
-// accept gives the connection on which a call was accepted its place, if it has none yet. When there is none for it, the connection
-// is closed and over names the limit.
-func (c *connections) accept(name string) (over string) {
+// accept gives the connection on which a call of who was accepted its place, if it has none yet. When there is none for it, over
+// names the limit, and the connection, which is served nothing more, is returned for the caller to close.
+func (c *connections) accept(name string, who account) (over string, unserved io.Closer) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	o := c.open[name]
 	switch {
 	case o == nil || o.place:
+		return "", nil
+	case c.of[who] >= connectionsOfIdentity:
+		over = "identity"
 	case c.ofOne[o.from] >= connectionsOfOne:
 		over = "source"
 	case c.placed >= connectionsInAll:
 		over = "all"
 	default:
-		o.place = true
+		o.place, o.who = true, who
 		c.placed++
 		c.ofOne[o.from]++
+		c.of[who]++
+		return "", nil
 	}
-	if over != "" {
-		c.remove(o)
-	}
-	c.mu.Unlock()
-	if over != "" {
-		_ = o.Conn.Close()
-	}
-	return over
+	c.remove(o)
+	return over, o.Conn
 }
 
 // placedOnly serves the requests of a connection that has a place, and no others: nothing is done for a call whose answer cannot
