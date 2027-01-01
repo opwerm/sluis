@@ -198,10 +198,6 @@ check-public:
 check-messages:
     tools/checks/public-messages.mjs
 
-# The download commands of the trial's page name the newest version of CHANGELOG.md.
-check-trial-version:
-    tools/checks/trial-version.mjs
-
 # YAML files use .yaml, except the names a tool requires (.github/ISSUE_TEMPLATE/config.yml, .yarnrc.yml).
 check-yaml-ext:
     tools/checks/yaml-ext.mjs
@@ -332,7 +328,7 @@ check-selftest: site-install
     tools/checks/selftest.mjs
 
 # Every repository rule.
-check-rules: check-selftest check-decisions check-requirements check-actors check-registries check-glossary-page check-shared-terms check-audit-fixture check-kinds-page check-rules-page check-keys-page check-terms check-examples check-installations check-public check-yaml-ext check-devbox-envs check-conflict-markers check-mdx-pages check-agent-links check-trial-version atoom-check
+check-rules: check-selftest check-decisions check-requirements check-actors check-registries check-glossary-page check-shared-terms check-audit-fixture check-kinds-page check-rules-page check-keys-page check-terms check-examples check-installations check-public check-yaml-ext check-devbox-envs check-conflict-markers check-mdx-pages check-agent-links atoom-check
 
 # Everything a pull request must pass.
 check: check-rules site-check site-workers console-check
@@ -1164,10 +1160,7 @@ release-publish stage="all": rqlite-fetch
         cp "$evidence" "$dist/evidence.json"
         candidate_sums=(SHA256SUMS.packages evidence.json)
     fi
-    # The release file of the trial (docs/runtimes/trial.md): the files of the local installation of this tree, the list of images and
-    # the catalogue above, and the pages of the console out of its archive. It builds nothing.
-    deploy/trial/pack.sh "$dist"
-    go run ./tools/release sums-add -dist "$dist" release-images.txt audit-catalogue.json "sluis-trial_$version.tar.gz" "${sboms[@]}" ${candidate_sums[@]+"${candidate_sums[@]}"}
+    go run ./tools/release sums-add -dist "$dist" release-images.txt audit-catalogue.json "${sboms[@]}" ${candidate_sums[@]+"${candidate_sums[@]}"}
     if [ -z "$fresh" ]; then
         go run ./tools/release check-sums -dist "$dist" -candidate
     else
@@ -1356,10 +1349,8 @@ release-rehearsal: rqlite-fetch
         just local-smoke
         just local-person-smoke
         just local-handoff-check
-        # The release file of the trial, as a person runs it: up with nothing but Docker and openssl, a sign-in in a real browser, down.
-        # The project of the smokes above goes first, so that the machine holds one installation at a time.
+        # The way down is part of the proof: a `down` that fails fails the run (the one of the trap above ignores its result).
         deploy/local/local.sh down
-        deploy/trial/test.sh dist/handoff/sluis-trial_0.1.0-alpha.0.tar.gz
     fi
 
 # Write the boards' config as plain documents (no configuration is signed) and make the seed that boards-deploy installs

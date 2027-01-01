@@ -694,17 +694,10 @@ func TestSumsCoverTheListOfImagesAndTheirSBOMs(t *testing.T) {
 	write("release-images.txt", "x\n")
 	write("actor-key.sbom.spdx.json", "{}")
 	write(CatalogueFile, "{\"default\": {}}\n")
-	write(TrialFile(version), "trial\n")
-	if p := CheckSums(c.ImagesPath, dist, false); len(p) != 4 {
+	if p := CheckSums(c.ImagesPath, dist, false); len(p) != 3 {
 		t.Fatalf("before they are added: %v", p)
 	}
 	if err := AddSums(dist, []string{"release-images.txt", "actor-key.sbom.spdx.json", CatalogueFile}); err != nil {
-		t.Fatal(err)
-	}
-	if p := CheckSums(c.ImagesPath, dist, false); len(p) != 1 || !strings.Contains(p[0], "does not list "+TrialFile(version)) {
-		t.Fatalf("SHA256SUMS without the trial file passed: %v", p)
-	}
-	if err := AddSums(dist, []string{TrialFile(version)}); err != nil {
 		t.Fatal(err)
 	}
 	if p := CheckSums(c.ImagesPath, dist, false); len(p) != 0 {
@@ -739,6 +732,31 @@ func TestSumsCoverTheListOfImagesAndTheirSBOMs(t *testing.T) {
 	}
 	if p := checkDist(filepath.Join(filepath.Dir(dist), ".goreleaser.yaml"), dist, false, ""); len(p) == 0 {
 		t.Error("check-dist before sums-add accepted lines for the candidate's files")
+	}
+}
+
+// A release of 0.1.0-alpha.2 lists one file that a release of today does not make, its sluis-trial_<version>.tar.gz. Its SHA256SUMS
+// still passes the check, and that file is still held to its hash.
+func TestSumsOfAReleaseThatListsOneMoreFileStillPass(t *testing.T) {
+	c, _ := imagesRelease(t, imageOpts{}, nil)
+	const old = "sluis-trial_0.1.0-alpha.2.tar.gz"
+	names := []string{"release-images.txt", "actor-key.sbom.spdx.json", CatalogueFile, old}
+	for _, n := range names {
+		if err := os.WriteFile(filepath.Join(c.Dist, n), []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := AddSums(c.Dist, names); err != nil {
+		t.Fatal(err)
+	}
+	if p := CheckSums(c.ImagesPath, c.Dist, false); len(p) != 0 {
+		t.Fatalf("a release with the file: %v", p)
+	}
+	if err := os.WriteFile(filepath.Join(c.Dist, old), []byte("changed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if p := CheckSums(c.ImagesPath, c.Dist, false); len(p) != 1 || !strings.Contains(p[0], old+": SHA256SUMS says") {
+		t.Errorf("a changed file of that name passed: %v", p)
 	}
 }
 

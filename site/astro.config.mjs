@@ -161,6 +161,9 @@ export default defineConfig({
     '/reference/vocabulary/': '/reference/policy/#the-grant-vocabulary',
     '/runtimes/installations/': '/runtimes/',
     '/distribution/': '/distribution/packages/',
+    // The two pages of the trial, a release file that later releases do not have.
+    '/runtimes/trial/': '/runtimes/',
+    '/runtimes/trial-own-account/': '/runtimes/',
     ...decisionRedirects,
     ...problemRedirects,
   },
@@ -247,7 +250,7 @@ export default defineConfig({
       sidebar: [
         { label: 'Overview', slug: 'overview' },
         { label: 'Why sluis', slug: 'why' },
-        { label: 'Try sluis', slug: 'runtimes/trial' },
+        { label: 'Live demo', link: '/demo/' },
         { label: 'Design principles', slug: 'principles' },
         { label: 'Concepts', items: [{ autogenerate: { directory: 'concepts' } }] },
         { label: 'Architecture', items: [{ autogenerate: { directory: 'architecture' } }] },

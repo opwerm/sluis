@@ -28,7 +28,7 @@ The first goal is one real installation that runs on v2 instead of v1: a self-ho
 
 | Step | What it brings | State |
 |---|---|---|
-| **1. A trial** | A release that you can [try on one computer](/runtimes/trial/) with one command | Done: released in `v0.1.0-alpha.2` |
+| **1. A trial** | A release that you can try on one computer with one command | Done: released in `v0.1.0-alpha.2`. Later releases have no trial file: a live demo of the console takes its place, and [the local installation](/runtimes/local/) runs sluis from a checkout |
 | **2. Three boards together** | Three boards run one installation with test keys, and a test cuts the power of all of them at once | Open. The deploy and the smoke test on three boards are built; the power test is not done |
 | **3. Release 0.1.0** | From this release on, every update works from the version before | Open |
 | **4. Real keys on the boards** | Real keys, after the loss of a board and a restore have been practised on the boards, and with the network between the boards closed | Open. Keys on a card, restore and the withdrawal of a stolen board are built. The practice on boards is not done, and the network is not closed yet |
@@ -67,7 +67,6 @@ The latest release of v2 is the alpha `v0.1.0-alpha.2` of 2027-01-01. The decisi
 | **The key-value store** | A person runs each command of `sluis kv` on a secret, across a new generation of the store's key | `local-up`, then `local-kv-smoke` |
 | **Backup and restore** | A run makes a backup, loses its data and restores it; in a second proof a new node takes the place of a lost one | `local-up`, then `local-restore-smoke`, `local-lost-node-smoke` |
 | **The console** | In a real browser an operator ends sign-ins, blocks a person and removes a passkey | `local-up`, then `local-console-smoke` |
-| **The trial** | The release file of the trial starts with Docker and `openssl`, a person signs in with a browser, and it is removed again ([Try sluis](/runtimes/trial/)) | `deploy/trial/test.sh`, in the release candidate |
 
 The deny matrix of the local installation also runs (`local-deny`): every caller against every socket, at the socket and at the guard. CI runs it and the smokes of the local installation on every push to `main` and before a release. There is no Lambda installation and no Kubernetes installation yet.
 

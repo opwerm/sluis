@@ -56,7 +56,7 @@ func runRecipe(t *testing.T, script, failOn string, env ...string) recipeRun {
 	t.Helper()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")
-	for _, d := range []string{bin, filepath.Join(dir, "dist", "release"), filepath.Join(dir, "tools", "release"), filepath.Join(dir, "deploy", "trial")} {
+	for _, d := range []string{bin, filepath.Join(dir, "dist", "release"), filepath.Join(dir, "tools", "release")} {
 		if err := os.MkdirAll(d, 0o750); err != nil {
 			t.Fatal(err)
 		}
@@ -75,9 +75,6 @@ func runRecipe(t *testing.T, script, failOn string, env ...string) recipeRun {
 		if err := os.WriteFile(filepath.Join(dir, "tools", "release", name), []byte(stub), 0o700); err != nil { //nolint:gosec // a test stand-in
 			t.Fatal(err)
 		}
-	}
-	if err := os.WriteFile(filepath.Join(dir, "deploy", "trial", "pack.sh"), []byte(stub), 0o700); err != nil { //nolint:gosec // a test stand-in
-		t.Fatal(err)
 	}
 	cmd := exec.Command("bash", "-c", script) //nolint:gosec // a recipe of this repository's own Justfile
 	cmd.Dir = dir
@@ -116,7 +113,7 @@ func TestThePublishRecipeStopsAtEveryFailingStepAndChecksTheCatalogueBeforeThePu
 	steps := []string{
 		"go run ./tools/release check-dist -exact -config", "go run ./tools/release check-catalogue", "go run ./tools/release preflight",
 		"go run ./tools/release publish-images", "go run ./tools/release release-images", "go run ./tools/release check-images",
-		"tools/release/sbom-images.sh", "pack.sh", "go run ./tools/release sums-add", "go run ./tools/release check-sums",
+		"tools/release/sbom-images.sh", "go run ./tools/release sums-add", "go run ./tools/release check-sums",
 		"go run ./tools/release check-dist -exact -late", "go run ./tools/release check-sboms", "go run ./tools/release check-public",
 	}
 	// "sbom-images.sh" is logged by the stand-in under its base name.
