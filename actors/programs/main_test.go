@@ -56,8 +56,18 @@ func TestCheckAndServeFailWithoutAStore(t *testing.T) {
 	if code, _ := run(append([]string{"check"}, args...)...); code != cli.ExitRefused {
 		t.Errorf("check exited %d, want refused (3)", code)
 	}
-	if code, out := run(append([]string{"serve"}, args...)...); code != cli.ExitFailed || !strings.Contains(out, "the Boundary cannot be read") {
+	if code, out := run(append([]string{"serve", "--open-port"}, args...)...); code != cli.ExitFailed || !strings.Contains(out, "the Boundary cannot be read") {
 		t.Errorf("serve exited %d, want an error (1): %s", code, out)
+	}
+}
+
+// verifies: REQ-KEYS-373
+//
+// A start without systemd opens nothing by itself, and says what opens the port.
+func TestServeNeedsThePortOfSystemd(t *testing.T) {
+	args := []string{"serve", "--boundary", "dev", "--listen", "127.0.0.1:8443", "--tls-cert", "/nonexistent/tls.crt", "--tls-key", "/nonexistent/tls.key"}
+	if code, out := run(args...); code != cli.ExitFailed || !strings.Contains(out, "systemd handed over no port") {
+		t.Errorf("exited %d, want an error (1): %s", code, out)
 	}
 }
 

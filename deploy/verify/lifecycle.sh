@@ -15,7 +15,9 @@
 #              repositories switched off (the dependencies must be met by the image); nothing is half-configured, started or enabled;
 #              the users and directories of the packages exist; the executables run and say the version
 #   serve      what an operator does after the install (here: the uid plan, the stand-in of `sluis node apply`) and the units
-#              verify, start under their own users, stay up, and answer on their sockets
+#              verify, start under their own users, stay up, and answer on their sockets; a unit without a network reaches neither
+#              the resolver nor the D-Bus of the host; systemd opens the port of programs and
+#              hands it over to a unit without a network, and keeps it open while the unit restarts
 #   remove     the packages are removed: the instances stop, the executables go, and the state, /etc/sluis and the users stay (D7);
 #              on a .deb also a purge
 #   reinstall  the packages installed again serve on the state that was kept
@@ -238,7 +240,7 @@ check_dirs() {
     [ "$n" -ge 10 ] || { say "     only $n directories in the tmpfiles files of the packages"; return 1; }
     [ "$miss" -eq 0 ]
 }
-units_installed() { x 'ls /usr/lib/systemd/system/ | grep "^sluis-.*@\.service$"'; }
+units_installed() { x 'ls /usr/lib/systemd/system/ | grep -E "^sluis-.*@\.(service|socket)$"'; }
 # xs: runs the script on the standard input in the current container, as root.
 xs() { docker exec -i "$ct" bash -s; }
 # Two strict readings of what systemd says about the sluis units. A reading that cannot be made is a failure, never a pass: the list
@@ -332,6 +334,218 @@ health() {
     chk "the socket of the key driver is made" x 'test -S /run/sluis/key/dev/driver/key-store.sock'
 }
 
+# ---- the port of programs (docs/runtimes/bare-metal.md, "The port of programs"; ADR 0110)
+# systemd opens the port and hands it over, and the unit has no network. No test but this one has a systemd as root, so this is where
+# the units are seen to do it. programs needs store@, which this tier does not start: it is run as far as the read of the Boundary,
+# which comes after it took the port and looked for a network. Then a small server stands in for it in the same unit, with the same
+# sandbox, and says over the port whether it can open a socket of its own, and whether it can take the connection of a caller before
+# and turn it to loopback or to the address of the port, which the list of hosts of the port forbids. The drop-in is the one of the
+# guide, with other addresses: the port is on 127.0.0.2, and the one host of the programs is 127.0.0.3. Leaves the port open, for the
+# removal.
+port_listens() { x 'grep -qE "^ *[0-9]+: [0-9A-F]+:20FB [0-9A-F]+:0000 0A " /proc/net/tcp'; } # 0x20FB is 8443, 0A is LISTEN
+port_is_closed() { x 'test -r /proc/net/tcp' && ! port_listens; }
+port_of_programs() {
+    chk "programs: the parts of the test are placed" xs <<'SCRIPT'
+set -eu
+mkdir -p /usr/local/lib/verify
+cat >/usr/local/lib/verify/ask.py <<'PY'
+import socket
+s = socket.create_connection(("127.0.0.2", 8443), timeout=10, source_address=("127.0.0.3", 0))
+print(s.makefile().read())
+PY
+cat >/usr/local/lib/verify/server.py <<'PY'
+import ctypes, errno, os, socket
+libc = ctypes.CDLL(None)
+assert (os.environ["LISTEN_PID"], os.environ["LISTEN_FDS"], os.environ["LISTEN_FDNAMES"]) == (str(os.getpid()), "1", "programs")
+port = socket.socket(fileno=3)
+port.setblocking(True)
+def answer(family):
+    try:
+        socket.socket(family, socket.SOCK_STREAM).close()
+        return "a network"
+    except OSError as e:
+        return errno.errorcode[e.errno]
+def turn(c, address):
+    if libc.connect(c.fileno(), bytes(16), 16) != 0:  # AF_UNSPEC: the socket is as new
+        return "kept"
+    c.settimeout(2)
+    try:
+        c.connect((address, 8444))  # nothing listens there: without a list the answer is ECONNREFUSED
+        return "connected"
+    except OSError as e:
+        return "blocked" if e.errno in (None, errno.EPERM, errno.ETIMEDOUT) else errno.errorcode[e.errno]
+to, kept = ["127.0.0.1", "127.0.0.2"], []
+while True:
+    c, _ = port.accept()
+    said = "kept"
+    if len(kept) < len(to):
+        kept.append(c)
+    else:
+        said = " ".join(turn(k, address) for k, address in zip(kept, to)) if to else "later"
+        to = kept = []
+    c.sendall(" ".join((answer(socket.AF_INET), answer(socket.AF_INET6), said)).encode())
+    c.shutdown(socket.SHUT_WR)
+    if c not in kept:
+        c.close()
+PY
+SCRIPT
+    chk "programs: without its file neither unit starts" xs <<'SCRIPT'
+set -u
+systemctl start sluis-programs@dev.socket sluis-programs@dev.service || exit 1
+[ "$(systemctl is-active sluis-programs@dev.socket)" = inactive ] && [ "$(systemctl is-active sluis-programs@dev.service)" = inactive ]
+SCRIPT
+    chk "programs: and no port is open" port_is_closed
+    chk "programs: takes the port that systemd hands over, and has no network" xs <<'SCRIPT'
+set -u
+printf 'SLUIS_PROGRAMS_LISTEN=127.0.0.2:8443\nSLUIS_PROGRAMS_CERT=/etc/sluis/programs/dev/tls.crt\nSLUIS_PROGRAMS_KEY=/etc/sluis/programs/dev/tls.key\n' >/etc/sluis/programs-dev.env
+mkdir -p /etc/systemd/system/sluis-programs@dev.socket.d
+printf '[Socket]\nListenStream=\nListenStream=127.0.0.2:8443\nIPAddressAllow=127.0.0.3\n' >/etc/systemd/system/sluis-programs@dev.socket.d/listen.conf
+systemctl daemon-reload
+systemctl start sluis-programs@dev.service || exit 1
+[ "$(systemctl is-active sluis-programs@dev.socket)" = active ] || exit 1
+for i in $(seq 1 20); do
+    journalctl -u sluis-programs@dev.service -o cat --no-pager | grep -q 'the Boundary cannot be read' && exit 0
+    sleep 0.5
+done
+journalctl -u sluis-programs@dev.service -o cat --no-pager | tail -5
+exit 1
+SCRIPT
+    chk "programs: the port is open" port_listens
+    chk "programs: the board itself is not on the list of the port, and gets no answer" x 'timeout 3 bash -c "</dev/tcp/127.0.0.2/8443"; [ $? = 124 ]'
+    chk "programs: refuses a port on another address than the one of its file" xs <<'SCRIPT'
+set -u
+systemctl stop sluis-programs@dev.socket || exit 1
+[ "$(systemctl is-active sluis-programs@dev.service)" != active ] || { echo "the stop of the port left the service"; exit 1; }
+sed -i 's/127.0.0.2/127.0.0.3/' /etc/sluis/programs-dev.env
+systemctl start sluis-programs@dev.service || exit 1
+rc=1
+for i in $(seq 1 20); do
+    journalctl -u sluis-programs@dev.service -o cat --no-pager | grep -q 'systemd opened 127.0.0.2:8443, and SLUIS_PROGRAMS_LISTEN is 127.0.0.3:8443' && { rc=0; break; }
+    sleep 0.5
+done
+systemctl stop sluis-programs@dev.socket || rc=1
+sed -i 's/127.0.0.3/127.0.0.2/' /etc/sluis/programs-dev.env
+exit $rc
+SCRIPT
+    chk "programs: a process in its unit answers over the port, and reaches nothing on the board" xs <<'SCRIPT'
+set -u
+mkdir -p /etc/systemd/system/sluis-programs@dev.service.d
+printf '[Service]\nExecStart=\nExecStart=%s -I -B /usr/local/lib/verify/server.py\n' "$(readlink -f "$(command -v python3)")" >/etc/systemd/system/sluis-programs@dev.service.d/stand-in.conf
+systemctl daemon-reload
+systemctl start sluis-programs@dev.service || exit 1
+said="$(for i in 1 2 3; do python3 -I /usr/local/lib/verify/ask.py; done | tr '\n' ',')"
+echo "it said: $said"
+no="EAFNOSUPPORT EAFNOSUPPORT"
+[ "$said" = "$no kept,$no kept,$no blocked blocked," ] || { journalctl -u sluis-programs@dev.service -o cat --no-pager | tail -5; exit 1; }
+SCRIPT
+    chk "programs: every caller is answered while the service restarts" xs <<'SCRIPT'
+set -u
+(for i in 1 2 3; do systemctl restart sluis-programs@dev.service || exit 1; done) &
+restarts=$!
+for i in $(seq 1 30); do
+    case "$(python3 -I /usr/local/lib/verify/ask.py)" in "EAFNOSUPPORT EAFNOSUPPORT "*) ;; *) echo "call $i was not answered"; exit 1 ;; esac
+done
+wait "$restarts"
+SCRIPT
+    chk "programs: a stop of the port stops the service" xs <<'SCRIPT'
+set -u
+systemctl stop sluis-programs@dev.socket || exit 1
+[ "$(systemctl is-active sluis-programs@dev.service)" = inactive ]
+SCRIPT
+    chk "programs: and closes the port" port_is_closed
+    chk "programs: runs for the removal" x 'systemctl start sluis-programs@dev.service && python3 -I /usr/local/lib/verify/ask.py'
+}
+
+# ---- the sockets of the host (docs/runtimes/bare-metal.md, "The sandbox and the memory of a unit"; REQ-ISO-124)
+# PrivateNetwork= does not shut the Unix sockets of the host, and by them a process without a network can send a name to the resolver or
+# talk to a service on D-Bus. A small program stands in for signer, in its unit, and for key@, which has a network. It says which of
+# the two sockets it reaches, whether it can write to /run, and whether it sees a socket that another process makes after it started.
+# Outside of a unit, as the same user, it reaches both. A listener makes the sockets that the system of the test does not have.
+sockets_of_the_host() {
+    chk "the sockets of the host: the parts of the test are placed" xs <<'SCRIPT'
+set -eu
+mkdir -p /usr/local/lib/verify
+cat >/usr/local/lib/verify/sockets.py <<'PY'
+import atexit, os, selectors, signal, socket, sys
+signal.signal(signal.SIGTERM, lambda *_: sys.exit())
+wait = selectors.DefaultSelector()
+for path in sys.argv[1:]:
+    if os.path.exists(path):
+        continue
+    os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+    s = socket.socket(socket.AF_UNIX)
+    s.bind(path)
+    atexit.register(os.unlink, path)
+    os.chmod(path, 0o666)
+    s.listen(16)
+    wait.register(s, selectors.EVENT_READ)
+while True:
+    for key, _ in wait.select():
+        key.fileobj.accept()[0].close()
+PY
+cat >/usr/local/lib/verify/dial.py <<'PY'
+import errno, os, socket, sys, time
+def dial(path):
+    with socket.socket(socket.AF_UNIX) as s:
+        try:
+            s.connect(path)
+            return "reached"
+        except OSError as e:
+            return errno.errorcode[e.errno]
+def write():
+    try:
+        os.close(os.open("/run/verify", os.O_CREAT | os.O_WRONLY))
+        return "written"
+    except OSError as e:
+        return errno.errorcode[e.errno]
+said = ["resolver", dial("/run/systemd/resolve/io.systemd.Resolve"), "bus", dial("/run/dbus/system_bus_socket"), "run", write()]
+print("it says:", *said, flush=True)
+if "wait" in sys.argv:
+    for _ in range(100):
+        if dial("/run/sluis/verify-later.sock") == "reached":
+            print("it says: later reached", flush=True)
+            break
+        time.sleep(0.1)
+    time.sleep(600)
+PY
+# The later socket is made by a second listener below. Neither unit of the test outlives it.
+systemd-run --quiet --unit=verify-sockets "$(readlink -f "$(command -v python3)")" -I -B /usr/local/lib/verify/sockets.py /run/systemd/resolve/io.systemd.Resolve /run/dbus/system_bus_socket
+for i in $(seq 1 20); do [ -S /run/systemd/resolve/io.systemd.Resolve ] && break; sleep 0.5; done
+SCRIPT
+    chk "the sockets of the host: outside of its unit the user of signer reaches both" x '
+        said=$(runuser -u sluis-signer-dev -- python3 -I -B /usr/local/lib/verify/dial.py); echo "$said"; [ "$said" = "it says: resolver reached bus reached run EACCES" ]'
+    chk "the sockets of the host: signer, which has no network, reaches neither, and a later socket of sluis" xs <<'SCRIPT'
+set -u
+mkdir -p /etc/systemd/system/sluis-signer@dev.service.d
+printf '[Service]\nExecStart=\nExecStart=%s -I -B /usr/local/lib/verify/dial.py wait\n' "$(readlink -f "$(command -v python3)")" >/etc/systemd/system/sluis-signer@dev.service.d/stand-in.conf
+systemctl daemon-reload
+systemctl start sluis-signer@dev.service || exit 1
+run=$(systemctl show -p InvocationID --value sluis-signer@dev.service) # not the lines of a run before
+said() { journalctl "_SYSTEMD_INVOCATION_ID=$run" -o cat --no-pager | grep -qx "it says: $1"; }
+for i in $(seq 1 20); do said 'resolver .*' && break; sleep 0.5; done
+systemd-run --quiet --unit=verify-later "$(readlink -f "$(command -v python3)")" -I -B /usr/local/lib/verify/sockets.py /run/sluis/verify-later.sock
+rc=1
+for i in $(seq 1 20); do said 'later reached' && { rc=0; break; }; sleep 0.5; done
+said 'resolver ENOENT bus ENOENT run EROFS' || rc=1
+journalctl -u sluis-signer@dev.service -o cat --no-pager | tail -5
+exit $rc
+SCRIPT
+    chk "the sockets of the host: key@, which has a network, reaches the resolver and not D-Bus" xs <<'SCRIPT'
+set -u
+systemd-run --quiet --wait --pipe --collect -p "User=$(systemctl show -p User --value sluis-key@dev.service)" -p ProtectSystem=strict \
+    -p "InaccessiblePaths=$(systemctl show -p InaccessiblePaths --value sluis-key@dev.service)" \
+    "$(readlink -f "$(command -v python3)")" -I -B /usr/local/lib/verify/dial.py | tee /dev/stderr | grep -qx 'it says: resolver reached bus EACCES run EROFS'
+SCRIPT
+    chk "the sockets of the host: the parts of the test are gone" xs <<'SCRIPT'
+set -u
+systemctl stop sluis-signer@dev.service verify-later.service verify-sockets.service
+rm -r /etc/systemd/system/sluis-signer@dev.service.d
+systemctl daemon-reload
+[ ! -e /run/sluis/verify-later.sock ] || exit 1
+[ "$(systemctl is-active sluis-signer@dev.service)" = inactive ]
+SCRIPT
+}
+
 # ---- facts
 record_facts() {
     {
@@ -387,7 +601,7 @@ step_install() {
     done
     [ "$bad_exe" -eq 0 ] && ok "every executable runs and says $version" || bad "$bad_exe executables do not say $version"
     chk "the units are template units, 0644 root:root, and the owner of an executable holds its unit" x \
-        'n=0; for f in /usr/lib/systemd/system/sluis-*@.service; do [ "$(stat -c "%a %U:%G" $f)" = "644 root:root" ] || exit 1; n=$((n+1)); done; [ $n -ge 15 ]'
+        'n=0; for f in /usr/lib/systemd/system/sluis-*@.service /usr/lib/systemd/system/sluis-*@.socket; do [ "$(stat -c "%a %U:%G" $f)" = "644 root:root" ] || exit 1; n=$((n+1)); done; [ $n -ge 15 ]'
     # The package of the card driver is installed beside the software driver's, and changes nothing until the board links its files
     # (docs/runtimes/bare-metal.md, "A board with the packages chooses the card driver"; REQ-DEPLOY-064): the link below is that
     # choice, and is taken back.
@@ -431,6 +645,8 @@ step_serve() {
     verify_all ''
     [ "$verify_bad" -eq 0 ] && ok "systemd-analyze verify passes for $(units_installed | wc -l) units" || bad "systemd-analyze verify finds a fault in $verify_bad units"
     health
+    sockets_of_the_host
+    port_of_programs
     finish serve "$(installed_line)"
 }
 
@@ -450,6 +666,7 @@ step_remove() {
     [ "$rc" -eq 0 ] && ok "the removal exited 0" || bad "the removal exited $rc: $(pm_problem)"
     [ "$(installed_line)" = "" ] && ok "no sluis package is left installed" || bad "left installed: $(installed_line)"
     chk "the instances were stopped" nothing_running
+    chk "the port of programs is closed" port_is_closed
     chk "the process of the spool driver is gone" x "[ -z '$pid' ] || [ '$pid' = 0 ] || ! test -d /proc/$pid"
     chk "the executables, the CLI and the units are gone" x 'test ! -e /usr/libexec/sluis -a ! -e /usr/bin/sluis -a -z "$(ls /usr/lib/systemd/system/sluis-* 2>/dev/null)"'
     chk "the state and the configuration were not touched (/var/lib/sluis-state, /etc/sluis)" x "[ \"\$(find /var/lib/sluis-state /etc/sluis -printf '%p %u %g %m %s\n' | sort | sha256sum)\" = '$before_state' ] && [ -f /var/lib/sluis-state/dev/keepme ] && [ -f /etc/sluis/keepme ]"
@@ -463,6 +680,7 @@ step_remove() {
         chk "a purge keeps the state, /etc/sluis and the users too" x "[ \"\$(find /var/lib/sluis-state /etc/sluis -printf '%p %u %g %m %s\n' | sort | sha256sum)\" = '$before_state' ] && [ \"\$( { getent passwd | grep '^sluis-' | sort; getent group | grep '^sluis-' | sort; } | sha256sum)\" = '$before_users' ]"
     fi
     echo "$before_state" >"$out/.state.$node"
+    chk "what this test wrote for programs is taken away" x 'rm -r /etc/sluis/programs-dev.env /etc/systemd/system/sluis-programs@dev.socket.d /etc/systemd/system/sluis-programs@dev.service.d && systemctl daemon-reload'
     finish remove ""
 }
 

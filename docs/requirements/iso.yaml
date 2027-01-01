@@ -1437,7 +1437,7 @@ requirements:
     standards: []
     issues: [866]
     verification:
-      - {kind: integration-test, ref: "every generated unit carries SocketBindDeny=any, and only the one of programs allows TCP beside it (unit test over the generated units)"}
+      - {kind: integration-test, ref: "every generated unit carries SocketBindDeny=any and none allows a bind beside it; the one socket unit is the port of programs (unit test over the generated units)"}
       - {kind: integration-test, ref: "the first board deploy checks systemctl show -p SocketBindDeny on a running unit, since the directive depends on the kernel's cgroup BPF support"}
   - id: REQ-ISO-096
     area: ISO
@@ -1740,3 +1740,18 @@ requirements:
     issues: [1216]
     verification:
       - {kind: test-vectors, ref: "a Tenant item with the id of the boundary's default_tenant; refused at load, naming the boundary and the tenant"}
+  - id: REQ-ISO-124
+    area: ISO
+    statement: "On a board a unit without an egress class MUST NOT reach the name resolver or the D-Bus of the host."
+    rationale: "Both are Unix sockets, which a unit without a network can still use, and a name that is looked up carries data out of the board (ADR 0003)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    standards: []
+    issues: [866]
+    tests: [tools/gen/units/exposure_test.go]
+    verification:
+      - {kind: integration-test, ref: "every generated unit has the lines for /run that its kind must have, and no other line that opens a part of it (unit test over the generated units)"}
+      - {kind: integration-test, ref: "in the install tier a process in the unit of signer reaches neither socket, and one outside of it, as the same user, reaches both"}

@@ -42,7 +42,7 @@ flowchart LR
 - **key@ and `session` have an admin socket each,** `/run/sluis/<actor>/<boundary>/admin.sock`, mode 0600, for root on the board alone. The actor reads the uid of the caller from the kernel before it reads the request, so neither unit sets `PrivateUsers=`, which would hide that the caller is root. key@ takes a revocation, the withdrawal of a stolen board and a new data key there, and `session` holds and releases a person ([Shut out a stolen account](/operations/stolen-account/)). `session` serves its socket only when `--admin-socket` names it, as its unit does, and then `--node` must name the board.
 - **The only inbound and inter-node port is rqlite's Raft port,** and that of `programs` where an installation turns it on ([The port of programs](#the-port-of-programs)). The Raft port has mutual TLS, a certificate per node that the peers pin ([0073](/decisions/0073-each-node-presents-its-own-certificate-on-the-raft-port-and-its-peers-accept-only-the-declared-ones/)), and a firewall rule that admits it from the declared peers only ([0003](/decisions/0003-units-transports-and-fusion/#calls-between-nodes)). rqlite's client API is meant to listen on the loopback address, with store@'s driver as its only client ([0005](/decisions/0005-the-store/#engines)). Audit witnesses meet through the audit blob, not through a connection between boards.
 - **Egress is denied by default** and generated from the registry: nftables per uid, and `PrivateNetwork=yes` for an actor whose registry row lists no outside host. Each unit is hardened (`ProtectSystem=strict`, an empty `CapabilityBoundingSet=`, `SystemCallFilter=@system-service`) ([0003](/decisions/0003-units-transports-and-fusion/#units)).
-- **The deny tests try every pair of actors** against both layers, and check that nothing else binds a TCP address apart from rqlite's client API and `programs`.
+- **The deny tests try every pair of actors** against both layers, and check that nothing else binds a TCP address apart from rqlite's client API and systemd for the port of `programs`.
 
 :::note[Proposed]
 Mutual TLS on the Raft port and a firewall that fails closed are not built ([#1584](https://github.com/truvity/sluis/issues/1584)); they are a gate before any real PIN or real data goes on a board ([REQ-DEPLOY-047](/requirements/deploy/#REQ-DEPLOY-047)). Today the boards run rqlite without TLS ([rqlite on the boards](#rqlite-on-the-boards)).
@@ -290,16 +290,20 @@ The driver sends each object once, with `If-None-Match: *` and its SHA-256, and 
 
 On a board with SELinux enforcing (Rocky 10) the deploy ends its file work with `restorecon` over the paths it wrote, never forcing a label and never walking the state directories. **The sluis units run as `unconfined_service_t`:** the binaries are `bin_t`, and the policy of RHEL and Rocky starts a `bin_t` program from systemd unconfined. SELinux confines nothing of sluis; the isolation is the uids, the socket modes, the call-graph check and the systemd sandbox, as on Ubuntu, where the units run unconfined by AppArmor unless a profile names them. A policy module with a domain for each actor would be a third lock and is later work. [REQ-DEPLOY-033](/requirements/deploy/#REQ-DEPLOY-033) asks that sluis runs with no denial under each family's default policy; `boards-avc` reads the denials, and a virtual machine test (`deploy/boards/os-vm-test.sh`, each night) checks labels, which the container jobs cannot see.
 
-**The firewall is the image's.** sluis opens no port, unless [`programs`](#the-port-of-programs) is turned on: every other actor and driver listens on a Unix socket, and the inter-node ports are rqlite's, which is not sluis's unit. The one change sluis makes to the firewall is the table of `boards-firewall`. A future per-uid nftables egress table has to live beside firewalld's own table and beside `inet sluis_rqlite`, and must not be flushed by it.
+**The firewall is the image's,** and sluis opens no port in it, also not for [`programs`](#the-port-of-programs): every other actor and driver listens on a Unix socket, and the inter-node ports are rqlite's, which is not sluis's unit. The one change sluis makes to the firewall is the table of `boards-firewall`. A future per-uid nftables egress table has to live beside firewalld's own table and beside `inet sluis_rqlite`, and must not be flushed by it.
 
 ## The port of programs
 
-`programs` serves [keys for other programs](/integrations/program-keys/) on a TCP port of its own ([0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/)). It has a package of its own, `sluis-programs`, so a board without it has no such program. **It is off until a board has the file that names the address and the certificate:** without it systemd skips the unit, and no port is open. The boundary is `dev` here.
+`programs` serves [keys for other programs](/integrations/program-keys/) on a TCP port of its own ([0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/)). It has a package of its own, `sluis-programs`, so a board without it has no such program. **It is off until a board has the file that names the address and the certificate:** without it systemd skips both units, and no port is open. The boundary is `dev` here.
 
-**It serves a development boundary only.** The actor still opens its port itself, so its unit has a network, and it refuses to start for any other `environment` of the `Boundary`. Put no key behind it that you cannot lose.
+:::caution[For tests only]
+`programs` serves only a boundary whose environment is `development`, and refuses every other one, until the gate for real data on a board is passed ([REQ-DEPLOY-047](/requirements/deploy/#REQ-DEPLOY-047)). Keep no value behind it that you cannot lose.
+:::
+
+**systemd opens the port and hands it over.** `sluis-programs@dev.socket` is the port, and `sluis-programs@dev.service` is the program, which has no network of its own: it answers those who connect, and it can open no connection of its own. It refuses to start when systemd gives it no port, more than one, or one on another address than its file names, and also when a drop-in gave it a network.
 
 1. **Install the package `sluis-programs`** at the version of the other packages.
-2. **Declare the clusters and the keys** in `ProgramTrust` and `ProgramKeys`, and the `trust_domain` in the `Boundary` ([Keys for programs](/reference/signed-config/#keys-for-programs)). The `Boundary` keeps the environment `development`.
+2. **Declare the clusters and the keys** in `ProgramTrust` and `ProgramKeys`, and the `trust_domain` in the `Boundary` ([Keys for programs](/reference/signed-config/#keys-for-programs)). The environment of the `Boundary` stays `development`.
 3. **Put the certificate and its key on each board,** as PEM, the certificate with its chain. The name in it is the one that the programs call. sluis does not issue it. The files are read again when they change, so a renewal needs no restart.
 
    ```bash
@@ -308,8 +312,17 @@ On a board with SELinux enforcing (Rocky 10) the deploy ends its file work with 
    install -m 0640 -g sluis-programs-dev tls.key /etc/sluis/programs/dev/tls.key
    ```
 
-4. **Open the port in the firewall for the hosts of the programs only.** sluis does not change the firewall.
-5. **Write `/etc/sluis/programs-dev.env`,** with the address of this board on the network of the programs, never `0.0.0.0`:
+4. **Open the port in the firewall for the hosts of the programs only.** sluis does not change the firewall. The firewall sees the node of a cluster and not the pod, so also let a `NetworkPolicy` in the cluster admit only the pods of the programs to this address ([Keys for a program](/integrations/program-keys/#what-to-plan-for)).
+5. **Give the port its address and its callers,** in `/etc/systemd/system/sluis-programs@dev.socket.d/listen.conf`. The address is the one of this board on the network of the programs; `0.0.0.0` and `[::]` are refused. The empty line takes the address of the package away, which is `127.0.0.1:8443`. `IPAddressAllow=` names the hosts of step 4 once more, as addresses or networks. **Neither loopback nor an address of the board belongs in it:** a taken-over `programs` could then reach every service that the board keeps to itself.
+
+   ```ini
+   [Socket]
+   ListenStream=
+   ListenStream=192.0.2.11:8443
+   IPAddressAllow=192.0.2.64/27
+   ```
+
+6. **Write `/etc/sluis/programs-dev.env`,** with the same address:
 
    ```ini
    SLUIS_PROGRAMS_LISTEN=192.0.2.11:8443
@@ -317,17 +330,42 @@ On a board with SELinux enforcing (Rocky 10) the deploy ends its file work with 
    SLUIS_PROGRAMS_KEY=/etc/sluis/programs/dev/tls.key
    ```
 
-6. **Start `sluis-programs@dev.service`.** On the test boards, `SLUIS_BOARDS_PROGRAMS=1` makes `boards-deploy` do it; the group of step 3 exists after a first deploy, or after `systemd-sysusers`.
+7. **Turn on the port and the program.** On the test boards, `SLUIS_BOARDS_PROGRAMS=1` makes `boards-deploy` start both; the group of step 3 exists after a first deploy, or after `systemd-sysusers`.
 
+   ```bash
+   systemctl daemon-reload
+   systemctl enable --now sluis-programs@dev.socket sluis-programs@dev.service
+   ```
+
+8. **Try it from a host of the programs.** A mistake in the address or in the list shows nowhere else, because the port opens all the same. This prints the certificate and `Verify return code: 0 (ok)`:
+
+   ```bash
+   openssl s_client -connect 192.0.2.11:8443 -servername keys.example.com -CAfile ca.crt </dev/null
+   ```
+
+9. **Try on the board that the list is in force.** The board is not on its own list, so this must end with the line `filtered`, after 3 seconds. It changes nothing.
+
+   ```bash
+   timeout 3 bash -c '</dev/tcp/192.0.2.11/8443'; [ $? = 124 ] && echo filtered || echo 'NOT filtered'
+   ```
+
+   `NOT filtered` means that a network of the list has an address of the board in it, that the kernel or systemd does not filter packets for a unit, or that nothing listens on this address. On the test boards `boards-status` looks at the address, the list and the filter by itself.
+
+- **The address is an IP address with a port.** `programs` has no network, so it can look up no name. An IPv6 address has brackets, `[2001:db8::11]:8443`. An address with an interface (`%eth0`) is not taken. The board may get the address later: the port opens without it, so a mistyped address shows only in step 8.
+- **A host that `IPAddressAllow=` does not name gets no answer,** and its connection runs into a timeout. A port without the line answers nobody. The list works in both directions. So it also keeps a taken-over `programs` from using a connection that it was given to reach another host. **Keep it as short as the firewall rule.**
 - **It starts without the internet and without sign-in.** It needs store@, `policy`, key@ and the audit writer. A program gets `unavailable` until they are ready, and until the board has its PIN.
-- **A start that fails is tried again without end.** The journal says why: the environment, a certificate that is not valid yet because the clock is wrong, or an address that the board does not have yet.
+- **A start that fails is tried again without end.** The journal says why: a port that is not the one of the file, or a certificate that is not valid yet because the clock is wrong. Connections wait meanwhile.
+- **A restart or an update of the service leaves the port open.** Who connects meanwhile waits and is then answered. A changed address or list needs `systemctl daemon-reload` and `systemctl restart sluis-programs@dev.socket sluis-programs@dev.service`.
+- **One address may have 64 connections with an accepted call, and all together 128.** One more is closed at its first accepted call, and the journal says so. The pods of a node often share its address: a program needs one connection.
+- **A connection without an accepted token has 10 seconds.** One that is used stays open.
 - **To take a right away,** change `ProgramKeys`; the next call is refused. A cluster key that leaves `ProgramTrust` is refused after 5 seconds at most.
-- **To turn it off,** remove the file and stop the unit.
+- **To turn it off,** run `systemctl disable --now sluis-programs@dev.socket sluis-programs@dev.service` and remove the file. A stop of the service alone does not last: the next connection starts it again.
+- **To go back to a version that opened the port itself,** first run `systemctl disable --now sluis-programs@dev.socket`, then install the older package, and run `systemctl start sluis-programs@dev.service`. The older program cannot open the port while systemd holds it, and it has no list of hosts of its own, so the firewall rule of step 4 must be there.
 - **The journal has a line for a caller that is not let in,** with its source and the cause, at most a few a minute. Everything a known program does is in the audit log: `program.open`, `program.seal` and `program.deny`.
 
 ### The limits of a connection
 
-The port of `programs` and the Unix sockets on which actors and drivers answer each other are atoom's listeners, and sluis sets their limits itself ([the limits of a connection](https://github.com/opwerm/atoom/blob/v0.44.0/docs/socket-guard.md#the-limits-of-a-connection)). No flag or setting changes them.
+The port of `programs` and the Unix sockets on which actors and drivers answer each other are atoom's listeners, and sluis sets their limits itself, with one of its own for the port ([the limits of a connection](https://github.com/opwerm/atoom/blob/v0.44.0/docs/socket-guard.md#the-limits-of-a-connection)). No flag or setting changes them.
 
 | | The port of `programs` | A Unix socket |
 |---|---|---|
@@ -336,6 +374,7 @@ The port of `programs` and the Unix sockets on which actors and drivers answer e
 | Of the messages on one connection, held before they are read | 256 KiB | no setting |
 | An answer that makes no progress is ended after | 30 seconds | 2 minutes |
 | Connections with no accepted call that have a place at once | 32, each for 10 seconds | no setting |
+| Connections with an accepted call that have a place at once | 128, of one address 64 | no setting |
 
 ## The console
 
@@ -477,6 +516,13 @@ Every unit is generated (`just units-gen`) with the same sandbox: no capability 
 
 The variant of key@ that a card board runs is checked like any other unit.
 
+**A unit without a network has no way out through the sockets of the host either.** `PrivateNetwork=yes` does not shut Unix sockets. A process could ask the resolver of the host for a name, and send data out in that name, or talk to a service on D-Bus ([REQ-ISO-124](/requirements/iso/#REQ-ISO-124)). So such a unit has a `/run` of its own (`TemporaryFileSystem=/run:ro`), with nothing in it but `/run/sluis`, its credentials and the empty directories that systemd needs. Two kinds of units see the `/run` of the host, with the ways out shut one by one (`InaccessiblePaths=`):
+
+- **The card driver** needs the card service in `/run/pcscd`. It reaches no resolver, no D-Bus and no name cache (`nscd`).
+- **A unit with an egress class,** key@ among them, needs the resolver to find its hosts. It reaches no D-Bus and no `nscd`.
+
+A program that you add to a unit in a drop-in finds nothing else of `/run` there.
+
 ### The memory limits
 
 Each unit has a `MemoryMax=` and `MemorySwapMax=0`. The limit is a fuse, not a reservation: a unit that leaks is ended alone and starts again, and its neighbours keep their memory. No unit may swap, so that a unit at its limit does not grow on into swap, and no secret in memory is swapped to a disk.
@@ -516,7 +562,7 @@ The rule is three times the highest resident memory that was measured, rounded u
 | `sluis-key@.service` | 128 | 36.2, on an arm64 test board on 2026-12-28, with its memory locked and with pairs |
 | `sluis-kv@.service` | 96 | estimate: as the signer, until the actor is measured |
 | `sluis-policy@.service` | 128 | 32.4 |
-| `sluis-programs@.service` | 128 | 39.5, on 2026-12-29 with 1,000 opens of 64 values, 20 at once; 71.9 with 200 at once |
+| `sluis-programs@.service` | 256 | estimate: room for every connection that has a place ([the limits of a connection](#the-limits-of-a-connection)). 39.5, on 2026-12-29 with 1,000 opens of 64 values, 20 at once; 71.9 with 200 at once |
 | `sluis-reader@.service` | 96 | 26.9 |
 | `sluis-session@.service` | 128 | 33.1 |
 | `sluis-signer@.service` | 96 | 28.6 |

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"net"
 	"net/http"
 	"runtime"
 	"strconv"
@@ -76,31 +77,29 @@ func (s *Server) Handler() http.Handler {
 	return s.gate(h)
 }
 
-// mayListen says whether this build may serve a boundary. It binds its port itself, so its unit has a network, and a flaw in it
-// could send an opened key to anybody. ADR 0110 wants the port from systemd and a unit without a network before it holds a real key,
-// and that waits for a listener of atoom that takes an open port.
-func mayListen(b *configv2alpha1.Boundary) error {
+// mayServe says whether this build may serve a boundary: only one for development, however the port was opened. No real key may be
+// behind it before the gate for real data on a board is passed (REQ-DEPLOY-047).
+func mayServe(b *configv2alpha1.Boundary) error {
 	if b.GetEnvironment() == developmentEnvironment {
 		return nil
 	}
-	return fmt.Errorf("this build of programs serves only a boundary whose environment is %q: it opens its port itself, so its unit has a network of its own, and no real key may be behind it until systemd hands the port over (ADR 0110)", developmentEnvironment)
+	return fmt.Errorf("this build of programs serves only a boundary whose environment is %q: no real key may be behind it before the gate for real data on a board is passed (REQ-DEPLOY-047)", developmentEnvironment)
 }
 
-// Run serves until ctx ends. It returns an error when it cannot start: the Boundary cannot be read or is not one for this
-// build, the certificate is not valid now, or the address is taken. The unit then tries again.
+// Run serves until ctx ends. It returns an error when it cannot start: systemd handed over no port or another one, the Boundary
+// cannot be read or is not one for this build, or the certificate is not valid now. The unit then tries again, and the port stays
+// open meanwhile.
 func (s *Server) Run(ctx context.Context, l Listen) error {
-	b, err := s.cfg.Boundary(ctx)
-	if err != nil {
-		return fmt.Errorf("the Boundary cannot be read: %w", err)
+	if l.Missing() {
+		return errors.New("programs needs an address, a certificate and its key")
 	}
-	if err := mayListen(b); err != nil {
+	port, err := l.open(fromSystemd())
+	if err != nil {
 		return err
 	}
-	// net/http writes a line for each failed handshake to the standard logger. The journal has a handler of its own (kits/go/cli),
-	// which does not write through that logger; with slog's default handler the two would wait for each other.
-	log.SetOutput(limited{s.lines})
-	bound, err := listen(l, s.auth, s.lines)
+	bound, err := s.bind(ctx, l, port)
 	if err != nil {
+		_ = port.Close()
 		return err
 	}
 	defer s.lines.Close()
@@ -108,17 +107,37 @@ func (s *Server) Run(ctx context.Context, l Listen) error {
 	return bound.Serve(ctx, "/", s.Handler())
 }
 
-// Check names what would keep this actor from serving, by path and never by value.
+// bind makes the listener over the port, once the Boundary says that the actor may serve it.
+func (s *Server) bind(ctx context.Context, l Listen, port net.Listener) (*bound, error) {
+	b, err := s.cfg.Boundary(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("the Boundary cannot be read: %w", err)
+	}
+	if err := mayServe(b); err != nil {
+		return nil, err
+	}
+	// net/http writes a line for each failed handshake to the standard logger. The journal has a handler of its own (kits/go/cli),
+	// which does not write through that logger; with slog's default handler the two would wait for each other.
+	log.SetOutput(limited{s.lines})
+	return listen(l, port, s.auth, s.lines)
+}
+
+// Check names what would keep this actor from serving, by path and never by value. It does not look at the port: only the process
+// that systemd starts gets it.
 func (s *Server) Check(ctx context.Context, l Listen) []string {
 	b, err := s.cfg.Boundary(ctx)
 	if err != nil {
 		return []string{"boundary"}
 	}
 	var bad []string
-	if mayListen(b) != nil {
+	if _, err := address(l.Address); err != nil && !l.OpenPort {
+		bad = append(bad, "listen")
+	}
+	allowed := mayServe(b) == nil
+	if !allowed {
 		bad = append(bad, "boundary.environment")
 	}
-	if _, err := s.cfg.readTrust(ctx); err != nil && mayListen(b) == nil {
+	if _, err := s.cfg.readTrust(ctx); err != nil && allowed {
 		slog.Error("the clusters cannot be used", causeOf(err)...)
 		bad = append(bad, "program_trust")
 	}

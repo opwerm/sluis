@@ -9,7 +9,7 @@ sidebar:
 A program that encrypts its own data has one secret left that it cannot encrypt: the key at the top. **sluis can keep that key.** The program sends its small secret to be sealed and stores what comes back wherever it likes; later it sends that back and gets the secret. The key itself never leaves sluis ([0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them/), [0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/)).
 
 :::caution[For tests only]
-The service runs on [boards](/runtimes/bare-metal/#the-port-of-programs) and, for now, only in a development boundary. Keep no value in it that you cannot lose. The interface may change until 1.0.0.
+The service runs on [boards](/runtimes/bare-metal/#the-port-of-programs) and, for now, only in a development boundary, until the gate for real data is passed ([REQ-DEPLOY-047](/requirements/deploy/#REQ-DEPLOY-047)). Keep no value in it that you cannot lose. The interface may change until 1.0.0.
 :::
 
 ## What you need
@@ -69,6 +69,7 @@ Two kinds of answer look alike and are not: one says *not now*, the other says *
 | `unimplemented` | `unimplemented` | sluis does not serve this call | Stop |
 
 - **To wait is to try again after a second, then after two, four and so on, up to a minute, without end.** A lost connection and `deadline_exceeded` are *not now* as well.
+- **Keep one connection and use it again.** A connection without an accepted token has 10 seconds.
 - **Any word that you do not know follows its code.** New words may be added.
 - **A refusal does not say why in full.** `rule` is the same for a key that does not exist and for one that is not yours, so that nobody can try out names. The operator reads the cause in the audit log.
 - **Every use of a key is recorded** with your ServiceAccount, the pod, the names of the keys and the time, and never with the value or its address. If the record cannot be written, you get no value.
@@ -137,3 +138,23 @@ func Wait(err error) (bool, string) {
 - **Seal with another ServiceAccount than the one that opens,** when the two are different jobs. A thief of the one then cannot do the other.
 - **Keep your old way of opening your data until a backup of sluis holds the new key.** The key is made at your first `Seal`. A restore from an older backup does not have it, and what you sealed is then lost.
 - **What was opened cannot be taken back.** When an identity was stolen, make new keys and encrypt again; to take the right away only stops the next call.
+- **Let only the pods of your program reach the service.** The firewall of the board sees the node and not the pod, so any pod of that node could otherwise open connections and take the places of yours. Your network plugin must enforce a `NetworkPolicy`. This one, in each namespace that has no program with a key here, lets the pods reach everything but the service. List the address of every board that runs `programs`. The second block is for a cluster with IPv6:
+
+  ```yaml
+  apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata:
+    name: not-the-keys
+  spec:
+    podSelector: {}
+    policyTypes: [Egress]
+    egress:
+      - to:
+          - ipBlock:
+              cidr: 0.0.0.0/0
+              except: [192.0.2.11/32, 192.0.2.12/32] # every board that runs programs
+          - ipBlock:
+              cidr: ::/0
+              except: [2001:db8::11/128, 2001:db8::12/128]
+          - namespaceSelector: {}
+  ```

@@ -49,6 +49,7 @@ KeyringMode=private
 RemoveIPC=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SocketBindDeny=any
+InaccessiblePaths=-/run/dbus -/run/nscd
 NoExecPaths=-/usr/libexec/sluis/drivers -/run/sluis/exchange -/tmp -/var/tmp -/dev/shm
 ReadWritePaths=/run/sluis/exchange
 

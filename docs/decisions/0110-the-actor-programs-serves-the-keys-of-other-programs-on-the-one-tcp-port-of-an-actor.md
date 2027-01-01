@@ -6,6 +6,8 @@
 
 Proposal: [issue #2117](https://github.com/truvity/sluis/issues/2117).
 
+> **Amended 2026-12-30.** systemd opens the port now and hands it over ([The port of programs](/runtimes/bare-metal/#the-port-of-programs)). Under "The port": "can connect to nobody" holds for a connection that the unit opens itself. It can turn one that it was given into one to another address, so the port has a list of the hosts that it talks with, and loopback and the addresses of the board stay out of it. The firewall and this list name hosts, so a `NetworkPolicy` of the cluster has to name the pods. One address may have 64 connections with an accepted call, and all together 128. A connection without an accepted token has 10 seconds. Under "Follow-ups": systemd hands the port over now. `programs` still refuses every boundary but a development one, no longer for its network but until the gate for real data on a board is passed ([REQ-DEPLOY-047](/requirements/deploy/#REQ-DEPLOY-047)).
+
 ## Context
 
 [0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them/) decides that sluis keeps keys for other programs, and that a work actor of its own serves them over TLS. It leaves the name of the actor, its configuration, its answers and its limits to be written before it is built. This record writes them.

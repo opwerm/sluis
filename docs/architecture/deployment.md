@@ -117,6 +117,8 @@ The firewall is default-closed and keyed on the owner of the socket:
 
 `IPAddressDeny=any` is a second layer in every unit that has no network, tested so that none of them lacks it. A unit with an egress class has no `IPAddressAllow=` or `IPAddressDeny=` yet, because its addresses are the installation's and not the template's.
 
+The firewall sees packets and no Unix sockets. So a unit that has no network does not see the resolver and the D-Bus of the host either, by which it could still send data out ([The sandbox of a unit](/runtimes/bare-metal/#the-sandbox-and-the-memory-of-a-unit)). A unit with an egress class needs the resolver, so the names that it looks up leave the board, whatever hosts the firewall lets it reach.
+
 ### Landlock
 
 Each actor restricts itself with Landlock after start-up: it may read its own configuration and credentials directory and read and write its own runtime directory, and nothing else. This holds even if a bug lets code run inside the actor. It needs a kernel with Landlock (5.13 or later); where it is missing, `sluis doctor` warns and the other layers carry the load.
@@ -136,7 +138,7 @@ A TCP port can be reached by anything that can route to it; a Unix socket only b
 ### The rule
 
 - **`entry`'s public API is the only listener that faces the edge,** and `entry` authenticates every request itself. On bare-metal it is a Unix socket that `cloudflared` forwards to, and `entry` runs with `PrivateNetwork=yes` and no network at all. On Kubernetes it is a Unix socket too, and the key-less edge relay in the pod forwards to it. On Lambda every function's process listens on `127.0.0.1` inside its sandbox, and the Web Adapter is the only client of that port; only the `entry` function is reached from outside, and every other function by invoke only.
-- **Every other actor and every driver listens on Unix sockets only on a board,** one socket per instance, `/run/sluis/<actor>/<boundary>.sock`. No actor has a TCP listener on a board but `programs`, where an installation turns it on ([The port of programs](/runtimes/bare-metal/#the-port-of-programs)), and a holder and a driver never get one.
+- **Every other actor and every driver listens on Unix sockets only on a board,** one socket per instance, `/run/sluis/<actor>/<boundary>.sock`. No actor has a TCP listener on a board but `programs`, where an installation turns it on: systemd opens that port and hands it over, and the actor has no network ([The port of programs](/runtimes/bare-metal/#the-port-of-programs)), and a holder and a driver never get one.
 - **Reachability is generated from the registries, by group on a host and by mount on Kubernetes.** On a host every socket is mode 0660 with a group that is the set of actors allowed to call it. On Kubernetes an actor's pod accepts gRPC from its callers on the pod address, admitted by a NetworkPolicy from the callers only; a driver listens on its `emptyDir` socket only, and a generated check fails the build when a container that holds a cloud token exposes a listener ([0011](/decisions/0011-runtimes-and-installations/#kubernetes)).
 - **The callee checks the caller.** It reads the peer's credentials with `SO_PEERCRED`, maps the uid to an actor and checks the call graph, default deny. key@ goes further: each caller has a socket of its own, in a directory only that caller can open ([0006](/decisions/0006-keys-and-sealing/#exclusive-card-access)).
 

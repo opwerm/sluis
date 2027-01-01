@@ -162,6 +162,9 @@ func TestEveryNameInAPackagesFilesIsItsOwn(t *testing.T) {
 		units++
 		user := strings.TrimSuffix(f[4], "-dev") + "-%i"
 		body := files[f[1]]
+		if f[2] == "socket" {
+			continue // systemd opens it; the user is the one of its service, which has a row of its own
+		}
 		if !strings.Contains(body, "\nUser="+user+"\n") || !strings.Contains(body, "\nGroup="+user+"\n") {
 			t.Errorf("%s: User= and Group= are not %s", f[1], user)
 		}
@@ -375,7 +378,7 @@ func TestUnitsAreTheSameForEveryBoundary(t *testing.T) {
 	}
 	units, differ := 0, map[string]bool{}
 	for _, f := range a {
-		isUnit := strings.HasSuffix(f.Name, "@.service") || f.Name == CardKeyUnitFile || f.Name == S3ExporterUnitFile
+		isUnit := strings.HasSuffix(f.Name, "@.service") || strings.HasSuffix(f.Name, "@.socket") || f.Name == CardKeyUnitFile || f.Name == S3ExporterUnitFile
 		if isUnit {
 			units++
 			if other[f.Name] != f.Body {
@@ -413,7 +416,7 @@ func TestUnitsNameNoBoundary(t *testing.T) {
 	name := regexp.MustCompile(`(^|[^a-z/-])dev([^a-z/]|$)`)
 	n := 0
 	for fname, body := range generate(t) {
-		if !strings.HasSuffix(fname, "@.service") && fname != CardKeyUnitFile && fname != S3ExporterUnitFile {
+		if !strings.HasSuffix(fname, "@.service") && !strings.HasSuffix(fname, "@.socket") && fname != CardKeyUnitFile && fname != S3ExporterUnitFile {
 			continue
 		}
 		n++

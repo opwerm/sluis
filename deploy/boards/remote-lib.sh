@@ -705,6 +705,43 @@ board_lock_state() {
 	return 0
 }
 
+# programs_port_ok looks at the port of programs, which systemd opened (docs/runtimes/bare-metal.md, "The port of programs"). It
+# prints one line for the port and one for each mistake that nothing else shows: the port opens on an address that the board does not
+# have, and a caller that the list does not name only runs into a timeout. It fails when there is a mistake.
+programs_port_ok() { # the socket unit
+	local unit=$1 at address port allowed own a wrong=0
+	at=$(systemctl show -p Listen --value "$unit") || at=""
+	at=${at%% (*}
+	address=${at%:*} address=${address#[} address=${address%]} port=${at##*:}
+	allowed=$(systemctl show -p IPAddressAllow --value "$unit") || allowed=""
+	echo "programs: the port is ${at:-unknown}, for the hosts ${allowed:-(none)}"
+	[ -n "$allowed" ] || { echo "programs: WRONG: no host is named, so nobody gets an answer: IPAddressAllow= in the drop-in of $unit"; wrong=1; }
+	if command -v ip >/dev/null 2>&1 && own=$(ip -o addr show 2>/dev/null); then
+		[[ "$own" == *" $address/"* ]] || { echo "programs: WRONG: no interface of this board has the address ${address:-(unknown)}"; wrong=1; }
+	else
+		own=""
+	fi
+	for a in $allowed; do
+		case "$a" in
+		127.* | ::1/* | */0) echo "programs: WRONG: the list has $a: name the hosts of the programs only, and never loopback or every address"; wrong=1 ;;
+		*) [[ "$own" != *" ${a%/*}/"* ]] || { echo "programs: WRONG: the list has $a, an address of this board: a flaw in programs could then reach the services of the board"; wrong=1; } ;;
+		esac
+	done
+	# The board is not on its own list. So a connection from here runs into a timeout, unless a network of the list holds the board or
+	# nothing filters.
+	if [ "$wrong" = 0 ] && "${programs_dial:-programs_dials}" "$address" "$port"; then
+		echo "programs: WRONG: this board reaches its own port: a network of the list has an address of this board in it, or the kernel or systemd does not filter (IPAddressDeny= needs the BPF of control groups)"
+		wrong=1
+	fi
+	return "$wrong"
+}
+
+# programs_dials says whether a connection opens. It sends nothing.
+programs_dials() { # address port
+	# shellcheck disable=SC2016 # the inner bash has the arguments
+	timeout 3 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$1" "$2" 2>/dev/null
+}
+
 # unit_state UNIT prints "ActiveState SubState NRestarts".
 unit_state() {
 	local k v a="" s="" n=""

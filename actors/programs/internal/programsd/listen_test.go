@@ -51,6 +51,7 @@ func serverSettings(t *testing.T, c net.Conn) (settings map[uint16]uint32, windo
 	}
 }
 
+// verifies: REQ-KEYS-377
 func TestThePortHasItsLimits(t *testing.T) {
 	e := newEnv(t)
 	conf := e.raw().Transport.(*http.Transport).TLSClientConfig.Clone()
