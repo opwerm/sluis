@@ -941,7 +941,6 @@ requirements:
     status: done
     milestone: core
     runtimes: [bare-metal]
-    actors: [session]
     standards: []
     tests: [actors/session/internal/sessiond/signrate_test.go]
     verification:
