@@ -781,7 +781,8 @@ fn boundary(b: &pb::Boundary) -> F {
         }
     }
     // Decision D-4: the one tenant of the skeleton until Tenant items exist; empty, or a store part.
-    if !b.default_tenant.is_empty() && !valid_part(&b.default_tenant) {
+    // "-" is a part of an address and no tenant id: it stands for no tenant there.
+    if !b.default_tenant.is_empty() && (b.default_tenant == "-" || !valid_part(&b.default_tenant)) {
         return no("default_tenant", "not a valid tenant id");
     }
     if !b.trust_domain.is_empty() && !valid_trust_domain(&b.trust_domain) {
@@ -3436,13 +3437,15 @@ mod tests {
         passes(&with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
             b.default_tenant.clear();
         }));
-        refused(
-            &with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
-                b.default_tenant = "..".into();
-            }),
-            "Boundary default: default_tenant: ",
-            "not a valid tenant id",
-        );
+        for bad in ["..", ".", "-"] {
+            refused(
+                &with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+                    b.default_tenant = bad.into();
+                }),
+                "Boundary default: default_tenant: ",
+                "not a valid tenant id",
+            );
+        }
     }
 
     // ---- KeyPlan -----------------------------------------------------------------------------------------------------

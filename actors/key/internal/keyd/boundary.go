@@ -114,7 +114,7 @@ func readBoundary(root *yaml.Node) (*configv2alpha1.Boundary, error) {
 	if b.DefaultTenant, err = o.str("default_tenant"); err != nil {
 		return nil, err
 	}
-	if b.DefaultTenant != "" && !validPart(b.DefaultTenant) {
+	if b.DefaultTenant != "" && !validTenant(b.DefaultTenant) {
 		return nil, fmt.Errorf("%s: not a valid tenant id", o.at("default_tenant"))
 	}
 	// The client of the device approval page: key@ does nothing with it, and reads it because it refuses a key it does not know.

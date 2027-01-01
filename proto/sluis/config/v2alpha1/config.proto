@@ -26,7 +26,11 @@ message Boundary {
   uint32 uid_block = 6;                  // the index of the boundary's block of actor uids: the uid of an actor is 61000 + its ordinal + 1000 x the block (REQ-ISO-072)
   repeated string declared_kinds = 7 [(buf.validate.field).repeated.items.string.min_len = 1];    // the kinds the boundary declares
   // decision D-4: the one tenant of the skeleton until Tenant items exist; empty, or a store part
-  string default_tenant = 8 [(buf.validate.field).string.pattern = "^$|^[a-z0-9._-]{1,128}$"];
+  string default_tenant = 8 [
+    (buf.validate.field).string.pattern = "^$|^[a-z0-9._-]{1,128}$",
+    // A rule of its own, so that the published schema does not change: these are no tenant ids.
+    (buf.validate.field).cel = {id: "default_tenant.id" message: "is no tenant id" expression: "!(this in ['-', '.', '..'])"}
+  ];
   // The acr values this boundary enforces in acr_values and lists in discovery: the one list both read; a requested value that
   // is not here is ignored. Each is visible ASCII without a quote, a backslash or a space (a request separates values by
   // spaces), 1 to 256 bytes, and may begin with - or _; at most 16, none twice. A value that YAML would read as a number is written in quotes: "1".
