@@ -241,13 +241,13 @@ Each board writes an audit log of its own, with a log key of its own, so each lo
 
 exporter@ writes two things through blob drivers: the backup job its archives, and the [copy of the audit log](/reference/backup-archive/#the-copy-of-the-audit-log) its objects. The **folder driver** (`drivers/exporter/fs`) is the default for both. The **S3 driver** (`drivers/exporter/s3`, atoom's [S3 blob driver](https://github.com/opwerm/atoom/blob/master/blob/s3/docs/s3.md) in sluis's host) writes them to buckets. A board gets it from a deploy with `SLUIS_BOARDS_BACKUP_DRIVER=s3`; unset, a board keeps the driver it runs. The deploy installs two units of the driver, `sluis-drv-exporter-s3@.service` for the archives and `sluis-drv-exporter-s3-copy@.service` for the copy of the log, and an exporter@ unit that requires them in place of the two of the folder driver. The folder driver's unit that reads the audit log for the copy is installed and required with either. The packages ship the driver's units and not that variant of the exporter@ unit. What is in the folders is not moved.
 
-**After a switch of driver, send the log again.** The copy remembers what it sent in `log-copy.json` and never asks the destination what it holds. After a switch, in either direction, it would send only what is new, and the new destination would hold an unusable copy. Remove the file on the board after the deploy, and the next copy sends everything:
+**A switch of driver sends the log again.** The copy remembers what it sent in `log-copy.json` and never asks the destination what it holds. With the file kept, a switch, in either direction, would send only what is new, and the new destination would hold an unusable copy. The destination has to be empty, and a new prefix has to be inside what the role may write: a copy that finds an object it has no record of [stops there](/reference/backup-archive/#a-log-that-is-not-the-one-copied). So, in this order: verify the copy that is there, stop exporter@ (first, since a copy under way writes the file again), remove the file, then deploy the switch, which sets the new destination and starts exporter@.
 
 ```sh
+systemctl stop sluis-exporter@dev
 rm -f /var/lib/sluis-state/dev/exporter/log-copy.json
+# then the deploy with the other SLUIS_BOARDS_BACKUP_DRIVER
 ```
-
-A copy that ran between the deploy and this step raises `audit-log-copy-unverified` at the next one; then [verify the copy](/reference/backup-archive/#a-log-that-is-not-the-one-copied).
 
 **The role only adds.** Neither the job nor the copy lists or reads what it wrote, so the role of the board needs `s3:PutObject` under its prefix, in each of the two buckets, and nothing else ([REQ-BACKUP-052](/requirements/backup/#REQ-BACKUP-052)). Put versioning and Object Lock, with a default retention, on each bucket, and let its policy refuse a put without `If-None-Match`. [0090](/decisions/0090-a-node-adds-its-backups-to-two-locked-buckets-through-a-driver-that-alone-holds-the-cloud-identity/) decides two buckets, one for the archives and one for the log, because their locks may differ. The driver also works with one bucket and two prefixes; one default lock then covers both. An operator who restores reads with another role.
 

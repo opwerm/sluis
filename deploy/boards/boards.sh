@@ -96,7 +96,8 @@
 #                               the certificate and the credential helper on the board first (docs/runtimes/bare-metal.md,
 #                               "Backups to a bucket"), and the run refuses a board that lacks one of the files. It needs
 #                               drivers/exporter/s3 in dist/arm64. Switching back is a deploy with folder. What one driver
-#                               wrote is not moved to the other; after a switch, remove exporter@'s log-copy.json (same page).
+#                               wrote is not moved to the other; before a switch, stop exporter@ and remove its log-copy.json
+#                               (same page).
 #   SLUIS_BOARD_CARD_SERIALS    the serial of each board's card: space-separated board=serial pairs (the board named as in
 #                               SLUIS_BOARDS; a serial is 1 to 10 digits). Required for every deploy that reaches a board
 #                               that runs the card driver, whether or not the run names SLUIS_BOARDS_KEY_DRIVER: with the

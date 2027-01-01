@@ -173,17 +173,49 @@ exporter@ also copies the audit log of its boundary to a second `blob` destinati
 
 - **Two drivers.** The source is a read-only view of the writer's blob folder (`log-source.sock`). The destination has a socket of its own (`log-copy.sock`), served by the folder driver with a folder of its own or by the S3 driver. exporter@ holds no key of the writer and opens no sealed record.
 - **What is copied.** For each log of kind `audit` in `AuditLog`: the entry bundles and hash tiles that the newest checkpoint needs and that were not sent, then the writer's segments (`state/seen/`) and quarantine objects (`quarantine/`) not sent, then `checkpoints/<size>` **last**. The pointers `checkpoint` and `state/writer-state` are never copied. sluis writes no usage log yet, so none is copied.
-- **It only adds.** The destination is never listed or read, and `already_exists` counts as copied.
+- **It only adds.** The destination is never listed or read. `already_exists` counts as copied only for an object that the copy was sending ([below](#a-log-that-is-not-the-one-copied)).
 - **One checkpoint for each interval,** and a copy ten seconds after a stored archive. Records younger than the last copy are lost with the node.
 - **The lease** is the backup's, `exporter/backup`: one job of exporter@ does one thing at a time, and store@ knows one lease of it. A long first copy delays a backup.
-- **The state** is `log-copy.json` in exporter@'s state directory: for each log the size and root that were copied, and what of the segments was sent. If the file is lost, everything is sent again. It does not name the destination: remove it when you give the copy another one.
+- **The state** is `log-copy.json` in exporter@'s state directory: for each log the size and root that were copied, and what of the segments was sent. Beside it, `log-copy.sending` holds the path of every object that the copy under way began to send, written and synced before the object goes; a complete copy removes it. Neither names the destination: to give the copy another one, follow [the steps below](#give-the-copy-another-destination), and everything is sent again.
 - **The state grows with the log, and nothing bounds it.** It holds the path of every segment and quarantine object sent. None can be forgotten: the writer and the `blob` port delete nothing, so every path stays listed, and a new one can sort below those sent (a segment is named by an hour of record ids, which may be an older one, and a digest; a quarantine object by a digest). At the writer's top rate of one full batch of 256 records each 5 seconds, that is about 4,000 segment paths a day (about 3,500 spills of the remembered ids, the rest merges), 53 bytes each in the file: 0.2 MB a day, 77 MB a year. Each refused message adds 110 bytes. The job holds the set and its written form in memory, about 150 bytes a path, and rewrites the file every 64 objects, so in a process limited to 96 MiB the set is too large after about two months at that rate. At 10,000 records a day it is about 4,000 paths a year. These are estimates, not measurements.
 
 ### A log that is not the one copied
 
 Before anything is sent, the job recomputes from the source's tiles the root at the newest size, at the size copied last and at the size an unfinished copy was sending towards. It does not check signatures: it has no log key. A source that is shorter, leads elsewhere, is signed for another log or lost its `checkpoint` is not copied.
 
-`already_exists` can hide another object under one name. That cannot happen while `log-copy.json` is there, because what was sent is part of the tree that is checked. After the file is lost it can, if the log was restored or replaced meanwhile. The job then raises `audit-log-copy-unverified` when it finds objects at the destination: verify the copy.
+**A run with something to send first asks about the destination.** It creates again the checkpoint that `log-copy.json` records as copied, before anything else: `already_exists` means that the copy is there. A destination that takes it is empty or another one, and the copy stops with the reason `destination_checkpoint_absent`; that one checkpoint is then in the wrong place. After a question with no answer, the next run raises `audit-log-copy-unverified` and goes on.
+
+**An object that is there and that the copy has no record of ends the copy.** The destination's answer `already_exists` carries nothing about the object: not its bytes and not a digest. So it counts as copied only when `log-copy.json` or `log-copy.sending` says that the copy was sending that object. For any other, the job sends nothing more and raises `audit-log-copy-diverged` with the reason `destination_object_unknown` and the object's path. It does the same, with the reason `digest_mismatch`, when the destination answers with another tag than the object's. The stop is recorded in `log-copy.sending`: each later run raises the alert again and sends nothing, until `log-copy.json` is removed.
+
+The copy goes on by itself after a crash, a lost lease or a send with no answer, because the object is recorded before it goes. A state of an earlier release is taken over: what the checkpoint it was sending towards covers counts as sent, and until the next complete copy so does a segment or quarantine object that is there.
+
+| Why the copy stopped | What to check | How to go on |
+|---|---|---|
+| Another log copies to the same bucket and prefix, or folder | The destination settings of each node | Give each log a place of its own |
+| `log-copy.json` is gone or older than the destination: removed, restored from a system backup, or a node that was reinstalled and kept its log | Verify the copy that is there | [Give the copy another destination](#give-the-copy-another-destination) |
+| The destination was used before, for example after a switch back to an earlier driver | Which log it holds | The same |
+| `digest_mismatch`: the destination took other bytes than were sent | The destination and its driver | The same |
+| `destination_checkpoint_absent`: the destination was set to an empty or another one with `log-copy.json` kept | The destination setting; which place holds the copy | Set the earlier destination again and start from step 2 below, or give the copy a new, empty one |
+
+#### Give the copy another destination
+
+An empty destination is an empty folder, or for a bucket a new prefix inside what the role may write: a lock does not let you empty the old one. Keep what is there.
+
+1. Verify the copy that is there.
+2. Stop exporter@. Stop it first: a copy under way writes `log-copy.json` again.
+3. Remove `log-copy.json`.
+4. Set the new, empty destination, and restart the unit of its driver.
+5. Start exporter@.
+
+On a board with the S3 driver:
+
+```sh
+systemctl stop sluis-exporter@dev
+rm -f /var/lib/sluis-state/dev/exporter/log-copy.json
+# set SLUIS_LOG_COPY_PREFIX in /etc/sluis/log-copy-s3-dev.env to a new prefix
+systemctl restart sluis-drv-exporter-s3-copy@dev
+systemctl start sluis-exporter@dev
+```
 
 The job logs these alerts:
 
@@ -191,8 +223,8 @@ The job logs these alerts:
 |---|---|---|
 | `audit-log-copy-stale` | The last complete copy is older than two intervals | Look for the failure before it |
 | `audit-log-copy-failed` | A copy did not finish; it is tried again, later after each failure | `destination_refused` and `destination_unavailable` are the destination's; `source_unavailable` and `source_broken` are the log's |
-| `audit-log-copy-diverged` | The source is not the log that was copied, grown | Keep both. Find out why the log changed. To copy the new log, give the copy an empty destination and remove `log-copy.json` |
-| `audit-log-copy-unverified` | No state, and the destination already held objects | Verify the copy |
+| `audit-log-copy-diverged` | The source is not the log that was copied, grown, or the destination holds an object that the copy has no record of (`destination_object_unknown`) took other bytes than were sent (`digest_mismatch`), or does not hold the checkpoint recorded as copied (`destination_checkpoint_absent`) | Keep both. Find out why, as above. To go on, [give the copy another destination](#give-the-copy-another-destination) |
+| `audit-log-copy-unverified` | No checkpoint was recorded as copied, and the destination already held objects that the copy was sending; or the question about the copied checkpoint had got no answer before | Verify the copy |
 
 To verify a copy, run [`sluis audit verify`](/reference/cli/) on the directory of one log in it, with the log's verifier key. A copy has no `checkpoint` pointer, so the verifier takes the largest checkpoint.
 

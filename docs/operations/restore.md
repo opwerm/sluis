@@ -154,7 +154,7 @@ Keep these off the node while it works, beside the archive and the copy of the l
    key@ opens the wraps of the document [only while this file is there](/reference/signed-config/#the-pair-that-made-the-wraps-of-a-restore), and removes it when it has made every wrap itself. Without the file it refuses every use of a data key. Do not remove the file by hand: `key check` says `restore not finished` until key@ has done it.
 7. **After the start**, revoke the token keys of the lost node with `sluis key revoke`, reason `lost-board`: until then the new key waits to sign, and a sign-in is refused. Then delete `restore-pair.json`.
 
-The new node begins a new audit log. **Give it a new name,** an `id` and an `origin` that no log of this boundary had ([the audit log of each board](/runtimes/bare-metal/#the-audit-log-of-each-board)): two logs of one name cannot be told apart by a witness or by an auditor. Give [its copy of the log](/reference/backup-archive/#the-copy-of-the-audit-log) another, empty destination, and keep the old copy.
+The new node begins a new audit log. **Give it a new name,** an `id` and an `origin` that no log of this boundary had ([the audit log of each board](/runtimes/bare-metal/#the-audit-log-of-each-board)): two logs of one name cannot be told apart by a witness or by an auditor. Before the first start of exporter@ on that node, set another, empty destination for [its copy of the log](/reference/backup-archive/#the-copy-of-the-audit-log), for a bucket a new prefix inside what the role may write, and keep the old copy.
 
 ### Older wraps in an archive
 
