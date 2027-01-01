@@ -164,7 +164,7 @@ const (
 	reasonPasskeyFits     = "passkey_fits"     // the beginning of an id that a removal names fits more than one passkey
 	reasonUpstreamRecheck = "upstream_recheck" // the person's last sign-in at the upstream is too long ago; the browser went there for the same request
 	reasonDeclined        = "declined"         // the person chose to stay signed in on the sign-out page
-	reasonIncomplete      = "incomplete"       // not every sign-in that was to end did: the person can press the button again
+	reasonIncomplete      = "incomplete"       // not every sign-in that was to end did: the person can press the button again; or a sign-in that made a person failed after it
 	reasonSelf            = "self"             // an operator's hold or release of themselves, or the removal of a passkey of their own
 	reasonChanged         = "changed"          // the hold was changed while it was being released
 	reasonConsentRevoked  = "consent_revoked"  // the person or an operator ended an agent session
