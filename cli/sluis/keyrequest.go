@@ -60,6 +60,7 @@ func (a *app) requestCommand() command {
 	var (
 		out, purpose, socket, cn, caBundle string
 		replace                            bool
+		stem                               string
 		trustDomains, zones                repeated
 		ranges                             repeated
 	)
@@ -74,7 +75,8 @@ func (a *app) requestCommand() command {
 			fs.Var(&trustDomains, "trust-domain", "a permitted URI host of the intermediate: the boundary's SPIFFE trust domain; repeat for each")
 			fs.Var(&zones, "dns-zone", "a permitted DNS name of the intermediate: a public host or a zone of the boundary; repeat for each")
 			fs.Var(&ranges, "ip-range", "a permitted IP range of the intermediate, IPv4 or IPv6, with no bit set beyond its length, such as 192.0.2.0/24; repeat for each. The certifier accepts a range only when its list holds exactly that entry. With a range, no address outside the ranges is permitted in either family; with none, every address is excluded")
-			fs.BoolVar(&replace, "replace", false, "replace a request of the same stem; an answer to the old request is then refused")
+			fs.StringVar(&stem, "stem", "", "the name of the two files; by default <boundary>-<host name>-<first 8 digits of the SHA-256 of the request>, so that every request has a name of its own")
+			fs.BoolVar(&replace, "replace", false, "replace a request of the same --stem; an answer to the old request is then refused")
 		},
 		run: func(ctx context.Context, positional []string, res *result) error {
 			if len(positional) != 0 {
@@ -86,9 +88,13 @@ func (a *app) requestCommand() command {
 			if purpose != handoffPurpose {
 				return cli.Usage(fmt.Errorf("--purpose: the first working version requests %s only", handoffPurpose))
 			}
-			stem := a.boundary + "-" + purpose
-			if !handoff.ValidStem(stem) {
-				return cli.Usage(errors.New("the boundary name makes no stem of the hand-off contract"))
+			// Without a name every request has files of its own, so there is nothing that --replace could mean.
+			if replace && stem == "" {
+				return cli.Usage(errors.New("--replace needs --stem: without it every request has a name of its own and replaces none"))
+			}
+			name, err := a.requestName(stem)
+			if err != nil {
+				return cli.Usage(err)
 			}
 			if cn == "" {
 				cn = "sluis " + a.boundary + " intermediate"
@@ -117,12 +123,47 @@ func (a *app) requestCommand() command {
 			if err := cons.Validate(); err != nil {
 				return cli.Usage(fmt.Errorf("name the boundary's names with --trust-domain and --dns-zone, and its ranges with --ip-range: %w", err))
 			}
-			return a.makeRequest(ctx, stem, socket, out, replace, handoff.RequestSpec{Subject: pkix.Name{CommonName: cn}, Constraints: cons, Roots: roots}, res)
+			return a.makeRequest(ctx, name, socket, out, replace, handoff.RequestSpec{Subject: pkix.Name{CommonName: cn}, Constraints: cons, Roots: roots}, res)
 		},
 	}
 }
 
-func (a *app) makeRequest(ctx context.Context, stem, socket, outDir string, replace bool, spec handoff.RequestSpec, res *result) error {
+// stemDigits is how much of the SHA-256 of the request a default stem ends with.
+const stemDigits = 8
+
+// requestName returns how to name the files of a request once it is signed: the stem given with --stem, or
+// <boundary>-<node>-<digits of the request's SHA-256>. A certifier takes a request only under a name it has not seen, and a
+// renewal or a second node of the boundary is a new request: the digest tells them apart without a clock. The node is the
+// host name, because no call says the node's name here. What can be checked of the name is checked before key@ signs.
+func (a *app) requestName(given string) (func(der []byte) string, error) {
+	if given != "" {
+		if !handoff.ValidStem(given) {
+			return nil, errors.New("--stem: 1 to 63 lower-case letters, digits and hyphens, beginning with a letter or a digit")
+		}
+		return func([]byte) string { return given }, nil
+	}
+	hostname := a.hostname
+	if hostname == nil {
+		hostname = os.Hostname
+	}
+	node, err := hostname()
+	if err != nil || node == "" {
+		return nil, errors.New("the host name cannot be read, so the request has no default name: give one with --stem")
+	}
+	node = strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' {
+			return r
+		}
+		return '-'
+	}, strings.ToLower(node))
+	prefix := a.boundary + "-" + node + "-"
+	if !handoff.ValidStem(prefix + strings.Repeat("0", stemDigits)) {
+		return nil, errors.New("the boundary and the host name make no stem of the hand-off contract (at most 63 characters): give one with --stem")
+	}
+	return func(der []byte) string { return prefix + handoff.RequestDigest(der)[:stemDigits] }, nil
+}
+
+func (a *app) makeRequest(ctx context.Context, name func([]byte) string, socket, outDir string, replace bool, spec handoff.RequestSpec, res *result) error {
 	c := a.handoffClient(socket)
 	prep, err := c.Prepare(ctx, connect.NewRequest(&keyv2alpha1.PrepareRequest{Purpose: handoffPurpose}))
 	if err != nil {
@@ -163,6 +204,7 @@ func (a *app) makeRequest(ctx context.Context, stem, socket, outDir string, repl
 	if err := os.MkdirAll(outDir, 0o755); err != nil { //nolint:gosec // public material, read by the person at the ceremony
 		return fmt.Errorf("key request: %w", err)
 	}
+	stem := name(der)
 	csrPath := filepath.Join(outDir, stem+".csr.pem")
 	proofPath := filepath.Join(outDir, stem+".proof.json")
 	if err := writeNew(csrPath, csrPEM, replace); err != nil {
