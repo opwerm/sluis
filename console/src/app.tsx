@@ -159,6 +159,10 @@ export function App({ arrival }: { arrival: Arrival }) {
               setTurn((t) => t + 1);
             }}
           />
+          {/* Who may not use the console can still be signed in at it, and the box above offers nothing to press. */}
+          {standing.refusal.reason === Reason.NOT_ALLOWED && (
+            <RefusedSignOut signIn={signIn} onLeft={(url) => setStanding({ is: 'out', why: 'left', url, unsure: standing.unsure })} />
+          )}
         </main>
       )}
     </>
@@ -209,6 +213,38 @@ function useEnd(me: WhoAmIResponse | undefined, tick: Date, call: Console['call'
 
 function Unsure() {
   return <p className="note">sluis did not confirm your last step. All of it or a part of it may have happened: look at the person again before you go on.</p>;
+}
+
+function RefusedSignOut({ signIn, onLeft }: { signIn: (again: boolean) => Promise<void>; onLeft: (url: string | undefined) => void }) {
+  const [refusal, setRefusal] = useState<Refusal>();
+  const { working, run } = useStep();
+  const signOut = () =>
+    run(async () => {
+      setRefusal(undefined);
+      try {
+        const { url } = await callApi(OperatorService.method.signOut, {});
+        onLeft(safeAddress(url, location.protocol));
+      } catch (e) {
+        setRefusal(refusalOf(e));
+      }
+    });
+  return (
+    <>
+      {refusal && (
+        <RefusalBox
+          refusal={refusal}
+          signIn={signIn}
+          title="You may still be signed in"
+          text="sluis did not say that the sign-out worked. Closing the browser does not sign you out either: try again."
+        />
+      )}
+      <div className="stack">
+        <button type="button" className="main" aria-disabled={working} onClick={signOut}>
+          Sign out
+        </button>
+      </div>
+    </>
+  );
 }
 
 function standingOf(refusal: Refusal, why: 'new' | 'ended' | 'unfinished'): Standing & { is: 'out' | 'refused' } {

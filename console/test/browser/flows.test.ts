@@ -343,6 +343,40 @@ flow('the list: who is blocked, "You", the notes, and a search that asks nobody'
   await s.settled();
 });
 
+flow('who may not use the console can sign out of it', async (s) => {
+  s.fake.refuse('whoAmI', Reason.NOT_ALLOWED);
+  await s.goto('/');
+  await s.page.getByText('You may not do this, or there is no such person.').waitFor();
+  await s.button('Sign out').click();
+  await heading(s, 'You are signed out');
+  assert.equal(await s.page.getByRole('link', { name: 'End the sign-in of this browser' }).getAttribute('href'), `${s.address}/fake/end`);
+  assert.deepEqual(names(s), ['whoAmI', 'signOut']);
+});
+
+flow('a refused operator whose sign-out failed is told so, and can try again', async (s) => {
+  s.fake.refuse('whoAmI', Reason.NOT_ALLOWED).refuse('signOut', Reason.UNAVAILABLE, { times: 1 });
+  await s.goto('/');
+  await s.button('Sign out').click();
+  await s.page.getByText('You may still be signed in.').waitFor();
+  await heading(s, 'The console of sluis');
+  await s.button('Sign out').click();
+  await heading(s, 'You are signed out');
+});
+
+flow('no other refusal of the first call offers a sign-out', async (s) => {
+  for (const [reason, text] of [
+    [Reason.UNAVAILABLE, 'Not known.'],
+    [Reason.FAILED, 'Something is wrong in sluis.'],
+    [Reason.BUSY, 'Too many calls.'],
+    [Reason.REFRESH, 'This page is of another version than sluis.'],
+  ] as const) {
+    s.fake.refuse('whoAmI', reason);
+    await s.goto('/');
+    await s.page.getByText(text).waitFor();
+    assert.equal(await s.button('Sign out').count(), 0, text);
+  }
+});
+
 flow('a list that could not be read is never an empty list', async (s) => {
   for (const [reason, text] of [
     [Reason.UNAVAILABLE, 'Not known.'],

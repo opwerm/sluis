@@ -789,7 +789,7 @@ cmd_disallow() {
 	grep -vx -e "$id" "$state/allowed" >"$state/allowed.new" || true
 	mv "$state/allowed.new" "$state/allowed"
 	apply_rules
-	say "the account $id no longer has the rights of alice. A console that it has open then says 'You may not do this' and has no 'Sign out' button: close that window."
+	say "the account $id no longer has the rights of alice. A console that it has open then says 'You may not do this': choose 'Sign out' there."
 }
 
 # `down` when state/ has no settings: what Docker's labels show that this folder made, and nothing else.
