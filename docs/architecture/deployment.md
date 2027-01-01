@@ -148,7 +148,8 @@ An example of the socket directory on one board (illustrative):
 
 ```text
 /run/sluis/
-  entry/prod.sock           entry's public API; cloudflared forwards here
+  entry/prod.sock           entry's public API, every route; the forwarder's
+  entry/prod-outside.sock   with edge: cloudflare, the outside routes alone; cloudflared forwards here
   entry/prod-console.sock   the console's host: its pages and its API
   session/prod.sock         group: entry, console
   session/prod/admin.sock   root on the node alone
@@ -167,7 +168,7 @@ The socket, unit and user of `signin` still carry the executable's name, `sessio
 
 ### The edge connector reaches a Unix socket
 
-On bare-metal the edge connector is `cloudflared` running as a tunnel. It makes outbound connections only and forwards to `entry`'s Unix socket as a `unix:` origin, so the node accepts no inbound connection from the network. An example `config.yaml` (the tunnel id and the domain are placeholders):
+On bare-metal the edge connector is `cloudflared` running as a tunnel. It makes outbound connections only and forwards to a Unix socket of `entry` as a `unix:` origin, so the node accepts no inbound connection from the network. The `Boundary` declares `edge: cloudflare`, and `entry` then has a second socket for the connector, `<boundary>-outside.sock`. `cloudflared` runs as the user `sluis-edge-connector-<boundary>` (the registry's `edge-connector`), which the packages give a group and no unit. An example `config.yaml` (the tunnel id and the domain are placeholders):
 
 ```yaml
 tunnel: <tunnel-id>
@@ -175,18 +176,32 @@ credentials-file: /etc/cloudflared/<tunnel-id>.json
 
 ingress:
   - hostname: sluis.example.com
-    service: unix:/run/sluis/entry/prod.sock
+    service: unix:/run/sluis/entry/prod-outside.sock
   - service: http_status:404
 ```
 
-The listener is public by design, and the actor each request is routed to authenticates it, so a local process that opens the socket gains nothing the public API does not offer. `entry` holds nothing, routes only to sockets that no process outside the call graph can open, and has no network to reach out with.
+Each socket admits one peer, by the uid the kernel reports (`SO_PEERCRED`):
+
+| | `<boundary>.sock` | `<boundary>-outside.sock` |
+|-|-------------------|---------------------------|
+| Admits | `harness-forwarder` | `edge-connector` |
+| Serves | every route of the front | the outside routes alone |
+| Client address | the last `X-Forwarded-For` entry; `CF-Connecting-IP` is ignored | `CF-Connecting-IP`; `X-Forwarded-For` is ignored |
+
+- **The outside routes** are the discovery document (both well-known names), `/jwks`, `/authorize`, `/callback`, `/passkeys/signin`, `/token`, `/device_authorization`, `/device`, `/device/decision`, `/login/agent-consent`, `/userinfo`, `/revoke`, `/signout`, `/sessions` and `/end_session` ([REQ-SEC-056](/requirements/sec/#REQ-SEC-056)).
+- **Everything else is served at home only:** `/healthz`, `/credentials/<target>`, the KV service, the operator APIs of sessions and persons, the audit front and the console's host, and the two routes that add a passkey, `/passkeys/add` and `/passkeys/register`. Outside they are answered as a path that does not exist. A link to add a passkey that a page shows leads nowhere from outside.
+- **Every route says which it is,** in the route table of `entry`: a route without that does not compile.
+- **The limits are one set.** Both sockets are served by one process with one set of counts: a limit by address or by client is not doubled. A request on the outside socket with no usable `CF-Connecting-IP` counts against its client only ([REQ-SEC-057](/requirements/sec/#REQ-SEC-057)).
+- **`entry` reads `edge` once, at its start.** Restart it after a change. While the `Boundary` cannot be read, there is no outside socket.
+
+The outside listener is public by design, and the actor each request is routed to authenticates it. `entry` holds nothing, routes only to sockets that no process outside the call graph can open, and has no network to reach out with.
 
 ### Where `entry`'s listener is, per runtime
 
 | Runtime and installation | Listener | Who connects |
 | ------------------------ | -------- | ------------ |
 | bare-metal: local | A Unix socket on a shared volume; `entry`'s container has no network | The forwarder, a Compose service (a generic reverse proxy that ends TLS) that mounts the socket and publishes a port for the developer's browser or the test harness ([The local test harness](/contributing/local-harness/#topology)). Production installations never publish one ([0011](/decisions/0011-runtimes-and-installations/#the-local-installation)) |
-| bare-metal: boards, or a virtual machine | A Unix socket | `cloudflared` on the same host, a tunnel to the public hostname |
+| bare-metal: boards, or a virtual machine | A Unix socket; with `edge: cloudflare`, a second one for the connector | A forwarder on the first; `cloudflared` on the same host on the second, a tunnel to the public hostname |
 | serverless: lambda | `127.0.0.1:<port>` inside the function's sandbox, a micro-VM that holds only sluis's own processes | The Lambda Web Adapter, pinned and vendored; API Gateway in front, on a custom domain with mutual TLS that only Cloudflare's authenticated pull can pass, with the default `execute-api` endpoint disabled ([0011](/decisions/0011-runtimes-and-installations/#the-cloudflare-edge)) |
 | kubernetes | A Unix socket in the pod | The edge relay in the same pod, routed from the cluster's own Cloudflare tunnel and gateway by an HTTPRoute or an Ingress (the default), or a `cloudflared` sidecar for a cluster without its own tunnel |
 
