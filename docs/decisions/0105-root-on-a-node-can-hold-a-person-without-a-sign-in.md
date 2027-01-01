@@ -10,6 +10,8 @@ Proposal: [issue #793](https://github.com/truvity/sluis/issues/793).
 
 > **Amended 2026-12-29 by [0108](/decisions/0108-an-operator-sees-which-programs-were-told-that-a-sign-in-ended/).** Under "Decision": the closed list also has `session.list`, for one call: root on a node reads at which programs a session of a person ended and whether each was told, with `sluis persons logouts --local`. The list of a person's sign-ins themselves is not on the socket.
 
+> **Amended 2027-01-01 by [0116](/decisions/0116-a-passkey-is-added-only-in-a-window-that-root-on-a-node-opens/).** Under "Decision": the closed list of what `policy` allows root on a node also has opening and closing the window in which one person adds a passkey, and confirming that passkey. The commands are `sluis persons allow-passkey` and `confirm-passkey`, with `--local`.
+
 ## Context
 
 [0099](/decisions/0099-an-operator-holds-and-releases-a-person-with-the-command-line/) gives an operator the command that shuts a person out. The operator is a signed-in person, and cannot hold themselves.

@@ -115,3 +115,107 @@ requirements:
     issues: [927]
     verification:
       - {kind: integration-test, ref: "security alert delivery to sink test"}
+  - id: REQ-REG-075
+    area: REG
+    statement: "Where `registration` is `operator`, `session` MUST refuse a passkey registration that no open window for that person admits."
+    rationale: "A fresh upstream sign-in that crosses a path somebody else can read or change must not be enough for a lasting factor (ADR 0116)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: all
+    standards: []
+    features: [design]
+    verification:
+      - {kind: integration-test, ref: "no window, another person, a sign-in begun before the window, a window past its time and a store that is down are each refused"}
+  - id: REQ-REG-076
+    area: REG
+    statement: "sluis MUST read an absent `registration` setting as `operator`."
+    rationale: "A forgotten line must leave registration closed."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: all
+    standards: []
+    features: [design]
+    verification:
+      - {kind: integration-test, ref: "a set of sign-in methods without the setting registers no passkey without a window"}
+  - id: REQ-REG-077
+    area: REG
+    statement: "One window MUST NOT admit more than one passkey, across all nodes."
+    rationale: "The operator confirms one passkey, so a second one must not slip in beside it."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: all
+    standards: []
+    features: [design]
+    verification:
+      - {kind: integration-test, ref: "two instances of session answer one window at the same time and one passkey is written"}
+  - id: REQ-REG-078
+    area: REG
+    statement: "A registration window MUST NOT last longer than 15 minutes."
+    rationale: "A short window limits when a registration can be interfered with."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: all
+    standards: []
+    features: [design]
+    verification:
+      - {kind: integration-test, ref: "a longer `--for` is refused, and a window that is still stored after its time admits nothing"}
+  - id: REQ-REG-079
+    area: REG
+    statement: "sluis MUST refuse to open or close a registration window, and to confirm a passkey, for every caller but root on a node."
+    rationale: "A signed-in operator's calls cross the same path as the person's sign-in."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: all
+    standards: []
+    features: [design]
+    verification:
+      - {kind: integration-test, ref: "each of the calls by a signed-in operator and by another user of the node is refused"}
+  - id: REQ-REG-080
+    area: REG
+    statement: "A passkey registered in a window MUST NOT sign a person in before root on a node confirms it."
+    rationale: "A passkey that somebody else put in the person's place stays useless until the operator has looked at it."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: all
+    standards: []
+    features: [design]
+    verification:
+      - {kind: integration-test, ref: "a sign-in with an unconfirmed passkey is refused, also after the window ended, and accepted after the confirmation"}
+  - id: REQ-REG-081
+    area: REG
+    statement: "`sluis persons allow-passkey` MUST show the id, time, class, model and client address of the added passkey before it asks whether to keep it."
+    rationale: "The operator and the person need these to judge whether the passkey is the one that the person added."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    features: [design]
+    verification:
+      - {kind: integration-test, ref: "the command prints the five values and the page count before the question; without a terminal it confirms nothing"}
+  - id: REQ-REG-082
+    area: REG
+    statement: "`session` MUST NOT open a registration window or confirm a passkey when it cannot record the act in the audit log."
+    rationale: "Both acts widen who can sign in, so neither may happen without a trace."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: all
+    standards: []
+    features: [design]
+    verification:
+      - {kind: integration-test, ref: "with the audit log unavailable, the window is not opened and the passkey stays unconfirmed"}

@@ -5,6 +5,8 @@
 
 Proposal: [issue #2039](https://github.com/truvity/sluis/issues/2039).
 
+> **Amended 2027-01-01 by [0118](/decisions/0118-a-boundary-has-its-name-in-the-data-and-the-local-name-dev-on-a-board/).** A store names the one boundary that owns it and refuses every other. A boundary below L3 that shares the engine of its parent is not built; the change that builds it says how the parent admits it.
+
 ## Context
 
 The ladder of [0008](/decisions/0008-boundaries-and-tenants/#the-ladder) gives an L2 boundary "its own store@ and its own units, with their own uid or role, on the parent's engine under its own address prefix", and an L3 boundary "its own engine (an rqlite cluster, a DynamoDB table or a PostgreSQL database), bucket and queue". [0005](/decisions/0005-the-store/#engines) has "a table per installation, reachable by store@'s role only", and says that "a boundary below L3 is served under its address prefix by its parent's store". [0011](/decisions/0011-runtimes-and-installations/) gives every `actor@boundary` on Lambda its own function and role.

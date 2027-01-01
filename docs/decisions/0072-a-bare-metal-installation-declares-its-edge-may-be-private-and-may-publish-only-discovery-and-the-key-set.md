@@ -5,6 +5,8 @@
 
 Proposal: [issue #2112](https://github.com/truvity/sluis/issues/2112).
 
+> **Amended 2027-01-01 by [0117](/decisions/0117-programs-on-the-own-network-reach-the-token-endpoint-through-a-forwarder-on-each-board/).** Under "Decision": an installation that declares the Cloudflare edge may also run a forwarder for its own network, on a socket of its own.
+
 ## Context
 
 [0011](/decisions/0011-runtimes-and-installations/#the-cloudflare-edge) says that every production installation sits behind the Cloudflare edge, and that the boards installation needs a Cloudflare account for its tunnel. [0044](/decisions/0044-sluis-is-a-core-and-add-ons/) says that a board installation has no Cloudflare dependency and that the core holds no vendor credential. Both cannot hold.

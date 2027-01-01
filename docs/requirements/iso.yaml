@@ -1755,3 +1755,55 @@ requirements:
     verification:
       - {kind: integration-test, ref: "every generated unit has the lines for /run that its kind must have, and no other line that opens a part of it (unit test over the generated units)"}
       - {kind: integration-test, ref: "in the install tier a process in the unit of signer reaches neither socket, and one outside of it, as the same user, reaches both"}
+  - id: REQ-ISO-125
+    area: ISO
+    statement: "On a board, a program of sluis MUST refuse to start when the boundary it is given is not the one in the host's claim."
+    rationale: "The name is bound into keys, items, records and backups, so a wrong one must stop before anything is opened (ADR 0118)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    issues: [1216]
+    verification:
+      - {kind: integration-test, ref: "start each actor and driver with a claim that is missing, empty and of another name; refused, and no socket, file or store was opened"}
+  - id: REQ-ISO-126
+    area: ISO
+    statement: "The guard of a board MUST NOT write a claim over existing state unless the boundary's name is dev."
+    rationale: "State without a claim can only be of a release that knew the name dev alone (ADR 0118)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    issues: [1216]
+    verification:
+      - {kind: integration-test, ref: "state without a claim: the name dev gets its claim, prod-example is refused"}
+  - id: REQ-ISO-127
+    area: ISO
+    statement: "The guard of a board MUST refuse a second boundary with a message that gives the reason and the remedy."
+    rationale: "The directories of the sockets belong to the users of one boundary (ADR 0118)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    issues: [1216]
+    verification:
+      - {kind: integration-test, ref: "a second file in /etc/sluis/local; refused, the message names both boundaries and says that the second one needs a host of its own"}
+  - id: REQ-ISO-128
+    area: ISO
+    statement: "sluis config check MUST refuse an access rule that names another boundary than the one of the configuration."
+    rationale: "A rule for another name never applies, and its author believes that it does (ADR 0118)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [1216]
+    verification:
+      - {kind: test-vectors, ref: "a Cedar rule with Boundary::\"dev\" in a configuration of prod-example; refused, naming the rule"}

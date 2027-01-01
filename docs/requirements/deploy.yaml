@@ -899,3 +899,81 @@ requirements:
     standards: []
     verification:
       - {kind: integration-test, ref: "deploy/boards/boards-test.sh: one place for two boards is refused"}
+  - id: REQ-DEPLOY-071
+    area: DEPLOY
+    statement: "entry MUST NOT serve the home forwarder's socket or the edge connector's socket for a boundary that is not a development one until the gate of REQ-DEPLOY-047 is recorded as passed."
+    rationale: "These two sockets bring real callers to real data, so the gate is held by code and not by memory (ADR 0117)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    features: [design]
+    verification:
+      - {kind: integration-test, ref: "for a production boundary without the record, neither socket is made and the reason is logged"}
+  - id: REQ-DEPLOY-072
+    area: DEPLOY
+    statement: "The certificate of a board's home forwarder MUST name that board only, live 30 days at most, and be renewed by the board without a person."
+    rationale: "Its key lies open on a board and cannot be taken back, so its life is the limit (ADR 0117)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    features: [design]
+    verification:
+      - {kind: integration-test, ref: "a renewal replaces certificate and key and the forwarder serves the new one; a failed renewal keeps the old one and alerts"}
+  - id: REQ-DEPLOY-073
+    area: DEPLOY
+    statement: "A board that cannot serve, or whose forwarder certificate has expired, MUST NOT accept connections on the home door, where the installation has two boards or more."
+    rationale: "A refused connection lets a caller go to another board at once (ADR 0117)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    features: [design]
+    verification:
+      - {kind: integration-test, ref: "three answers cannot from sluis node can-serve close the port and two answers can open it; exit 1 changes nothing"}
+  - id: REQ-DEPLOY-074
+    area: DEPLOY
+    statement: "An operator SHOULD have a serious security fix of the forwarder, that the setup can reach, on every board within 72 hours of its release, or close the home door."
+    rationale: "The forwarder sees tokens, client secrets and storage keys in clear and answers before any check (ADR 0117)."
+    level: SHOULD
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    features: [design]
+    verification:
+      - {kind: manual, ref: "the pin is watched for releases and advisories, the pinned binary is scanned weekly, and one rehearsal of update and return is recorded"}
+  - id: REQ-DEPLOY-069
+    area: DEPLOY
+    statement: "The local name of a boundary MUST NOT be the source of a value that is stored, signed or sealed."
+    rationale: "An archive then opens on a host with any local name (ADR 0118)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    issues: [1216]
+    verification:
+      - {kind: integration-test, ref: "an installation named prod-example with the local name dev: no address, emitter, log name, certificate name or archive has dev where the boundary's name belongs"}
+  - id: REQ-DEPLOY-070
+    area: DEPLOY
+    statement: "sluis doctor and sluis node status MUST print the name of the boundary first."
+    rationale: "Units and users have the same local name on every board, so the name has to tell production from a test (ADR 0118)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    issues: [1216]
+    verification:
+      - {kind: integration-test, ref: "both commands on a host of prod-example: the first line has prod-example and the local name"}
