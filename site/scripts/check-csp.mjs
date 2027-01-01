@@ -18,6 +18,8 @@
 //   - no v2 page has an inline event handler or a javascript: URL (the CSP blocks them);
 //   - the /v1/* rule detaches the strict policy and sets its own: the v1 documentation
 //     is MkDocs output with a different inline script on almost every page;
+//   - the /demo/* rule detaches it too and sets exactly the policy of the live demo, which may call nothing, and no page of
+//     the demo has an inline script;
 //   - no line of the file is longer than 2000 characters (Cloudflare drops longer ones).
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -55,7 +57,10 @@ const walk = (dir) => {
   }
 };
 walk(dist);
-const v2 = pages.filter((f) => !relative(dist, f).split(sep).join('/').startsWith('v1/'));
+const under = (dir) => pages.filter((f) => relative(dist, f).split(sep).join('/').startsWith(`${dir}/`));
+const v1Pages = under('v1');
+const demo = under('demo');
+const v2 = pages.filter((f) => !v1Pages.includes(f) && !demo.includes(f));
 if (v2.length < 50) bad(`only ${v2.length} v2 pages under ${dist}; is this a built site?`);
 
 const used = new Map(); // token -> first page
@@ -128,9 +133,22 @@ else {
   else if (!/frame-ancestors\s+'none'/.test(c) || !/object-src\s+'none'/.test(c)) bad("the /v1/* policy lacks frame-ancestors 'none' or object-src 'none'");
 }
 
+const DEMO_POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const demoRule = sections.get('/demo/*');
+if (!demoRule) bad('_headers has no /demo/* rule');
+else {
+  if (!demoRule.some((l) => /^!\s*Content-Security-Policy\s*$/i.test(l))) bad('the /demo/* rule does not detach the Content-Security-Policy of the /* rule ("! Content-Security-Policy")');
+  if (header('/demo/*', 'Content-Security-Policy') !== DEMO_POLICY) bad(`the /demo/* policy is not: ${DEMO_POLICY}`);
+}
+if (!demo.length) bad('no page of the live demo under demo/');
+for (const f of demo) {
+  const html = readFileSync(f, 'utf8');
+  if (inlineScripts(html).length || /<[a-z][^>]*\son[a-z]+\s*=|<style|\sstyle\s*=/i.test(html)) bad(`${relative(dist, f)}: something inline, which its policy blocks`);
+}
+
 if (problems.length) {
   for (const p of problems) console.error(`check-csp: ${p}`);
   console.error(`check-csp: the sha256 tokens in use, to paste into script-src of the /* rule in site/public/_headers:\n${[...used.keys()].sort().join(' ')}`);
   process.exit(1);
 }
-console.log(`check-csp: ok (${v2.length} v2 pages, ${used.size} inline-script hashes, ${pages.length - v2.length} v1 pages under their own rule)`);
+console.log(`check-csp: ok (${v2.length} v2 pages, ${used.size} inline-script hashes, ${v1Pages.length} v1 pages and ${demo.length} demo pages under their own rules)`);

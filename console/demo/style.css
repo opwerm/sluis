@@ -1,0 +1,43 @@
+/* The look of the console, and the line that says what this is. */
+@import "../src/style.css";
+
+/* How high the line is. `main.tsx` measures it, as the words wrap on a narrow screen. */
+:root {
+  --demo-line: 0px;
+}
+/* The line stays at the top, and everything that stays or lies over the page starts below it. */
+.demo-line {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  padding: var(--ui-space-2) var(--ui-space-4);
+  background: var(--ui-color-warning-surface);
+  color: var(--ui-color-warning);
+  border-bottom: 1px solid var(--ui-color-border-strong);
+  font-size: var(--ui-text-sm);
+  text-align: center;
+}
+.demo-line p {
+  max-width: none;
+  margin: 0;
+}
+.demo-line a {
+  color: inherit;
+}
+html {
+  scroll-padding-top: calc(var(--demo-line) + var(--ui-height-bar) + var(--ui-space-4));
+}
+.top {
+  top: var(--demo-line);
+}
+.rail nav {
+  top: calc(var(--demo-line) + var(--ui-height-bar));
+}
+.question {
+  margin-top: calc(var(--demo-line) + var(--ui-space-4));
+  max-height: calc(100% - var(--demo-line) - 2 * var(--ui-space-4));
+}
+.drawer {
+  margin-top: var(--demo-line);
+  height: calc(100% - var(--demo-line));
+}

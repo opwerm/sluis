@@ -13,6 +13,7 @@ This folder makes a bundle of static files. A front of `entry` serves it from th
 | `just console-gen` | The types again, after a change of the contract |
 | `just local-console-smoke` | The pages in a real browser against the real program: the running local installation. `tests/e2e/console/run.sh all` brings one up for it and takes it away |
 | `just console-shots <folder>` | A picture of every screen, light and dark, 390 and 1440 pixels wide |
+| `just site-build`, then `node demo/serve.ts ../site/dist` in this folder | The live demo as the site has it, with its headers, on a free port |
 
 `yarn format` in this folder repairs the format.
 
@@ -26,9 +27,18 @@ This folder makes a bundle of static files. A front of `entry` serves it from th
 | `src/route.ts` | The addresses of the pages, and the way back after a sign-in |
 | `src/shell.tsx`, `src/nav.ts`, `src/icons.tsx` | The frame of every page: the bar, the menu and its one list of entries, and the drawings |
 | `src/people.tsx`, `src/person.tsx`, `src/actions.tsx` | The pages, and the questions before something ends |
-| `fake/` | The fake server and its people. It is never in the bundle, and a test holds it to that |
+| `fake/` | The fake console and its people: `core.ts` answers a call and needs nothing of Node, `server.ts` puts HTTP around it. It is never in the bundle of the product, and a test holds it to that |
+| `demo/` | The live demo of the site, and nothing of the product |
 | `test/real/` | The test against the real program |
 | `test/scenes.ts` | Every screen, once: the accessibility check and the pictures go through this list |
+
+## The live demo
+
+`just site-build` (and the build that is deployed) puts a second bundle into the site as `/demo/` (`scripts/build-demo.mjs`): the same pages, on made-up people (`demo/world.ts`), with the calls answered inside the browser tab by `fake/core.ts`. The visitor starts signed in. Where the console would go to the sign-in of sluis, a page of the demo offers to start again. It shows the console and no running sluis, and it says so on every page.
+
+- **No call leaves the page.** The policy of `/demo/*` in `site/public/_headers` has `connect-src 'none'`, and a browser test fails on any request but for the files of the demo.
+- **Nothing is kept.** The people are in memory: a reload starts again.
+- **The product has nothing of it.** The pages reach what answers them through `src/host.ts`, which `demo/main.tsx` changes before it draws.
 
 ## Rules
 
@@ -44,7 +54,7 @@ This folder makes a bundle of static files. A front of `entry` serves it from th
 - **What is not known is said.** A part that failed is never an empty list, and an absent number is never 0. The list of people leaves its counts out when the console gives none.
 - **The order in the document is the order that is seen,** at each width. A style sheet never moves a button.
 - **A new package needs a reason.** The bundle links React and the Protobuf runtime, and nothing else. The licences are checked, and every version is exact. `yarn.lock` has no checksum of the program of esbuild, so `scripts/esbuild.mjs` has its hash for each system and stops the build when it is another one. An update of esbuild renews the list.
-- **The pages work in Chrome 120, Firefox 125 and Safari 17.4, and later.** `target` in `scripts/build.mjs` has the same versions and says what needs them. Only Chromium is tested.
+- **The pages work in Chrome 120, Firefox 125 and Safari 17.4, and later.** `target` in `scripts/bundle.mjs` has the same versions and says what needs them. Only Chromium is tested.
 - **A new page is an entry of `MENU` in `src/nav.ts`** and its route in `src/route.ts`. The frame draws the menu from that list alone.
 - **Light and dark follow the system.** The colours are tokens at the top of `src/style.css`, each checked for contrast in both.
 - **A new screen goes into `test/scenes.ts`,** and a new action gets a browser test of both its steps.

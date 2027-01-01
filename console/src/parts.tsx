@@ -2,6 +2,7 @@ import type { Timestamp } from '@bufbuild/protobuf/wkt';
 import { type MouseEvent, type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Refusal } from './api.ts';
 import { useConsole } from './console.ts';
+import { host } from './host.ts';
 import { type Reading, refusalOf, useStep } from './reading.ts';
 import { type State, sayingOf } from './reasons.ts';
 import { cut, plain } from './text.ts';
@@ -48,7 +49,7 @@ export function Link(props: { to: string; current?: boolean; followed?: (() => v
     go(to);
   };
   return (
-    <a href={to} onClick={follow} aria-current={props.current ? 'page' : undefined}>
+    <a href={host.base + to} onClick={follow} aria-current={props.current ? 'page' : undefined}>
       {children}
     </a>
   );
