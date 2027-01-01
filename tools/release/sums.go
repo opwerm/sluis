@@ -53,12 +53,10 @@ const (
 	EvidenceFile    = "evidence.json"
 )
 
-// TrialFile is the release file of the trial (deploy/trial/pack.sh, docs/runtimes/trial.md).
-func TrialFile(version string) string { return "sluis-trial_" + version + ".tar.gz" }
-
 // CheckSums is the last check before the release is made public: every line of SHA256SUMS names a file of dist with that hash,
-// and the list of images, the trial file and the SBOM of every image are among them; for a release that promotes a candidate (candidate), so are the
-// SHA256SUMS of its packages and its evidence.
+// and the list of images and the SBOM of every image are among them; for a release that promotes a candidate (candidate), so are the
+// SHA256SUMS of its packages and its evidence. A listed file beyond those is held to its hash like any other: a release of
+// 0.1.0-alpha.2 lists one more, its `sluis-trial_<version>.tar.gz`.
 func CheckSums(imagesPath, dist string, candidate bool) []string {
 	var problems []string
 	list, err := loadImageList(imagesPath)
@@ -80,11 +78,7 @@ func CheckSums(imagesPath, dist string, candidate bool) []string {
 			problems = append(problems, fmt.Sprintf("%s: SHA256SUMS says %s, the file is %s", name, want, got))
 		}
 	}
-	m, err := distMeta(dist)
-	if err != nil {
-		return []string{err.Error()}
-	}
-	required := []string{"release-images.txt", CatalogueFile, TrialFile(m.Version)}
+	required := []string{"release-images.txt", CatalogueFile}
 	if candidate {
 		required = append(required, PackageSumsFile, EvidenceFile)
 	}

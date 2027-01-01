@@ -165,10 +165,6 @@ func checkDist(configPath, dist string, late bool, arch string) []string {
 			}
 		}
 	}
-	// The release file of the trial is made by the release job, beside the list of images that it holds.
-	if late {
-		expected[TrialFile(version)] = true
-	}
 	for name := range sums {
 		// The list of images and the SBOMs of the images are added to SHA256SUMS after the images are pushed (tools/release sums).
 		added := name == "release-images.txt" || name == CatalogueFile || name == PackageSumsFile || name == EvidenceFile || (strings.HasSuffix(name, ".sbom.spdx.json") && !strings.Contains(name, ".tar.gz"))
@@ -346,7 +342,6 @@ func CheckDistExact(configPath, imagesPath, dist string, late bool) []string {
 		want["release-images.txt"], want["digests.txt"] = true, true
 		// Only a release that promotes a candidate has these two (check-sums -candidate requires them there); a rehearsal has none.
 		want[PackageSumsFile], want[EvidenceFile] = true, true
-		want[TrialFile(m.Version)] = true
 		for _, im := range list.Images {
 			want[im.Name+".sbom.spdx.json"] = true
 		}

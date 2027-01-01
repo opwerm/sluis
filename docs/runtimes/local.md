@@ -11,7 +11,7 @@ The [local installation](/runtimes/#local) is the core of sluis on one workstati
 It is built. The smokes of this page run in CI on every push to `main` and before a release, so a step that stops working fails the build. `local-up` starts the core, which leaves the token certificate off, so the key set carries no `x5c` chain; the opt-in preset `certificate` turns it on ([The hand-off of the intermediate](/contributing/local-harness/#the-hand-off-of-the-intermediate)).
 
 :::tip
-Do you only want to see sluis run? [Try sluis](/runtimes/trial/) starts it from a release with one command and needs no checkout and no toolchain. This page is the developer's way.
+Do you only want to look at the console? The [start page](/) leads to a live demo that needs no installation. This page is for running sluis.
 :::
 
 :::caution

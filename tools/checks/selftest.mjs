@@ -375,12 +375,6 @@ expect('no commits and no pull request text', 'public-messages', msgs, 'fail', {
 expect('nothing to scan', 'public-content', {}, 'fail', { has: ['empty sweep'] });
 
 // ---- C5 YAML extension
-const trialPage = (v) => `curl -fLO https://example.com/releases/download/v${v}/sluis-trial_${v}.tar.gz\ncd sluis-trial_${v}\n`;
-const trialLog = '## Unreleased\n\n- a thing\n\n## 0.2.0-alpha.1\n\n## 0.1.0\n';
-expect('the newest version', 'trial-version', { 'CHANGELOG.md': trialLog, 'docs/runtimes/trial.md': trialPage('0.2.0-alpha.1') }, 'pass');
-expect('an old version on the trial page', 'trial-version', { 'CHANGELOG.md': trialLog, 'docs/runtimes/trial.md': trialPage('0.1.0') }, 'fail', { has: ['names version 0.1.0'] });
-expect('a trial page without a download address', 'trial-version', { 'CHANGELOG.md': trialLog, 'docs/runtimes/trial.md': 'cd sluis-trial_<version>\n' }, 'fail', { has: ['no download address'] });
-
 expect('.yaml files', 'yaml-ext', { 'a.yaml': 'a: 1\n' }, 'pass');
 expect('the files tools require', 'yaml-ext', { '.github/ISSUE_TEMPLATE/config.yml': 'blank_issues_enabled: false\n', 'site/.yarnrc.yml': 'nodeLinker: node-modules\n' }, 'pass');
 expect('a .yml file', 'yaml-ext', { 'a.yaml': 'a: 1\n', 'deploy/values.yml': 'a: 1\n' }, 'fail', { has: ['deploy/values.yml'] });
