@@ -879,7 +879,7 @@ requirements:
     standards: []
     tests: [actors/entry/tests/edge.rs]
     verification:
-      - {kind: integration-test, ref: "a source with sixteen requests whose bodies do not come is refused and another source is served"}
+      - {kind: integration-test, ref: "a source with twenty-four requests whose bodies do not come is refused and another source is served"}
   - id: REQ-SEC-061
     area: SEC
     statement: "The sign-in actor MUST bound the grants from the edge connector's socket whose ID token is signed with RS256, before it spends a code or rotates a refresh token."

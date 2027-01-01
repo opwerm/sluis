@@ -21,7 +21,8 @@
 //! - **One write per admit.** The first state of a bucket is created, and each admit after it is one conditional update. A
 //!   request refused for an empty bucket writes nothing: the bucket is read from what this process last saw, which can only be
 //!   fuller than the store's (every other instance only empties it), so a refusal made from it is never wrong. When a write finds
-//!   the bucket moved, it reads the bucket and tries again, a few times; a bucket that stays contended refuses.
+//!   the bucket moved, it reads the bucket and tries again, a few times; a bucket that stays contended refuses. The requests of
+//!   one process take turns on a bucket, so that only other instances contend for it.
 //! - **A store that fails fails closed:** the request is refused with 503, as the discovery document is, and never let through
 //!   unbounded.
 
@@ -29,6 +30,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::net::{IpAddr, Ipv6Addr};
+use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -236,6 +238,8 @@ pub(crate) struct Limiter {
     keys: KeyServiceClient<sluis_kit::Transport>,
     settings: Mutex<Option<(Instant, Settings)>>,
     seen: StdMutex<HashMap<String, Seen>>,
+    /// One turn at a time for each bucket in this process.
+    turns: StdMutex<HashMap<String, Arc<Mutex<()>>>>,
     /// The sign-ins at the console with a bucket of their own.
     pub(crate) known: Known,
 }
@@ -251,6 +255,7 @@ impl Limiter {
             keys: KeyServiceClient::new(key.transport(), key.config()),
             settings: Mutex::new(None),
             seen: StdMutex::new(HashMap::new()),
+            turns: StdMutex::new(HashMap::new()),
             known: Known::new(),
         }
     }
@@ -435,6 +440,10 @@ impl Limiter {
         let rate = rate.clamped();
         let now = now_ms();
         let ttl = rate.window;
+        // The requests of this process on one bucket write it one after the other: many at once, as from a proxy that
+        // refreshes for each of its parallel requests, would else find it moved by each other until they are refused.
+        let turn = self.turn(&id);
+        let _turn = turn.lock().await;
         let mut known = self.recall(&id, now);
         for _ in 0..ATTEMPTS {
             let Some(next) = take(known.map(|s| s.level), rate, now) else {
@@ -493,6 +502,18 @@ impl Limiter {
         }
         // A bucket that stays contended is a flood on one subject.
         Err(limit.over())
+    }
+
+    /// The turn of the bucket `id`. Turns that nobody holds or waits for are dropped when there are many.
+    fn turn(&self, id: &str) -> Arc<Mutex<()>> {
+        let mut turns = self
+            .turns
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if turns.len() >= SOURCES_MAX && !turns.contains_key(id) {
+            turns.retain(|_, t| Arc::strong_count(t) > 1);
+        }
+        turns.entry(id.to_owned()).or_default().clone()
     }
 
     fn recall(&self, id: &str, now: i64) -> Option<Seen> {
@@ -620,30 +641,35 @@ impl Class {
     /// What all sources together may send of this kind. `/token` takes two calls a second: a call can make two signatures,
     /// so this stays below what signs the tokens of a node and leaves the larger part to the forwarder's socket.
     fn total(self) -> Rate {
-        let (limit, secs) = match self {
-            Self::Token => (20, 10),
-            Self::SignIn => (20, 20),
-            Self::Other => (10, 10),
-        };
-        Rate {
-            limit,
-            window: Duration::from_secs(secs),
+        match self {
+            Self::Token => per(30, 15),
+            Self::SignIn => per(20, 20),
+            Self::Other => per(10, 10),
         }
     }
 
-    /// What one source may take of that total, half of it, so that one source never uses all of it: an IPv4 address, or for
-    /// IPv6 the whole /48.
+    /// What one source may take of that total, so that one source never uses all of it: an IPv4 address, or for IPv6 the
+    /// whole /48. Programs behind one address share it, and one may send a refresh for each of its parallel requests, so the
+    /// share of `/token` takes twenty at once.
     fn share(self) -> Rate {
-        let total = self.total();
-        Rate {
-            limit: total.limit / 2,
-            ..total
+        match self {
+            Self::Token => per(20, 20),
+            Self::SignIn => per(10, 20),
+            Self::Other => per(5, 10),
         }
     }
 }
 
+/// `limit` at once, filled again in `secs`.
+fn per(limit: u32, secs: u64) -> Rate {
+    Rate {
+        limit,
+        window: Duration::from_secs(secs),
+    }
+}
+
 /// The requests of one source that are open at once.
-const OPEN_MAX: u32 = 16;
+const OPEN_MAX: u32 = 24;
 /// The same for the sources of one IPv6 /48 together.
 const OPEN_WIDE_MAX: u32 = 32;
 /// The most sources that are counted at once.
@@ -1110,7 +1136,7 @@ mod tests {
     fn what_goes_on_to_an_actor_has_a_total_by_class_and_a_share_by_source() {
         let sources = Sources::default();
         let token = Class::Token;
-        assert!((0..20).all(|_| sources.total_at(token, 1_000)));
+        assert!((0..30).all(|_| sources.total_at(token, 1_000)));
         assert!(!sources.total_at(token, 1_000));
         // The other classes have their own.
         assert!((0..20).all(|_| sources.total_at(Class::SignIn, 1_000)));
@@ -1122,12 +1148,12 @@ mod tests {
         assert!(!sources.total_at(Class::SignIn, 1_500));
         assert!(sources.total_at(Class::SignIn, 2_000));
 
-        // One source takes half of a class at once; another source finds the rest.
+        // One source takes its share of a class at once; another source finds the rest.
         let sources = Sources::default();
         let of = |s: &str| forwarded_address(&headers(&[s])).unwrap();
         let (a, b, c) = (of("203.0.113.9"), of("203.0.113.10"), of("203.0.113.11"));
         let call = |s: &[u8], class, now| sources.call_at(Some(s), class, false, now);
-        assert!((0..10).all(|_| call(&a, token, 0).is_ok()));
+        assert!((0..20).all(|_| call(&a, token, 0).is_ok()));
         assert_eq!(call(&a, token, 0), Err("rate_outside_share"));
         assert!((0..10).all(|_| call(&b, token, 0).is_ok()));
         assert_eq!(call(&c, token, 0), Err("rate_outside_total"));
@@ -1141,9 +1167,9 @@ mod tests {
         // The networks of one IPv6 /48 have one share.
         let sources = Sources::default();
         let of = |n: u32| forwarded_address(&headers(&[&format!("2001:db8:1:{n:x}::1")])).unwrap();
-        assert!((0..10).all(|n| sources.call_at(Some(&of(n)), token, false, 0).is_ok()));
+        assert!((0..20).all(|n| sources.call_at(Some(&of(n)), token, false, 0).is_ok()));
         assert_eq!(
-            sources.call_at(Some(&of(10)), token, false, 0),
+            sources.call_at(Some(&of(20)), token, false, 0),
             Err("rate_outside_share")
         );
 
@@ -1164,7 +1190,7 @@ mod tests {
     fn a_source_and_its_48_have_their_open_requests() {
         let sources = Sources::default();
         let first = headers(&["203.0.113.9"]);
-        let mut open: Vec<_> = (0..16).map(|_| sources.open(&first).unwrap()).collect();
+        let mut open: Vec<_> = (0..24).map(|_| sources.open(&first).unwrap()).collect();
         assert!(sources.open(&first).is_none());
         assert!(sources.open(&headers(&["203.0.113.10"])).is_some());
         open.pop();
@@ -1172,7 +1198,7 @@ mod tests {
 
         let of = |n: u32| headers(&[&format!("2001:db8:1:{n:x}::1")]);
         let mut wide: Vec<_> = (0..32)
-            .map(|i| sources.open(&of(i / 16)).unwrap())
+            .map(|i| sources.open(&of(i / 24)).unwrap())
             .collect();
         assert!(sources.open(&of(2)).is_none());
         assert!(sources.open(&headers(&["2001:db8:2::1"])).is_some());
