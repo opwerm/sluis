@@ -707,9 +707,11 @@ board_lock_state() {
 
 # programs_port_ok looks at the port of programs, which systemd opened (docs/runtimes/bare-metal.md, "The port of programs"). It
 # prints one line for the port and one for each mistake that nothing else shows: the port opens on an address that the board does not
-# have, and a caller that the list does not name only runs into a timeout. It fails when there is a mistake.
+# have, and a caller that the list does not name only runs into a timeout. It fails when there is a mistake. It knows the addresses
+# of this board alone, so it cannot see that the list has one of another board: its warning says that none belongs there.
 programs_port_ok() { # the socket unit
-	local unit=$1 at address port allowed own a wrong=0
+	local unit=$1 at address port allowed own a wrong=0 dialled=0
+	local never="and never loopback, every address, an address of this board or an address of another board"
 	at=$(systemctl show -p Listen --value "$unit") || at=""
 	at=${at%% (*}
 	address=${at%:*} address=${address#[} address=${address%]} port=${at##*:}
@@ -723,20 +725,26 @@ programs_port_ok() { # the socket unit
 	fi
 	for a in $allowed; do
 		case "$a" in
-		127.* | ::1/* | */0) echo "programs: WRONG: the list has $a: name the hosts of the programs only, and never loopback or every address"; wrong=1 ;;
-		*) [[ "$own" != *" ${a%/*}/"* ]] || { echo "programs: WRONG: the list has $a, an address of this board: a flaw in programs could then reach the services of the board"; wrong=1; } ;;
+		127.* | ::1/* | */0) echo "programs: WRONG: the list has $a: name the hosts of the programs only, $never"; wrong=1 ;;
+		*) [[ "$own" != *" ${a%/*}/"* ]] || { echo "programs: WRONG: the list has $a, an address of this board: a flaw in programs could then reach the services of the board. Name the hosts of the programs only, $never"; wrong=1; } ;;
 		esac
 	done
-	# The board is not on its own list. So a connection from here runs into a timeout, unless a network of the list holds the board or
-	# nothing filters.
-	if [ "$wrong" = 0 ] && "${programs_dial:-programs_dials}" "$address" "$port"; then
-		echo "programs: WRONG: this board reaches its own port: a network of the list has an address of this board in it, or the kernel or systemd does not filter (IPAddressDeny= needs the BPF of control groups)"
-		wrong=1
+	# The board is not on its own list. So a connection from here runs into a timeout, status 124, unless a network of the list holds
+	# the board or nothing filters. Every other end, a refusal included, does not show that the list is in force.
+	if [ "$wrong" = 0 ]; then
+		"${programs_dial:-programs_dials}" "$address" "$port" || dialled=$?
+		case "$dialled" in
+		124) ;;
+		0) echo "programs: WRONG: this board reaches its own port: a network of the list has an address of this board in it (the list names the hosts of the programs only, $never), or the kernel or systemd does not filter (IPAddressDeny= needs the BPF of control groups)"
+			wrong=1 ;;
+		*) echo "programs: WRONG: a connection from this board to its own port did not run into a timeout (status $dialled): nothing shows that the list is in force. Nothing may listen on the address, or a firewall of the board refuses the connection"
+			wrong=1 ;;
+		esac
 	fi
 	return "$wrong"
 }
 
-# programs_dials says whether a connection opens. It sends nothing.
+# programs_dials tries to open a connection and sends nothing. Its status is 0 when it opens and 124 when it runs into the timeout.
 programs_dials() { # address port
 	# shellcheck disable=SC2016 # the inner bash has the arguments
 	timeout 3 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$1" "$2" 2>/dev/null
