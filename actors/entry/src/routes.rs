@@ -600,7 +600,7 @@ mod tests {
         let token = [TOKEN_CODE, TOKEN_REFRESH, TOKEN_DEVICE].concat();
         assert_eq!(
             fields(SESSION, "TokenRequest"),
-            set(&token, &["authorization"])
+            set(&token, &["authorization", "outside"])
         );
         // The address and the user-agent of a device are what the forwarder and the header say, never a parameter.
         assert_eq!(

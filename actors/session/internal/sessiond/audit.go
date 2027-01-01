@@ -116,6 +116,7 @@ const (
 
 // The closed reasons of a failed step. A reason names the rule that refused and never a value.
 const (
+	reasonSigningRate     = "rate_outside_signing"    // from outside, past the bound on ID tokens signed with RS256 (signrate.go)
 	reasonClient          = "client"                  // unknown client, or one session does not serve
 	reasonRedirectURI     = "redirect_uri"            // not the client's registered redirect_uri
 	reasonRequest         = "request"                 // a parameter missing, repeated or malformed
@@ -184,7 +185,7 @@ var reasons = []string{
 	reasonPasskeysOff, reasonNoPerson, reasonPasskey, reasonPasskeyUnknown, reasonPasskeyClone, reasonPasskeyFits, reasonUpstreamRecheck,
 	reasonDeviceOff, reasonDeviceDenied, reasonSignedOut, reasonDeclined, reasonIncomplete, reasonLogoutRefused, reasonLogoutExhausted,
 	reasonResource, reasonResourceDenied, reasonSessionClass, reasonSelf, reasonChanged, reasonConsentRevoked, reasonLeavers, reasonSessionCap,
-	reasonConfirmation,
+	reasonConfirmation, reasonSigningRate,
 }
 
 // logRefusal writes the log line of a refusal at the authorization, the callback or the token endpoint (REQ-OBS-020 to

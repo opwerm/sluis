@@ -8068,7 +8068,7 @@ fn sums(up: &Up, from: usize) -> Vec<(String, String, u64)> {
 async fn outside_the_records_of_what_no_limit_admitted_are_shared() {
     let (mut up, outside) = up_outside().await;
     *up.fake.rate_bound.lock().unwrap() = Some(RateBound {
-        token_address: lim(5, 3600),
+        token_client: lim(5, 3600),
         ..RateBound::default()
     });
     let count = |up: &Up| records(up).len();
@@ -8088,11 +8088,13 @@ async fn outside_the_records_of_what_no_limit_admitted_are_shared() {
     let before = count(&up);
     let body = token_body("sluis-cli");
     for i in 0..20 {
+        // A source of its own each, so that the limit met is the client's and not a source's share.
+        let address = format!("198.51.100.{i}");
         let r = http_at(
             &outside,
             "POST",
             "/token",
-            &[FORM, (CF, B)],
+            &[FORM, (CF, &address)],
             body.as_bytes(),
         )
         .await;
@@ -8111,7 +8113,7 @@ async fn outside_the_records_of_what_no_limit_admitted_are_shared() {
     let want = [
         ("discovery", "", 15),
         ("jwks", "", 15),
-        ("token", "rate_token_address", 5),
+        ("token", "rate_token_client", 5),
         ("unrouted", "edge_address", 15),
         ("unrouted", "route", 15),
     ];
@@ -8266,6 +8268,45 @@ async fn outside_the_calls_of_all_sources_have_one_bound_and_home_has_none_of_it
     assert_eq!(token_from(&up, A, "sluis-cli").await.status, 200);
 }
 
+/// One source takes at most half of that bound, requests that are not well formed included: another source is served after
+/// the first is refused.
+///
+/// verifies: REQ-SEC-059
+#[tokio::test]
+async fn outside_one_source_takes_only_its_share_of_the_bound() {
+    let (up, outside, connector) = up_both().await;
+    connector.store(true, Ordering::SeqCst);
+    let mut passed = 0;
+    let mut last = None;
+    for _ in 0..40 {
+        let r = http_at(
+            &outside,
+            "POST",
+            "/token",
+            &[FORM, (CF, "203.0.113.1")],
+            b"%zz&&=",
+        )
+        .await;
+        if r.status == 429 {
+            last = Some(r);
+            break;
+        }
+        passed += 1;
+    }
+    last.expect("a refusal");
+    assert!((10..20).contains(&passed), "{passed}");
+    assert_eq!(last_record(&up)["status_code"], "rate_outside_share");
+    let other = http_at(
+        &outside,
+        "POST",
+        "/token",
+        &[FORM, (CF, "203.0.113.2")],
+        token_body("sluis-cli").as_bytes(),
+    )
+    .await;
+    assert_eq!(other.status, 200);
+}
+
 /// One source holds sixteen requests open outside, and no more; another source is served meanwhile.
 ///
 /// verifies: REQ-SEC-060
@@ -8273,11 +8314,13 @@ async fn outside_the_calls_of_all_sources_have_one_bound_and_home_has_none_of_it
 async fn outside_a_source_with_slow_requests_does_not_stop_another() {
     let (up, outside) = up_outside().await;
     let mut held = Vec::new();
-    for _ in 0..16 {
+    // Sixteen over three kinds of call, each within the source's share of its kind.
+    let paths = [("/token", 10), ("/revoke", 5), ("/authorize", 1)];
+    for path in paths.iter().flat_map(|(p, n)| std::iter::repeat_n(p, *n)) {
         let mut s = tokio::net::UnixStream::connect(&outside).await.unwrap();
         // The head is whole and the body never comes.
         let head = format!(
-            "POST /token HTTP/1.1\r\nHost: x\r\n{CF}: {A}\r\n{}: {}\r\nContent-Length: 10\r\n\r\n",
+            "POST {path} HTTP/1.1\r\nHost: x\r\n{CF}: {A}\r\n{}: {}\r\nContent-Length: 10\r\n\r\n",
             FORM.0, FORM.1
         );
         s.write_all(head.as_bytes()).await.unwrap();

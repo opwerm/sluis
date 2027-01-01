@@ -36,6 +36,9 @@ func (e *oauthError) body() []byte {
 // WWW-Authenticate (RFC 6749 section 5.2), so entry does not have to guess it.
 func tokenError(e *oauthError) *connect.Response[typev2alpha1.HttpReply] {
 	h := append([]*typev2alpha1.Header{header("Content-Type", "application/json")}, noStore()...)
+	if e.status == http.StatusTooManyRequests {
+		h = append(h, header("Retry-After", "1"))
+	}
 	if e.status == http.StatusUnauthorized {
 		h = append(h, header("WWW-Authenticate", `Basic realm="sluis", charset="UTF-8"`))
 	}
@@ -69,6 +72,11 @@ func errUnsupportedGrant() *oauthError {
 // the sign-in.
 func errInvalidTarget() *oauthError {
 	return &oauthError{status: http.StatusBadRequest, code: "invalid_target", desc: "the resource is not allowed"}
+}
+
+// errSigningRate asks the caller to try again: the request is good, and more of them came from outside than are signed.
+func errSigningRate() *oauthError {
+	return &oauthError{status: http.StatusTooManyRequests, code: "temporarily_unavailable", desc: "too many requests: try again later"}
 }
 
 // errUnsupportedTokenType is RFC 7009 section 2.2.1: the endpoint does not revoke the type of token presented.
