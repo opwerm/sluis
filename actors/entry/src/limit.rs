@@ -436,35 +436,49 @@ impl Limiter {
         let (Some(windows), id) = (&self.windows, format!("{}/{subject}", limit.word())) else {
             return Err(Refuse::new(503, "rate_store"));
         };
-        let down = Refuse::new(503, "rate_store");
-        let rate = rate.clamped();
-        let now = now_ms();
-        let ttl = rate.window;
         // The requests of this process on one bucket write it one after the other: many at once, as from a proxy that
         // refreshes for each of its parallel requests, would else find it moved by each other until they are refused.
         let turn = self.turn(&id);
-        let _turn = turn.lock().await;
-        let mut known = self.recall(&id, now);
+        let in_turn = async {
+            let _turn = turn.lock().await;
+            self.spend(windows, &id, limit, rate.clamped()).await
+        };
+        // One limit for the wait and the writing together: with a store that does not answer, the requests that wait are
+        // refused with the one that writes, not one after the other.
+        tokio::time::timeout(READ, in_turn)
+            .await
+            .unwrap_or(Err(Refuse::new(503, "rate_store")))
+    }
+
+    /// Takes one token from the bucket `id`, whose turn the caller holds.
+    async fn spend(
+        &self,
+        windows: &RateWindows,
+        id: &str,
+        limit: Limit,
+        rate: Rate,
+    ) -> Result<(), Denied> {
+        let down = Refuse::new(503, "rate_store");
+        let ttl = rate.window;
+        // Read once the turn is held: a token is counted at the time it is taken, not at the time it was asked for.
+        let now = now_ms();
+        let mut known = self.recall(id, now);
         for _ in 0..ATTEMPTS {
             let Some(next) = take(known.map(|s| s.level), rate, now) else {
                 return Err(limit.over());
             };
             let written = match known {
-                None => {
-                    windows
-                        .create(&id, next.milli_tokens, next.at_ms, ttl)
-                        .await
-                }
+                None => windows.create(id, next.milli_tokens, next.at_ms, ttl).await,
                 Some(s) => {
                     windows
-                        .update(&id, next.milli_tokens, next.at_ms, s.version, ttl)
+                        .update(id, next.milli_tokens, next.at_ms, s.version, ttl)
                         .await
                 }
             };
             match written {
                 Ok(b) => {
                     self.remember(
-                        &id,
+                        id,
                         Seen {
                             level: next,
                             version: b.version,
@@ -479,7 +493,7 @@ impl Limiter {
                 Err(Conflict::Failed(_)) => return Err(down),
                 Err(Conflict::Moved) => {
                     // The bucket is not as this process had it: read it, and take the token from what it holds.
-                    known = match windows.get(&id).await {
+                    known = match windows.get(id).await {
                         Ok(Some(b)) => Some(Seen {
                             level: Level {
                                 milli_tokens: b.milli_tokens,
@@ -493,9 +507,9 @@ impl Limiter {
                         Err(_) => return Err(down),
                     };
                     if let Some(s) = known {
-                        self.remember(&id, s, now);
+                        self.remember(id, s, now);
                     } else {
-                        self.forget(&id);
+                        self.forget(id);
                     }
                 }
             }
