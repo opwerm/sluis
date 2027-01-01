@@ -38,6 +38,27 @@ func TestDialAsChangesOnlyTheConnectingThread(t *testing.T) {
 	if err := os.Chmod(sock, 0o660); err != nil { //nolint:gosec // the mode of entry's socket
 		t.Fatal(err)
 	}
+	// A group that only the supplementary groups of this process have opens no socket for the connecting thread.
+	// The groups are not put back: a change of the whole process fails once a thread has taken other ids.
+	if err := syscall.Setgroups([]int{2}); err != nil {
+		t.Skipf("the groups cannot be set here: %v", err)
+	}
+	other := filepath.Join(dir, "other")
+	ln2, err := net.Listen("unix", other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln2.Close() })
+	if err := os.Chown(other, -1, 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(other, 0o660); err != nil { //nolint:gosec // the mode of entry's socket
+		t.Fatal(err)
+	}
+	if c, err := dialAs(context.Background(), other, id, id); err == nil {
+		_ = c.Close()
+		t.Fatal("a supplementary group of root went with the connection")
+	}
 	seen := make(chan *syscall.Ucred, 1)
 	go func() {
 		c, err := ln.Accept()

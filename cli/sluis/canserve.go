@@ -1,16 +1,21 @@
 package main
 
 // `sluis node can-serve NODE` (cli.md): whether this node can serve sign-ins now, said by the exit code, for a watchdog
-// that takes the node out of service. It only reads, and the probes are chosen to write no audit fact: a watchdog asks
-// every few seconds for ever.
+// that takes the node out of service. It only reads, and a well node gets no audit fact from it: a watchdog asks for ever.
 //
 //   - units: `systemctl is-active` on the units a sign-in needs. It asks systemd and no actor.
 //   - card: the Status call of the card driver's admin socket, as `node status` does. The driver writes no audit fact.
+//   - store: a linearizable `SELECT 1` of this node's rqlite, which it answers only when a leader confirms it. It asks no
+//     actor, and rqlite has no audit log.
 //   - keys: the Status call of key@'s admin socket, as `key status` does. It reads one kind of the store with a linearizable
-//     list, which the store answers only with a leader, and asks the key driver for its capabilities. Neither key@ nor
-//     store@ audits it. The answer is thrown away but for the name of the key store.
-//   - entry: GET /healthz on entry's socket, as the one caller entry admits. An answered health probe is not audited.
-//   - key set, only with --key-set: GET /jwks on the same socket. entry writes one audit record for each call.
+//     list and asks the key driver for its capabilities; an answered call is not audited. A list that store@ refuses IS
+//     audited (store.refused), so key@ is asked only after the units and the store have answered. A leader lost between the
+//     two, or a store driver that fails while its unit is active, still leaves that record.
+//   - entry: GET /healthz on entry's socket, as the forwarder. An answered health probe is not audited. It shows that the
+//     process of entry is alive.
+//   - outside, where entry has a socket for the edge connector: a connection to it as that user, with no request. It shows
+//     that the socket is there and listened on, and nothing of the routes behind it.
+//   - key set, only with --key-set: GET /jwks on entry's socket. entry writes one audit record for each call.
 
 import (
 	"context"
@@ -45,8 +50,23 @@ import (
 // counted as such; it leaves room under the 5 seconds that cli.md promises for the start and the end of the process.
 const canServeBudget = 4 * time.Second
 
-// forwarderUserPrefix is the user of the only caller entry serves, without its boundary.
-const forwarderUserPrefix = "sluis-harness-forwarder-"
+// forwarderUserPrefix is the user of the caller of entry's socket, and connectorUserPrefix of its socket for the edge
+// connector, without the boundary.
+const (
+	forwarderUserPrefix = "sluis-harness-forwarder-"
+	connectorUserPrefix = "sluis-edge-connector-"
+)
+
+// Where the store driver of a board finds rqlite: SLUIS_RQLITE_URL of <etcDir>/rqlite-<boundary>.env, which the deploy
+// writes, and else the default of the driver's unit.
+const (
+	etcDir          = "/etc/sluis"
+	rqliteURLKey    = "SLUIS_RQLITE_URL"
+	rqliteURLOfUnit = "http://127.0.0.1:4001"
+)
+
+// systemctlPath is absolute, so that the PATH of the caller chooses nothing of a command that root runs.
+const systemctlPath = "/usr/bin/systemctl"
 
 // entrySocketDir is where entry listens: <dir>/<boundary>.sock.
 const entrySocketDir = "/run/sluis/entry"
@@ -95,7 +115,8 @@ func probeUnknown(note string) probe { return probe{result: resultNotRun, note: 
 
 type canServeOptions struct {
 	cardSocket, keySocket, entrySocket, entryUser string
-	keySet                                        bool
+	outsideSocket, outsideUser, rqliteURL         string
+	outside, keySet                               bool
 }
 
 func (a *app) canServeCommand() command {
@@ -107,6 +128,10 @@ func (a *app) canServeCommand() command {
 			fs.StringVar(&o.keySocket, "key-socket", "", "the admin socket of key@; by default "+keyAdminSocketPrefix+"/<boundary>/admin.sock")
 			fs.StringVar(&o.entrySocket, "entry-socket", "", "the socket of entry; by default "+entrySocketDir+"/<boundary>.sock")
 			fs.StringVar(&o.entryUser, "entry-user", "", "the user entry admits on that socket; by default "+forwarderUserPrefix+"<boundary>")
+			fs.BoolVar(&o.outside, "outside", false, "this boundary has the socket for the edge connector: it must be there")
+			fs.StringVar(&o.outsideSocket, "outside-socket", "", "that socket; by default "+entrySocketDir+"/<boundary>-outside.sock")
+			fs.StringVar(&o.outsideUser, "outside-user", "", "the user entry admits on it; by default "+connectorUserPrefix+"<boundary>")
+			fs.StringVar(&o.rqliteURL, "rqlite-url", "", "this node's rqlite; by default as the store driver's unit has it")
 			fs.BoolVar(&o.keySet, "key-set", false, "also fetch the key set through entry; entry writes an audit record for each call")
 		},
 		run: func(ctx context.Context, positional []string, res *result) error {
@@ -138,12 +163,21 @@ func (a *app) canServe(ctx context.Context, node string, o canServeOptions, res 
 	if o.entryUser == "" {
 		o.entryUser = forwarderUserPrefix + a.boundary
 	}
+	if o.outsideSocket == "" {
+		o.outsideSocket = filepath.Join(entrySocketDir, a.boundary+"-outside.sock")
+	}
+	if o.outsideUser == "" {
+		o.outsideUser = connectorUserPrefix + a.boundary
+	}
 	budget := a.seams.budget
 	if budget == 0 {
 		budget = canServeBudget
 	}
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
+	// The probes that decide whether key@ is asked have half of the time, so that its answer has the other half.
+	gate, cancelGate := context.WithTimeout(ctx, budget/2)
+	defer cancelGate()
 
 	// A probe that hangs keeps its goroutine, which ends with the process: the channel has room for its answer.
 	start := func(f func() probe) <-chan probe {
@@ -151,22 +185,8 @@ func (a *app) canServe(ctx context.Context, node string, o canServeOptions, res 
 		go func() { ch <- f() }()
 		return ch
 	}
-	var store string // written by the keys probe, read only after its answer has arrived
-	units := start(func() probe { return a.probeUnits(ctx) })
-	card := start(func() probe { return probeCard(ctx, cardSocket, node) })
-	keys := start(func() probe {
-		p, s := probeKeys(ctx, keySocket)
-		store = s
-		return p
-	})
-	entry := start(func() probe { return a.probeEntry(ctx, o.entrySocket, o.entryUser, "/healthz", "entry") })
-	var keySet <-chan probe
-	if o.keySet {
-		keySet = start(func() probe { return a.probeEntry(ctx, o.entrySocket, o.entryUser, "/jwks", "key_set") })
-	}
-
-	// await takes the answer of a probe, or `late` when the time is over and there is none.
-	await := func(ch <-chan probe, late probe) (probe, bool) {
+	// await takes the answer of a probe, or `late` when its time is over and there is none.
+	await := func(ctx context.Context, ch <-chan probe, late probe) (probe, bool) {
 		select {
 		case p := <-ch:
 			return p, true
@@ -181,21 +201,135 @@ func (a *app) canServe(ctx context.Context, node string, o canServeOptions, res 
 	}
 	silent := func(reason, who string) probe { return probeFail(reason, who+" did not answer in time") }
 
-	unitsP, _ := await(units, probeUnknown("systemd did not answer in time"))
-	keysP, answered := await(keys, silent("keys", "key@ or the store"))
-	cardP, _ := await(card, silent("card", "the card driver"))
-	entryP, _ := await(entry, silent("entry", "entry"))
-	// A node whose keys are held in software has no card and no PIN.
-	if answered && store == "software" {
-		cardP = probeOK("the keys are held in software: there is no card to unlock")
+	units := start(func() probe { return a.probeUnits(gate) })
+	card := start(func() probe { return probeCard(ctx, cardSocket, node) })
+	storeCh := start(func() probe { return a.probeStore(gate, o.rqliteURL) })
+	entry := start(func() probe { return a.probeEntry(ctx, o.entrySocket, o.entryUser, "/healthz", "entry") })
+	var outside, keySet <-chan probe
+	if o.outside || exists(o.outsideSocket) {
+		outside = start(func() probe { return a.probeOutside(ctx, o.outsideSocket, o.outsideUser) })
 	}
-	names := []string{"units", "card", "keys", "entry"}
-	probes := []probe{unitsP, cardP, keysP, entryP}
 	if o.keySet {
-		p, _ := await(keySet, silent("key_set", "entry's key set"))
+		keySet = start(func() probe { return a.probeEntry(ctx, o.entrySocket, o.entryUser, "/jwks", "key_set") })
+	}
+
+	unitsP, _ := await(gate, units, probeUnknown("systemd did not answer in time"))
+	storeP, _ := await(gate, storeCh, silent("store", "the store"))
+
+	// key@ makes store@ list a kind, and store@ audits a list that it refuses: a store with no leader, or a unit that is
+	// down, is not asked about a second time.
+	keysP := probeUnknown("key@ was not asked, because the store or a unit is not well")
+	var keyStore string // written by the keys probe, read only after its answer has arrived
+	answered, asked := false, storeP.result == resultOK && unitsP.result != resultFail
+	if asked {
+		ch := start(func() probe {
+			p, s := probeKeys(ctx, keySocket)
+			keyStore = s
+			return p
+		})
+		keysP, answered = await(ctx, ch, silent("keys", "key@"))
+	}
+	cardP, _ := await(ctx, card, silent("card", "the card driver"))
+	// A node whose keys are held in software has no card and no PIN. Where key@ was not asked, the store of the keys is not
+	// known, and a node with no card driver socket may be such a node.
+	switch {
+	case answered && keyStore == "software":
+		cardP = probeOK("the keys are held in software: there is no card to unlock")
+	case !asked && cardP.reason == "card" && !exists(cardSocket):
+		cardP = probeUnknown("there is no card driver socket")
+	}
+	entryP, _ := await(ctx, entry, silent("entry", "entry"))
+	names := []string{"units", "card", "store", "keys", "entry"}
+	probes := []probe{unitsP, cardP, storeP, keysP, entryP}
+	if outside != nil {
+		p, _ := await(ctx, outside, silent("outside", "entry's outside socket"))
+		names, probes = append(names, "outside"), append(probes, p)
+	}
+	if keySet != nil {
+		p, _ := await(ctx, keySet, silent("key_set", "entry's key set"))
 		names, probes = append(names, "key-set"), append(probes, p)
 	}
 	return canServeEnd(node, names, probes, res)
+}
+
+// exists says whether there is something at the path. A path that cannot be looked at is taken to be there, so that its
+// probe says why.
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return !errors.Is(err, fs.ErrNotExist)
+}
+
+// rqliteURL is where the store driver of the boundary finds rqlite.
+func rqliteURL(etc, boundary string) (string, error) {
+	b, err := os.ReadFile(filepath.Join(etc, "rqlite-"+boundary+".env")) //nolint:gosec // a validated boundary
+	if errors.Is(err, fs.ErrNotExist) {
+		return rqliteURLOfUnit, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	url := rqliteURLOfUnit
+	for _, line := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), rqliteURLKey+"="); ok {
+			url = strings.Trim(v, `"'`)
+		}
+	}
+	return url, nil
+}
+
+// probeStore asks this node's rqlite for a read that only a leader's confirmation answers.
+func (a *app) probeStore(ctx context.Context, base string) probe {
+	if base == "" {
+		var err error
+		if base, err = rqliteURL(etcDir, a.boundary); err != nil {
+			return probeUnknown("the address of rqlite cannot be read")
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(base, "/")+"/db/query?level=linearizable&q=SELECT%201", http.NoBody)
+	if err != nil {
+		return probeUnknown("the address of rqlite is no URL")
+	}
+	// No proxy of the environment, and no redirect: the node's own rqlite answers, or forwards to the leader itself.
+	hc := &http.Client{
+		Transport:     &http.Transport{DisableKeepAlives: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return probeFail("store", "the store does not answer")
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return probeUnknown("rqlite asks for a credential that this command does not have")
+	}
+	var answer struct {
+		Results []struct {
+			Error string `json:"error"`
+		} `json:"results"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, answerMax)).Decode(&answer) != nil ||
+		len(answer.Results) != 1 || answer.Results[0].Error != "" {
+		return probeFail("store", "the store has no leader")
+	}
+	return probeOK("the store answers a read that its leader confirms")
+}
+
+// probeOutside connects to entry's socket for the edge connector, sends nothing and closes.
+func (a *app) probeOutside(ctx context.Context, socket, as string) probe {
+	dial := a.seams.dialEntry
+	if dial == nil {
+		dial = dialAsUser
+	}
+	c, err := dial(ctx, socket, as)
+	var noUser user.UnknownUserError
+	switch {
+	case err != nil && (errors.As(err, &noUser) || errors.Is(err, errCannotBecome) || forbidden(err)) && !errors.Is(err, fs.ErrNotExist):
+		return probeUnknown("entry's outside socket cannot be opened as its caller (run as root, or check --outside-user)")
+	case err != nil:
+		return probeFail("outside", "entry's outside socket does not accept a connection")
+	}
+	_ = c.Close()
+	return probeOK("entry's outside socket accepts a connection")
 }
 
 // canServeEnd turns the probes into the one line, the checks and the exit code.
@@ -251,7 +385,8 @@ func (a *app) probeUnits(ctx context.Context) probe {
 // systemctlStates asks systemd for the state of each unit; any user may ask. `is-active` prints one line for each unit
 // and ends with a status that is not 0 when one is not active, which is an answer and no error.
 func systemctlStates(ctx context.Context, units []string) ([]string, error) {
-	cmd := exec.CommandContext(ctx, "systemctl", append([]string{"is-active", "--"}, units...)...) //nolint:gosec // fixed names and a validated boundary
+	cmd := exec.CommandContext(ctx, systemctlPath, append([]string{"is-active", "--"}, units...)...) //nolint:gosec // fixed names and a validated boundary
+	cmd.Env = []string{"LC_ALL=C"}                                                                   // nothing of the caller's environment reaches systemctl
 	cmd.WaitDelay = 200 * time.Millisecond
 	out, err := cmd.Output()
 	var exit *exec.ExitError
@@ -268,6 +403,7 @@ func forbidden(err error) bool {
 }
 
 func probeCard(ctx context.Context, socket, node string) probe {
+	// The driver may be busy with the card, so cli.md asks for no more than one call every 30 seconds.
 	hc, url := rpc.Dial(socket)
 	c := keyv1alpha1connect.NewUnlockServiceClient(hc, url, rpc.ClientOptions()...)
 	st, err := c.Status(ctx, connect.NewRequest(&keyv1alpha1.StatusRequest{}))
@@ -298,7 +434,7 @@ func probeKeys(ctx context.Context, socket string) (probe, string) {
 	case len(r.Msg.GetKeys()) == 0:
 		return probeFail("keys", "key@ holds no key"), r.Msg.GetStore()
 	}
-	return probeOK("key@ answers, and the store answers a read that needs a leader"), r.Msg.GetStore()
+	return probeOK("key@ answers, and reads the store"), r.Msg.GetStore()
 }
 
 // answerMax bounds what is read of an answer of entry.
