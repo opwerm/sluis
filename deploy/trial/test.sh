@@ -3,7 +3,8 @@
 # with a real browser through the console and the identity provider, `status`, `up` again, `allow`, `down` and `up` again with
 # the same accounts, three kills of the containers and `up`, `disallow`, then `down --delete-data --images` with the folder
 # state gone, and see that nothing is left and that only the images that the trial downloaded went. Before the start: an
-# Engine that is too old or not to be read is refused, and so is a second run while one holds the lock.
+# Engine that is too old or not to be read is refused, and so is a second run while one holds the lock. A taken port stops
+# `up` before it makes, downloads or starts anything, at the first start and after a `down`.
 #
 #   deploy/trial/test.sh ARCHIVE
 #
@@ -105,6 +106,33 @@ if ! docker image inspect "${images[0]}" >/dev/null 2>&1; then
 fi
 before_images=$(present)
 
+# hold PORT: a program of the test listens on it, until `let_go`.
+hold() {
+	node -e 'require("node:net").createServer().listen(Number(process.argv[1]), "127.0.0.1", () => console.log("held"))' "$1" >"$work/holder.log" &
+	holder=$!
+	for _ in $(seq 1 100); do
+		! grep -q held "$work/holder.log" || return 0
+		sleep 0.1
+	done
+	fail "the test could not listen on port $1"
+}
+let_go() {
+	kill "$holder"
+	wait "$holder" 2>/dev/null || true
+}
+# refused_for PORT VARIABLE: `up` stops, names the port and how to choose another.
+refused_for() {
+	hold "$1"
+	if out=$(trial up 2>&1); then fail "up went on with port $1 taken"; fi
+	let_go
+	grep -q "holds port $1 .*$2=[0-9]* ./sluis-trial up" <<<"$out" || fail "port $1 taken: $out"
+	[ -z "$(docker ps --all -q --filter "label=com.docker.compose.project=$project")" ] || fail "up with a taken port left containers"
+	[ "$before_images" = "$(present)" ] || fail "up with a taken port downloaded images"
+}
+refused_for "$port" SLUIS_TRIAL_PORT
+refused_for "$idp_port" SLUIS_TRIAL_IDP_PORT
+[ ! -e "$dir/state" ] || fail "up with a taken port made the folder state"
+
 start=$SECONDS
 trial up | tee "$work/first.log"
 echo "trial-test: up took $((SECONDS - start)) s"
@@ -166,6 +194,10 @@ trial allow "$(cat "$dir/state/sub-bob")"
 trial down >"$work/down.log" || { cat "$work/down.log" >&2; fail "down failed"; }
 [ -z "$(docker ps --all -q --filter "label=com.docker.compose.project=$project")" ] || fail "down left containers"
 [ -e "$dir/state/settings" ] || fail "a plain down removed the folder state"
+before_images_all=$before_images
+before_images=$(present)
+refused_for "$idp_port" SLUIS_TRIAL_IDP_PORT
+before_images=$before_images_all
 trial up >"$work/third.log" || { cat "$work/third.log" >&2; fail "up after down failed"; }
 [ "$before" = "$(accounts)" ] || fail "up after down changed the accounts"
 [ "$secrets" = "$(cat "$dir/state/password-alice" "$dir/state/upstream-secret" "$dir/state/ca.pem" | sha256sum)" ] || fail "up after down made new secrets"
