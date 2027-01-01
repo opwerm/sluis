@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A page with a long address can be signed in to** ([What policy controls](docs/integrations/applications.md#what-policy-controls)). The `state` of an authorization request, and of `/end_session`, may now be 1024 bytes, not 256: a reverse proxy with an OpenID Connect sign-in of its own may put the whole address of the page into it. The sign-in cookie stays at most 4 KiB, so a request with several long values together can be refused with `invalid_request` at the redirect URI. At `/end_session`, an address of more than 1024 bytes, or a `state` of more than 1024 bytes, means no way back.
+
 ## 0.1.0-alpha.2
 
 sluis signs people in to applications with the account they already have at their organisation's identity provider, and gives programs and command-line tools short-lived credentials. This is an alpha for trying it out, not for production. No update to a later alpha is promised to keep your data; that promise starts with 0.1.0.
