@@ -80,6 +80,11 @@ func TestConfigCheckMapsThePolicyHelperToExitCodes(t *testing.T) {
 
 // TestConfigCheckRefusesWhatPolicyRefuses runs the real helpers on the local set: it passes with the rules checked, and
 // a set that store@'s rules take and policy@ refuses is refused with policy@'s words.
+//
+// The local set declares the R2 target `example-cache`. A rule that names it passes; a `permit` that leaves the action
+// open is refused only where a target exists, so its refusal also shows that the check reads the targets as policy@ does.
+//
+// verifies: REQ-POLICY-026
 func TestConfigCheckRefusesWhatPolicyRefuses(t *testing.T) {
 	if testing.Short() {
 		t.Skip("SKIP: -short: the test builds the store and policy executables")
@@ -95,6 +100,20 @@ func TestConfigCheckRefusesWhatPolicyRefuses(t *testing.T) {
 		t.Errorf("stdout = %s", ta.out)
 	}
 
+	// A rule that names the action and the R2 target passes.
+	good := copyLocal(t)
+	appendTo(t, filepath.Join(good, "policy.cedar"), "\n@id(\"zz-mint\")\n"+
+		"permit (principal is Workload, action == Action::\"credential.mint\", resource == MintTarget::\"example-cache\")\n"+
+		"when { principal has cluster && principal.cluster == \"main\" };\n")
+	docs, bootstrap = seedLocal(t, good)
+	ta = newTestApp(t)
+	if got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper); got != cli.ExitOK {
+		t.Fatalf("a rule for the R2 target: exit %d: %s %s", got, ta.out, ta.err)
+	}
+	if !strings.Contains(ta.out.String(), "\nok policy\n") {
+		t.Errorf("a rule for the R2 target: stdout = %s", ta.out)
+	}
+
 	cases := []struct{ name, rule, says string }{
 		{
 			"an attribute that the schema does not have",
@@ -107,6 +126,11 @@ func TestConfigCheckRefusesWhatPolicyRefuses(t *testing.T) {
 			"Robot",
 		},
 		{"a rule with no @id", "permit (principal, action, resource);", "a policy has no @id"},
+		{
+			"a permit of everybody beside an R2 target",
+			"@id(\"zz-open\") permit (principal, action, resource);",
+			"zz-open: permits credential.mint without naming it",
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

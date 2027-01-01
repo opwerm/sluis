@@ -69,7 +69,7 @@ func TestVersionStepRefusesWhatIsNotAVersion(t *testing.T) {
 }
 
 func checks(results ...string) []any {
-	names := []string{"bootstrap", "installation", "installation", "installation", "installation", "set"}
+	names := []string{"bootstrap", "installation", "installation", "installation", "installation", "set", "policy"}
 	var out []any
 	for i, n := range names {
 		r := "ok"
@@ -92,6 +92,8 @@ func TestConfigStepsRefuseABrokenCheck(t *testing.T) {
 		"an installation line not run":    pass(checks("", "not-run")),
 		"an installation line that warns": pass(checks("", "", "warn")),
 		"a missing set line":              pass(checks()[:5]),
+		"a missing policy line":           pass(checks()[:6]),
+		"a policy line not run":           pass(checks("", "", "", "", "", "", "not-run")),
 		"the process exits 3":             js(t, 3, obj("config check", 3, "refused", map[string]any{"checks": checks(), "reasons": []string{"set"}})),
 		"the wrong command":               js(t, 0, obj("config explain", 0, "done", map[string]any{"checks": checks()})),
 	} {
