@@ -127,7 +127,7 @@ func (s *Service) deny(ctx context.Context, a *admission, code, desc, reason str
 // was not met. An agent client gets the consent page in place of the code (consent.go). The order matters: what the client
 // asked of the authentication first, then policy, and only then is anything written, so nothing is created for a refused
 // sign-in (0019 "Assigning a subject").
-func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[typev2alpha1.HttpReply], error) {
+func (s *Service) admit(ctx context.Context, a *admission) (reply *connect.Response[typev2alpha1.HttpReply], failed error) {
 	pending, assure, now, tenant := a.pending, a.assure, a.now, a.pending.GetTenant()
 	// Every way in has refused a client of another class already. This is the one place that writes a code, so it asks again.
 	agent := pending.GetAgent()
@@ -265,6 +265,17 @@ func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[ty
 	}
 	if err != nil {
 		return nil, err
+	}
+	// A person that this sign-in made stays, whatever fails after, so a step that fails then has a record that says a person
+	// was made.
+	if created {
+		defer func() {
+			if failed == nil {
+				return
+			}
+			// record returns nothing for a failed step: its fact is best effort.
+			_ = s.record(ctx, audited{action: a.action, tenant: tenant, subject: personSubject(tenant, subject), policy: v.ref(), reason: reasonIncomplete, sluis: a.recorded(created)})
+		}()
 	}
 	hold, err := s.sealed.held(ctx, tenant, subject)
 	if err != nil {

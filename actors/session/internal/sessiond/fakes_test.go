@@ -93,6 +93,7 @@ type fakeStore struct {
 	writes     [][]*storev2alpha1.Operation // every accepted write
 	ttls       map[string]time.Duration     // the ttl each key was last written with
 	failWrites error
+	failKind   string                       // when set, a write of an item of this kind finds the store down
 	failGet    string                       // when set, a get of an item with this id finds the store down
 	failLists  error                        // when set, every listing fails with it
 	absentGets []string                     // the kind of every Get that found nothing
@@ -373,6 +374,9 @@ func (f *fakeStore) Write(_ context.Context, req *connect.Request[storev2alpha1.
 	// address: one grant that names the tenant and the verb. The indexes an operation sends must be declared by the kind.
 	for _, op := range ops {
 		a := op.GetAddress()
+		if f.failKind != "" && a.GetKind() == f.failKind {
+			return nil, connect.NewError(connect.CodeUnavailable, nil)
+		}
 		k, err := checkAddress(a, verbName[op.GetVerb()])
 		if err != nil {
 			return nil, err
