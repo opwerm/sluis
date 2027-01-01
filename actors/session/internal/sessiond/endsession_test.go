@@ -235,8 +235,11 @@ func TestEndSessionRedirectsOnlyToARegisteredAddressOfAKnownClient(t *testing.T)
 		"a scheme of its own":   {at("javascript:alert(1)"), "", true},
 		"localhost":             {at("http://localhost:5555/bye"), "", true},
 		"another loopback path": {at("http://127.0.0.1:5555/byebye"), "", true},
+		"a state at the bound": {func(_ *env, h string) *req {
+			return &req{IdTokenHint: h, PostLogoutRedirectUri: testBye, State: strings.Repeat("s", 1024)}
+		}, testBye + "?state=" + strings.Repeat("s", 1024), true},
 		"a state too long": {func(_ *env, h string) *req {
-			return &req{IdTokenHint: h, PostLogoutRedirectUri: testBye, State: strings.Repeat("s", 257)}
+			return &req{IdTokenHint: h, PostLogoutRedirectUri: testBye, State: strings.Repeat("s", 1025)}
 		}, "", true},
 		"a state that is not text": {func(_ *env, h string) *req {
 			return &req{IdTokenHint: h, PostLogoutRedirectUri: testBye, State: "é"}
@@ -257,6 +260,35 @@ func TestEndSessionRedirectsOnlyToARegisteredAddressOfAKnownClient(t *testing.T)
 				t.Error("the person was not signed out")
 			}
 		})
+	}
+}
+
+// The way back is sealed into the form cookie, which entry reads up to 4096 bytes. An address of 1024 bytes with a state of
+// 1024 fits; an address of 1025 bytes means no way back, and the person still signs out. The bound of the state is in the table
+// of TestEndSessionRedirectsOnlyToARegisteredAddressOfAKnownClient.
+//
+// verifies: REQ-SESS-076
+func TestEndSessionWithALongStateKeepsTheFormCookieWithinBounds(t *testing.T) {
+	long := testBye + "/" + strings.Repeat("p", 1024-len(testBye)-1)
+	longer := long + "p"
+	for uri, back := range map[string]bool{long: true, longer: false} {
+		e := newEnv(t, func(o *options) {
+			o.client.PostLogoutRedirects = []string{long, longer}
+		})
+		p, _, _ := e.signedInWithHint("alice")
+		page := p.endSession(&sessionv2alpha1.EndSessionRequest{ClientId: testClient, PostLogoutRedirectUri: uri, State: strings.Repeat("s", 1024)})
+		e.wantPage(page, http.StatusOK, "signout")
+		if n := len(p.form); n == 0 || n > 4096 {
+			t.Fatalf("a form cookie of %d bytes", n)
+		}
+		t.Logf("an address of %d bytes and a state of 1024: a form cookie of %d bytes", len(uri), len(p.form))
+		want := ""
+		if back {
+			want = uri + "?state=" + strings.Repeat("s", 1024)
+		}
+		if got := e.goesTo(p.press("sign_out")); got != want {
+			t.Errorf("address of %d bytes: returned to %d bytes, want %d", len(uri), len(got), len(want))
+		}
 	}
 }
 

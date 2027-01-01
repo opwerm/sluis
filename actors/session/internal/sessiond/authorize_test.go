@@ -4,6 +4,7 @@ package sessiond_test
 
 import (
 	"context"
+	"encoding/base64"
 	"net/http"
 	"strings"
 	"testing"
@@ -143,7 +144,7 @@ func TestAuthorizeRefusesWhatTheRFCsRefuse(t *testing.T) {
 		{"consent prompt", func(r *sessionv2alpha1.AuthorizeRequest) { r.Prompt = "consent" }, "consent_required", "prompt"},
 		{"select_account prompt", func(r *sessionv2alpha1.AuthorizeRequest) { r.Prompt = "select_account" }, "account_selection_required", "prompt"},
 		{"max_age negative", func(r *sessionv2alpha1.AuthorizeRequest) { r.MaxAge = "-5" }, "invalid_request", "request"},
-		{"state over the bound", func(r *sessionv2alpha1.AuthorizeRequest) { r.State = strings.Repeat("a", 257) }, "invalid_request", "request"},
+		{"state over the bound", func(r *sessionv2alpha1.AuthorizeRequest) { r.State = strings.Repeat("a", 1025) }, "invalid_request", "request"},
 		{"nonce over the bound", func(r *sessionv2alpha1.AuthorizeRequest) { r.Nonce = strings.Repeat("a", 257) }, "invalid_request", "request"},
 		{"max_age not a number", func(r *sessionv2alpha1.AuthorizeRequest) { r.MaxAge = "soon" }, "invalid_request", "request"},
 	}
@@ -591,15 +592,12 @@ func TestAuthorizeNeedsATenant(t *testing.T) {
 	}
 }
 
-// Sluis never sets a sign-in cookie larger than 4 KiB. Every value that goes into the sealed pending sign-in is set to
-// its largest: the client's id, the tenant and the upstream's name at the 128 bytes of an address part, the redirect_uri,
-// state and nonce at their bounds, the scope at all three scopes served, the challenge at its length and max_age at
-// the largest whole number. The cookie of that request fits in 4096 bytes with room to spare, which is why the guard in
-// Authorize ("the request is too large") is unreachable with today's bounds. It stays as defence, and a change to a
-// bound or to the pending sign-in that breaks this test is what the guard would have caught.
-//
-// verifies: REQ-SESS-050
-func TestAuthorizeNeverSetsACookieLargerThan4KiB(t *testing.T) {
+// largestRequest is a request with every value that goes into the sealed pending sign-in at its largest, but for the state of
+// stateLen bytes: the client's id, the tenant and the upstream's name at the 128 bytes of an address part, the redirect_uri and
+// the nonce at their bounds, the scope at all three scopes served, the challenge at its length and max_age at the largest
+// whole number.
+func largestRequest(t *testing.T, stateLen int) (*env, authorizeParams) {
+	t.Helper()
 	const part = 128 // the longest part of an address (store-api.md, "Address encoding")
 	longClient := strings.Repeat("c", part)
 	long := "https://app.example.com/" + strings.Repeat("p", 1000)
@@ -621,26 +619,137 @@ func TestAuthorizeNeverSetsACookieLargerThan4KiB(t *testing.T) {
 	p.req.ClientId = longClient
 	p.req.RedirectUri = long
 	p.req.Resource = []string{longResource}
-	p.req.State, p.req.Nonce = strings.Repeat("s", 256), strings.Repeat("n", 256)
+	p.req.State, p.req.Nonce = strings.Repeat("s", stateLen), strings.Repeat("n", 256)
 	p.req.Scope = "openid profile email"
 	p.req.MaxAge = "2147483647"
 	p.req.AcrValues = strings.TrimSpace(strings.Repeat(strings.Repeat("a", 31)+" ", 8)) // 8 values, 255 bytes
+	return e, p
+}
+
+// Sluis never sets a sign-in cookie larger than 4 KiB. With every field at its bound, the state's 1024 bytes included, the
+// sealed pending sign-in would be larger, and the request is refused to the client's redirect_uri: no cookie that the
+// callback could not read is ever set. With a state of 256 bytes the rest at its bound is served.
+//
+// verifies: REQ-SESS-050, REQ-SESS-076
+func TestAuthorizeNeverSetsACookieLargerThan4KiB(t *testing.T) {
+	e, p := largestRequest(t, 1024)
 	r := e.authorize(p.req)
+	to := location(t, r)
+	if !strings.HasPrefix(to.String(), p.req.RedirectUri+"?") || to.Query().Get("error") != "invalid_request" ||
+		to.Query().Get("state") != p.req.State {
+		t.Fatalf("redirect = %.120s...", to.String())
+	}
+	if v := cookieValue(t, r); v != "" {
+		t.Fatalf("a sign-in cookie of %d bytes was set", len(v))
+	}
+	if recs := e.records(); recs[len(recs)-1]["status_code"] != "request" {
+		t.Errorf("status_code = %v", recs[len(recs)-1]["status_code"])
+	}
+
+	e, p = largestRequest(t, 256)
+	r = e.authorize(p.req)
 	_ = location(t, r)
 	v := cookieValue(t, r)
 	if v == "" {
 		t.Fatalf("no cookie: %v", headerOf(r, "Set-Cookie"))
 	}
-	if len(v) > 4096 {
+	if len(sessiond.SigninCookie)+1+len(v) > 4096 {
 		t.Fatalf("a sign-in cookie of %d bytes", len(v))
 	}
-	t.Logf("the largest sign-in cookie is %d bytes of 4096", len(v))
+	t.Logf("with a state of 256 bytes and the rest at its bound the sign-in cookie is %d bytes of 4096", len(v))
 	// And it opens: the callback accepts it, from an upstream that states one of the acr values asked for.
 	up := location(t, r)
 	upstreamSays(e, strp(strings.Repeat("a", 31)))
 	cb := e.callback(&sessionv2alpha1.CallbackRequest{Code: "c-1234567890", State: up.Query().Get("state"), Cookie: v})
 	if location(t, cb).Query().Get("code") == "" {
 		t.Fatal("the largest request did not complete")
+	}
+}
+
+// A browser keeps a cookie whose name and value are together at most 4096 bytes, so the name counts. With the other fields at
+// their bounds, states of 579 to 592 bytes give a value that would fit alone and a cookie that would not: they are refused.
+//
+// verifies: REQ-SESS-050
+func TestAuthorizeCountsTheCookieNameAtTheEdge(t *testing.T) {
+	served := 0
+	for stateLen := 570; stateLen <= 592; stateLen++ {
+		e, p := largestRequest(t, stateLen)
+		r := e.authorize(p.req)
+		to := location(t, r)
+		v := cookieValue(t, r)
+		switch {
+		case v == "":
+			if to.Query().Get("error") != "invalid_request" {
+				t.Fatalf("a state of %d bytes: no cookie and error %q", stateLen, to.Query().Get("error"))
+			}
+		case len(sessiond.SigninCookie)+1+len(v) > 4096:
+			t.Fatalf("a state of %d bytes: a cookie of %d bytes with its name", stateLen, len(sessiond.SigninCookie)+1+len(v))
+		case stateLen >= 579:
+			t.Fatalf("a state of %d bytes is served", stateLen)
+		default:
+			served++
+		}
+	}
+	if served == 0 {
+		t.Fatal("no state below the edge is served, so the edge is elsewhere")
+	}
+}
+
+// The state is returned to the client byte for byte up to 1024 bytes of printable ASCII, and one byte more is refused
+// without being reflected.
+//
+// verifies: REQ-SESS-076
+func TestAuthorizeReturnsAStateOf1024BytesUnchanged(t *testing.T) {
+	var printable strings.Builder
+	for i := 0; printable.Len() < 1024; i++ {
+		printable.WriteByte(byte(0x20 + i%95))
+	}
+	state := printable.String()
+	e := newEnv(t, nil)
+	p := newAuthorize()
+	p.req.State = state
+	r := e.authorize(p.req)
+	up := location(t, r)
+	cb := e.callback(&sessionv2alpha1.CallbackRequest{Code: "c-1234567890", State: up.Query().Get("state"), Cookie: cookieValue(t, r)})
+	if q := location(t, cb).Query(); q.Get("state") != state || q.Get("code") == "" {
+		t.Fatalf("state of %d bytes came back as %d bytes", len(state), len(q.Get("state")))
+	}
+
+	e = newEnv(t, nil)
+	p.req.State = state + "x"
+	r = e.authorize(p.req)
+	if q := location(t, r).Query(); q.Get("error") != "invalid_request" || q.Has("state") {
+		t.Fatalf("a state of 1025 bytes: %v", q)
+	}
+	if v := cookieValue(t, r); v != "" {
+		t.Fatal("a sign-in cookie was set")
+	}
+}
+
+// A reverse proxy with an OpenID Connect sign-in of its own may put the address of the page into the state, as base64url of a
+// JSON object with a CSRF token and a flow id (Envoy's OAuth2 filter does). A page address of 650 bytes is served.
+//
+// verifies: REQ-SESS-076
+func TestAuthorizeServesAStateThatCarriesAPageAddress(t *testing.T) {
+	const redirect = "https://app.example.com/oauth2/callback"
+	page := "https://app.example.com/reports?filter=" + strings.Repeat("q", 650-len("https://app.example.com/reports?filter="))
+	raw := `{"url":"` + page + `","csrf_token":"` + strings.Repeat("0", 16) + "." + strings.Repeat("A", 44) +
+		`","flow_id":"` + strings.Repeat("f", 16) + `"}`
+	state := base64.RawURLEncoding.EncodeToString([]byte(raw))
+	e := newEnv(t, func(o *options) { o.client.Redirects = []string{redirect} })
+	p := newAuthorize()
+	p.req.RedirectUri, p.req.State, p.req.Nonce = redirect, state, strings.Repeat("n", 64)
+	p.req.Scope = "openid profile email"
+	r := e.authorize(p.req)
+	up := location(t, r)
+	v := cookieValue(t, r)
+	if len(page) != 650 || v == "" || len(sessiond.SigninCookie)+1+len(v) > 4096 {
+		t.Fatalf("page of %d bytes, state of %d bytes, cookie of %d bytes", len(page), len(state), len(v))
+	}
+	t.Logf("a state of %d bytes for a page address of %d bytes gives a sign-in cookie of %d bytes", len(state), len(page), len(v))
+	cb := e.callback(&sessionv2alpha1.CallbackRequest{Code: "c-1234567890", State: up.Query().Get("state"), Cookie: v})
+	if q := location(t, cb).Query(); q.Get("state") != state || q.Get("code") == "" {
+		t.Fatalf("redirect = %v", q.Get("error"))
 	}
 }
 
@@ -652,12 +761,14 @@ func TestAuthorizeTheLargestRequestFitsTheCookie(t *testing.T) {
 	e := newEnv(t, func(o *options) { o.client.Redirects = []string{long} })
 	p := newAuthorize()
 	p.req.RedirectUri = long
-	p.req.State, p.req.Nonce = strings.Repeat("s", 256), strings.Repeat("n", 256)
+	p.req.State, p.req.Nonce = strings.Repeat("s", 1024), strings.Repeat("n", 256)
 	p.req.Scope = "openid profile email"
 	r := e.authorize(p.req)
 	_ = location(t, r)
-	if v := cookieValue(t, r); v == "" || len(v) > 4096 {
+	if v := cookieValue(t, r); v == "" || len(sessiond.SigninCookie)+1+len(v) > 4096 {
 		t.Fatalf("cookie of %d bytes", len(v))
+	} else {
+		t.Logf("a state, a nonce and a redirect_uri at their bounds: %d bytes", len(v))
 	}
 	// And it opens: the callback accepts it.
 	up := location(t, r)
