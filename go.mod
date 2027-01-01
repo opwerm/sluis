@@ -5,21 +5,21 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	atoom.id/blob v0.44.0
-	atoom.id/blob/s3 v0.44.0
-	atoom.id/blocks/seal v0.44.0
-	atoom.id/common v0.44.0
-	atoom.id/destination v0.44.0
-	atoom.id/key v0.44.0
-	atoom.id/key/pair v0.44.0
-	atoom.id/key/pinrelease v0.44.0
-	atoom.id/key/slotplan v0.44.0
-	atoom.id/key/software v0.44.0
-	atoom.id/key/yubikeypiv v0.44.0
-	atoom.id/socket v0.44.0
-	atoom.id/source v0.44.0
-	atoom.id/store v0.44.0
-	atoom.id/transport v0.44.0
+	atoom.id/blob v0.45.0
+	atoom.id/blob/s3 v0.45.0
+	atoom.id/blocks/seal v0.45.0
+	atoom.id/common v0.45.0
+	atoom.id/destination v0.45.0
+	atoom.id/key v0.45.0
+	atoom.id/key/pair v0.45.0
+	atoom.id/key/pinrelease v0.45.0
+	atoom.id/key/slotplan v0.45.0
+	atoom.id/key/software v0.45.0
+	atoom.id/key/yubikeypiv v0.45.0
+	atoom.id/socket v0.45.0
+	atoom.id/source v0.45.0
+	atoom.id/store v0.45.0
+	atoom.id/transport v0.45.0
 	connectrpc.com/connect v1.21.1
 	filippo.io/torchwood v0.11.0
 	github.com/aws/aws-sdk-go-v2 v1.48.0
@@ -31,7 +31,7 @@ require (
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/transparency-dev/formats v0.1.1
-	github.com/truvity/audit/emitter v0.33.0
+	github.com/truvity/audit/emitter v0.34.0
 	github.com/truvity/mimic v0.0.0-20261224183659-64d366a9a6d3
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/mod v0.44.0
@@ -39,9 +39,9 @@ require (
 )
 
 require (
-	atoom.id/driver v0.44.0 // indirect
-	atoom.id/key/pivattest v0.44.0 // indirect
-	atoom.id/strictjson v0.44.0 // indirect
+	atoom.id/driver v0.45.0 // indirect
+	atoom.id/key/pivattest v0.45.0 // indirect
+	atoom.id/strictjson v0.45.0 // indirect
 	filippo.io/mldsa v0.0.0-20260215214346-43d0283efc3e // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.27 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.9 // indirect
@@ -69,8 +69,8 @@ require (
 	github.com/x448/float16 v0.8.4 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 )
 
 tool connectrpc.com/connect/cmd/protoc-gen-connect-go
