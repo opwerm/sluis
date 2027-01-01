@@ -331,6 +331,19 @@ A refusal tells a caller what to do, never why someone else may do more:
 - **On the console's host many refusals share a record.** What is refused there before a limit admitted it, such as a call without the version or from another site, an unknown path, a wrong method, or a call past its limit, costs its sender nothing. For each kind (route, status, reason and class of the method) the first ten in a minute have a record each. The rest make one record at the end of the minute, with their number in `suppressed` and the length of the window in `window_s`. A stop of `entry` writes that record too; a crash or a kill loses the numbers of the running minute. The answers are the same.
 - **A limiter that cannot read or write its bucket, or ask key@, fails closed:** 503 with the fixed body, and the reason `rate_store` or `rate_key` in the audit record.
 
+### What the outside socket takes
+
+The [edge connector's socket](/architecture/deployment/#the-edge-connector-reaches-a-unix-socket) has bounds beside the limits above. They are fixed, `RateBound` does not change them, and `entry` keeps them in memory, so a restart begins them again. The forwarder's socket has none of them. A source is an IPv4 address or an IPv6 /64.
+
+| Bound | On | Default | Reason in the audit record |
+|---|---|---|---|
+| Requests of a source | every path, before the route is looked for | 600 a minute; 2400 a minute for one IPv6 /48 | `rate_outside_address` |
+| Open requests of a source | every path | 16 at once | `open_outside_address` |
+| Routes with no limit of their own | `/callback`, `/revoke` and `/userinfo`, which are one limit, for each source | 60 a minute; 240 a minute for one IPv6 /48 | `rate_outside_route_address` |
+| Calls that go on to an actor | every route that calls one, all sources together | 2 a second, and 20 at once | `rate_outside_total` |
+
+A request past a bound is answered 429 with `Retry-After`, and its audit record is shared with the others of its kind. The public documents (`/jwks` and discovery) call no actor and are not in the total ([REQ-SEC-059](/requirements/sec/#REQ-SEC-059), [REQ-SEC-060](/requirements/sec/#REQ-SEC-060)).
+
 ### OAuth and OpenID Connect endpoints
 
 These endpoints answer in the error format of their standard, as clients implement it ([principle 5](/principles/#5-open-standards-as-their-consumers-implement-them)):

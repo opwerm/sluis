@@ -587,41 +587,158 @@ const SOURCE_RATE: Rate = Rate {
     limit: 600,
     window: Duration::from_secs(60),
 };
+/// The same for the sources of one IPv6 /48 together.
+const SOURCE_WIDE_RATE: Rate = Rate {
+    limit: 2400,
+    window: Duration::from_secs(60),
+};
+/// What one source may send to the routes of that socket that have no limit of their own and call an actor, which are one
+/// limit: `/callback`, `/revoke` and `/userinfo`.
+const DIRECT_RATE: Rate = Rate {
+    limit: 60,
+    window: Duration::from_secs(60),
+};
+/// The same for the sources of one IPv6 /48 together.
+const DIRECT_WIDE_RATE: Rate = Rate {
+    limit: 240,
+    window: Duration::from_secs(60),
+};
+/// What everything that the socket passes on to an actor may be, whoever sends it: two calls a second, and twenty at once. A
+/// call at `/token` can make two signatures, so this stays below what signs the tokens of a node and leaves the larger part
+/// to the forwarder's socket.
+const TOTAL_RATE: Rate = Rate {
+    limit: 20,
+    window: Duration::from_secs(10),
+};
+/// The requests of one source that are open at once.
+const OPEN_MAX: u32 = 16;
 /// The most sources that are counted at once.
 const SOURCES_MAX: usize = 4096;
 
-/// The count per source of the edge connector's socket, in the memory of this process. An IPv6 source is its /64.
+/// The counts of the edge connector's socket, in the memory of this process. A source is an address, and for IPv6 its /64.
 #[derive(Default)]
-pub(crate) struct Sources(StdMutex<HashMap<Vec<u8>, Level>>);
+pub(crate) struct Sources(StdMutex<Held>);
+
+type Buckets = HashMap<Vec<u8>, Level>;
+
+#[derive(Default)]
+struct Held {
+    every: Buckets,
+    every_wide: Buckets,
+    direct: Buckets,
+    direct_wide: Buckets,
+    total: Option<Level>,
+    open: HashMap<Vec<u8>, u32>,
+}
+
+/// One open request of a source, until it is dropped.
+pub(crate) struct Open<'a> {
+    sources: &'a Sources,
+    source: Vec<u8>,
+}
+
+impl Drop for Open<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut held) = self.sources.0.lock()
+            && let Some(n) = held.open.get_mut(&self.source)
+        {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                held.open.remove(&self.source);
+            }
+        }
+    }
+}
 
 impl Sources {
-    /// Counts a request of the source that the headers name. With every place taken by a source that is still counted, a
-    /// further source is let through uncounted: the limits of the routes still bound it, and it is not refused for the others.
+    /// Counts a request of the source that the headers name, by its address and, for IPv6, by its /48 too.
     pub(crate) fn admit(&self, headers: &HeaderMap) -> bool {
-        let Some(source) = forwarded_address(headers) else {
-            return true;
-        };
-        self.admit_at(source, now_ms())
+        forwarded_address(headers).is_none_or(|source| self.admit_at(&source, now_ms()))
     }
 
-    fn admit_at(&self, source: Vec<u8>, now: i64) -> bool {
+    /// Counts a call that is to go on to an actor: for a `direct` route, one that has no limit of its own, against its source
+    /// first; then against what all sources share. The error is the reason for the audit record.
+    pub(crate) fn admit_call(&self, headers: &HeaderMap, direct: bool) -> Result<(), &'static str> {
+        self.call_at(forwarded_address(headers).as_deref(), direct, now_ms())
+    }
+
+    fn call_at(&self, source: Option<&[u8]>, direct: bool, now: i64) -> Result<(), &'static str> {
+        if direct && source.is_some_and(|s| !self.direct_at(s, now)) {
+            return Err("rate_outside_route_address");
+        }
+        if !self.total_at(now) {
+            return Err("rate_outside_total");
+        }
+        Ok(())
+    }
+
+    /// Takes a place for a request of the source that the headers name; `None` while it holds [`OPEN_MAX`].
+    pub(crate) fn open(&self, headers: &HeaderMap) -> Option<Open<'_>> {
+        let source = forwarded_address(headers)?;
+        let mut held = self.0.lock().ok()?;
+        let n = held.open.entry(source.clone()).or_insert(0);
+        if *n >= OPEN_MAX {
+            return None;
+        }
+        *n += 1;
+        Some(Open {
+            sources: self,
+            source,
+        })
+    }
+
+    fn admit_at(&self, source: &[u8], now: i64) -> bool {
         let Ok(mut held) = self.0.lock() else {
             return true;
         };
-        if held.len() >= SOURCES_MAX && !held.contains_key(&source) {
-            let full = u64::from(SOURCE_RATE.limit) * TOKEN;
-            held.retain(|_, l| refilled(Some(*l), SOURCE_RATE, now) < full);
-            if held.len() >= SOURCES_MAX {
-                return true;
-            }
-        }
-        match take(held.get(&source).copied(), SOURCE_RATE, now) {
+        count(&mut held.every, source, SOURCE_RATE, now)
+            && wide_of(source).is_none_or(|w| count(&mut held.every_wide, w, SOURCE_WIDE_RATE, now))
+    }
+
+    fn direct_at(&self, source: &[u8], now: i64) -> bool {
+        let Ok(mut held) = self.0.lock() else {
+            return true;
+        };
+        count(&mut held.direct, source, DIRECT_RATE, now)
+            && wide_of(source)
+                .is_none_or(|w| count(&mut held.direct_wide, w, DIRECT_WIDE_RATE, now))
+    }
+
+    fn total_at(&self, now: i64) -> bool {
+        let Ok(mut held) = self.0.lock() else {
+            return true;
+        };
+        match take(held.total, TOTAL_RATE, now) {
             Some(next) => {
-                held.insert(source, next);
+                held.total = Some(next);
                 true
             }
             None => false,
         }
+    }
+}
+
+/// The /48 of an IPv6 source: the tag byte and six bytes of the address. An IPv4 source has none.
+fn wide_of(source: &[u8]) -> Option<&[u8]> {
+    source.get(..7).filter(|_| source.first() == Some(&6))
+}
+
+/// Takes one token of the bucket of `key`. With every place taken by a key that is still counted, a further key is not
+/// counted here: the limits of the routes and the total bound it.
+fn count(buckets: &mut Buckets, key: &[u8], rate: Rate, now: i64) -> bool {
+    if buckets.len() >= SOURCES_MAX && !buckets.contains_key(key) {
+        let full = u64::from(rate.limit) * TOKEN;
+        buckets.retain(|_, l| refilled(Some(*l), rate, now) < full);
+        if buckets.len() >= SOURCES_MAX {
+            return true;
+        }
+    }
+    match take(buckets.get(key).copied(), rate, now) {
+        Some(next) => {
+            buckets.insert(key.to_vec(), next);
+            true
+        }
+        None => false,
     }
 }
 
@@ -881,14 +998,69 @@ mod tests {
         let sources = Sources::default();
         let of = |a: &str| forwarded_address(&headers(&[a])).unwrap();
         let first = of("203.0.113.9");
-        assert!((0..600).all(|_| sources.admit_at(first.clone(), 1_000)));
-        assert!(!sources.admit_at(first.clone(), 1_000));
-        assert!(sources.admit_at(of("203.0.113.10"), 1_000));
+        assert!((0..600).all(|_| sources.admit_at(&first, 1_000)));
+        assert!(!sources.admit_at(&first, 1_000));
+        assert!(sources.admit_at(&of("203.0.113.10"), 1_000));
         // A tenth of a second fills one request again.
-        assert!(sources.admit_at(first.clone(), 1_100));
-        assert!(!sources.admit_at(first, 1_100));
+        assert!(sources.admit_at(&first, 1_100));
+        assert!(!sources.admit_at(&first, 1_100));
         assert_eq!(of("2001:db8::1"), of("2001:db8::ffff:1"));
         assert_ne!(of("2001:db8::1"), of("2001:db8:0:1::1"));
+    }
+
+    #[test]
+    fn the_networks_of_one_48_share_a_larger_count() {
+        let sources = Sources::default();
+        let of = |n: u32| forwarded_address(&headers(&[&format!("2001:db8:1:{n:x}::1")])).unwrap();
+        // Four networks take their own 60 of /callback, /revoke and /userinfo; a fifth finds the 240 of the /48 used up.
+        for n in 0..4 {
+            assert!((0..60).all(|_| sources.direct_at(&of(n), 1_000)));
+            assert!(!sources.direct_at(&of(n), 1_000));
+        }
+        assert!(!sources.direct_at(&of(4), 1_000));
+        let other = forwarded_address(&headers(&["2001:db8:2::1"])).unwrap();
+        assert!(sources.direct_at(&other, 1_000));
+        // The same for everything that a source sends: 2400.
+        for n in 0..4 {
+            assert!((0..600).all(|_| sources.admit_at(&of(n), 1_000)));
+        }
+        assert!(!sources.admit_at(&of(4), 1_000));
+        assert!(sources.admit_at(&other, 1_000));
+    }
+
+    #[test]
+    fn what_goes_on_to_an_actor_has_one_count_and_a_source_has_its_open_requests() {
+        let sources = Sources::default();
+        assert!((0..20).all(|_| sources.total_at(1_000)));
+        assert!(!sources.total_at(1_000));
+        // Half a second fills one call again.
+        assert!(sources.total_at(1_500));
+        assert!(!sources.total_at(1_500));
+
+        // Two calls a second stay within the total; the source meets the limit of the routes that have none of their own.
+        let sources = Sources::default();
+        let of = forwarded_address(&headers(&["203.0.113.9"])).unwrap();
+        let refused = (0..200)
+            .map(|i| (i, sources.call_at(Some(&of), true, i * 500)))
+            .find(|(_, r)| r.is_err());
+        let (at, why) = refused.unwrap();
+        assert!((100..140).contains(&at), "{at}");
+        assert_eq!(why, Err("rate_outside_route_address"));
+        assert_eq!(sources.call_at(Some(&of), false, at * 500), Ok(()));
+        let sources = Sources::default();
+        assert!((0..20).all(|_| sources.call_at(Some(&of), false, 0).is_ok()));
+        assert_eq!(
+            sources.call_at(Some(&of), false, 0),
+            Err("rate_outside_total")
+        );
+
+        let sources = Sources::default();
+        let first = headers(&["203.0.113.9"]);
+        let mut open: Vec<_> = (0..16).map(|_| sources.open(&first).unwrap()).collect();
+        assert!(sources.open(&first).is_none());
+        assert!(sources.open(&headers(&["203.0.113.10"])).is_some());
+        open.pop();
+        assert!(sources.open(&first).is_some());
     }
 
     #[test]
