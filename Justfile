@@ -1756,3 +1756,11 @@ local-console-smoke: console-install
 local-person-smoke:
     CGO_ENABLED=0 go build -o dist/local/person ./tests/e2e/person
     SSL_CERT_FILE=.cache/local/ca/ca.pem dist/local/person smoke
+
+# The outside address, against the outside variant of the local installation (`SLUIS_LOCAL_OUTSIDE=1 just local-up`
+# first; docs/contributing/local-harness.md): alice signs in through a stand-in for the tunnel's connector and the client
+# refreshes there while home works, every path of home is outside a path that does not exist, the address header is the
+# connector's, and a client's limit used up outside leaves home working. The job `smokes` of CI runs it last.
+local-outside-smoke:
+    CGO_ENABLED=0 go build -o dist/local/person ./tests/e2e/person
+    SSL_CERT_FILE=.cache/local/ca/ca.pem dist/local/person outside
