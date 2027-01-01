@@ -3,7 +3,7 @@
 
 use audit_emitter::{Activity, Row};
 
-/// The actions of sluis (108).
+/// The actions of sluis (109).
 pub(crate) static ROWS: &[Row] = &[
     Row {
         name: "key.start",
