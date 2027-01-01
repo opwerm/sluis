@@ -241,14 +241,20 @@ func releaseCovered(newest, version string) bool {
 	return audit.ValidRelease(version) && semver.Compare("v"+version, newest) <= 0
 }
 
-// schemaPath is the path of the member that failed its schema, as a dotted path, or "record" when it is not a plain one.
+// schemaPath is the path of the member that failed its schema, as the validator gives it, or "record" when it is not of
+// that form: dotted plain names and positions in lists, and perhaps a last part "*" for the first member whose name the
+// schema leaves free.
 func schemaPath(err error) string {
 	var se *audit.SchemaError
 	if !errors.As(err, &se) {
 		return "record"
 	}
-	p := strings.ReplaceAll(strings.TrimPrefix(se.Path, "/"), "/", ".")
-	if p == "" || len(p) > 128 || strings.Trim(p, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") != "" {
+	p := se.Path
+	plain, free := strings.CutSuffix(p, "*")
+	if free && plain != "" && !strings.HasSuffix(plain, ".") {
+		return "record"
+	}
+	if p == "" || len(p) > 128 || strings.Trim(plain, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") != "" {
 		return "record"
 	}
 	return p
