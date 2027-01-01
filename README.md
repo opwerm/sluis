@@ -8,7 +8,7 @@ sluis is an open-source identity and access broker. People, programs and AI agen
 
 Version 1 is in service. It lives on the `master` branch of [truvity/sluis](https://github.com/truvity/sluis).
 
-Version 2 is in test, with test data only. It is the line on the `main` branch of this repository, and its latest release is the alpha [`v0.1.0-alpha.1`](https://github.com/opwerm/sluis/releases/tag/v0.1.0-alpha.1) of 2026-12-25. The first goal is one self-hosted installation that runs on v2 instead of v1; the [roadmap](https://sluis.id/roadmap/) shows the stages.
+Version 2 is in test, with test data only. It is the line on the `main` branch of this repository, and its latest release is the alpha [`v0.1.0-alpha.2`](https://github.com/opwerm/sluis/releases/tag/v0.1.0-alpha.2) of 2027-01-01. The first goal is one self-hosted installation that runs on v2 instead of v1; the [roadmap](https://sluis.id/roadmap/) shows what is built and what comes next. Nothing of v2 is ready for real use before real keys are on the boards, which is step 4 there.
 
 ## Code, problems and releases
 

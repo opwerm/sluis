@@ -1,19 +1,20 @@
 ---
-// The stages in which v2 is delivered, as a strip on the home page, with "being built" on the current one.
-// The names and their states are those of the table in docs/roadmap.md, "Delivery order"; a change there is
-// made here in the same pull request. The finished stages share one card, and so do the last two.
+// The order in which v2 is delivered, as a strip on the home page, with "being built" on the current part.
+// It follows the tables of docs/roadmap.md, "Delivery order"; a change there is made here in the same pull
+// request. The stages that are behind share one card, and so do some of the steps.
 // The class names ("phases") are those of home.css.
 const href = '/roadmap/#delivery-order';
+const next = '/roadmap/#what-comes-next';
 const milestones = [
-  { name: 'Platform, sign-in, operator access, secrets and recovery', note: 'stages 1 to 4, done', href },
-  { name: 'Web apps and MCP', note: 'stage 5', href, now: true },
-  { name: 'Console and controllers', note: 'stage 6', href },
-  { name: 'Production boards', note: 'stage 7', href },
-  { name: 'Public endpoints, cutover from v1', note: 'stages 8 and 9', href },
+  { name: 'Platform, sign-in, operator access, secrets and recovery, web apps and MCP', note: 'stages 1 to 5', href },
+  { name: 'A trial, three boards together, release 0.1.0', note: 'steps 1 to 3', href: next, now: true },
+  { name: 'Real keys on the boards', note: 'step 4', href: next },
+  { name: 'The move from version 1', note: 'step 5', href: next },
+  { name: 'Secrets and certificates, AWS Lambda, Kubernetes', note: 'steps 6 to 8', href: next },
 ];
 ---
 
-<nav class="phases" aria-label="The stages of v2">
+<nav class="phases" aria-label="The order of work on v2">
   <ol>
     {milestones.map((p) => (
       <li class:list={[{ now: p.now }]} aria-current={p.now ? 'step' : undefined}>
