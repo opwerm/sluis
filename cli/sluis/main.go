@@ -57,6 +57,10 @@ type app struct {
 	confirmEvery time.Duration
 	// host is what `doctor` reads of the machine; nil is the real one.
 	host *host
+	// stateRoot is where the units keep their state, and askBackup asks exporter@ of a boundary for a run; both are seams of the tests,
+	// and empty and nil are the real ones.
+	stateRoot string
+	askBackup func(ctx context.Context, boundary string) error
 	// lockWait is how long a command waits for the lock of a sign-in; zero is the default.
 	lockWait time.Duration
 }

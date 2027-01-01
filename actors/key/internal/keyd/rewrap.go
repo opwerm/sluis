@@ -935,6 +935,10 @@ type wrapCount struct {
 	leftover  int // the data keys that have one
 	unproved  int // those of them with one that this node never removes: it is not listed itself, or the wrap does not fit its address
 	otherForm int // the wraps of a form that this release does not open
+	// evidence are the data keys of the purpose `evidence` with an item of the key, evidenceUndated those of them that do not say when
+	// they were made, and evidenceNewest the latest time by which each of the others was there.
+	evidence, evidenceUndated int
+	evidenceNewest            time.Time
 	// alone is, for each listed node that is not withdrawn, the data keys that no other listed recipient could open if that node left the plan
 	// now (loses).
 	alone map[string]int
@@ -949,6 +953,17 @@ func (s *Server) warnOtherForm(items []wrapItem) {
 	if _, dup := s.reported.LoadOrStore("other-form", struct{}{}); !dup {
 		slog.Warn("the store has data key wraps of a form that this release does not open, which an older release made: they stay as they are, and `sluis key check --wraps` counts them")
 	}
+}
+
+// madeBy is a time by which the data key was there: the earliest that its item or one of its wraps says and that is to be believed.
+// A wrap is made at or after its key, so this is never before the key was.
+func (s *Server) madeBy(k *keyItems) (first time.Time, ok bool) {
+	for _, it := range append([]wrapItem{k.key}, k.all()...) {
+		if t, believed := s.believable(it.Wrap.GetMadeAt()); believed && (!ok || t.Before(first)) {
+			first, ok = t, true
+		}
+	}
+	return first, ok
 }
 
 // countWraps looks at the wraps of every tenant. left is the list without the withdrawn nodes, and own the label of this node's pair. It
@@ -980,6 +995,14 @@ func (s *Server) countWraps(ctx context.Context, list, left wrapList, own string
 				}
 			}
 			n.otherForm += other
+			if ref.purpose == "evidence" && got.made() {
+				n.evidence++
+				if made, ok := s.madeBy(got); !ok {
+					n.evidenceUndated++
+				} else if made.After(n.evidenceNewest) {
+					n.evidenceNewest = made
+				}
+			}
 			if !left.complete(ref, got) {
 				n.lacking++
 				if other > 0 && other == len(items) {

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -314,6 +315,12 @@ func (s *Server) checkRecipients(ctx context.Context, plan *configv2alpha1.KeyPl
 	}
 	_, _ = fmt.Fprintf(out, "data keys: %d\n", n.keys)
 	_, _ = fmt.Fprintf(out, "data keys without a wrap for a listed recipient: %d\n", n.lacking)
+	// Not a failure: `boards-key-check` holds the newest time against the backups that the boards record.
+	_, _ = fmt.Fprintf(out, "evidence data keys: %d\n", n.evidence)
+	_, _ = fmt.Fprintf(out, "evidence data keys that do not say when they were made: %d\n", n.evidenceUndated)
+	if !n.evidenceNewest.IsZero() {
+		_, _ = fmt.Fprintf(out, "newest evidence data key made at: %d (%s)\n", n.evidenceNewest.Unix(), n.evidenceNewest.UTC().Format(time.RFC3339))
+	}
 	if n.lacking > 0 {
 		err := fmt.Errorf("the wrap set is incomplete: %d data keys have no wrap for a listed recipient", n.lacking)
 		if n.closed > 0 {

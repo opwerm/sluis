@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"testing"
@@ -20,6 +21,7 @@ type testApp struct {
 func newTestApp(t *testing.T) *testApp {
 	t.Helper()
 	ta := &testApp{out: &bytes.Buffer{}, err: &bytes.Buffer{}, cache: t.TempDir()}
+	cacheRoot := t.TempDir()
 	env := map[string]string{"XDG_CONFIG_HOME": ta.cache}
 	ta.app = &app{
 		stdout:      ta.out,
@@ -29,6 +31,9 @@ func newTestApp(t *testing.T) *testApp {
 		openBrowser: func(string) error { return nil },
 		now:         time.Now,
 		secretFd:    func(int) io.Reader { return nil },
+		// No test reaches the state or the exporter of the machine that runs it.
+		stateRoot: cacheRoot,
+		askBackup: func(context.Context, string) error { return errors.New("no exporter in a test") },
 	}
 	return ta
 }

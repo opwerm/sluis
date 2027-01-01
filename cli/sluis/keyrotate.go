@@ -41,6 +41,8 @@ type rotateOut struct {
 	Far uint32 `json:"far,omitempty"`
 	// Undated is true when the generation does not say when it was made, so that no retirement can count its wait from it.
 	Undated bool `json:"undated,omitempty"`
+	// Backup says, of an evidence key, whether a backup that holds the new generation is recorded.
+	Backup *backupOut `json:"backup,omitempty"`
 }
 
 // maxLeast is the highest number that least_generations takes: key@ and store@ refuse a KeyPlan with a higher one (signed-config.md).
@@ -81,14 +83,10 @@ var olderByPurpose = map[string]string{
 	"evidence": "what is recorded stays under the generation that sealed it, and an older generation of this key is never taken away",
 }
 
-// backupNow opens what comes next after a rotation of an evidence key: what is recorded from then on is sealed under a key that an
-// older archive does not have.
-const backupNow = "Take a backup now and verify it: an older archive cannot be restored together with the audit log. "
-
-// whatNext is the end of the text of a rotation that is finished.
+// whatNext is the end of the text of a rotation that is finished; of an evidence key it opens with what became of the backup.
 func (o *rotateOut) whatNext() string {
-	if o.Purpose == "evidence" {
-		return backupNow + o.next()
+	if o.Backup != nil {
+		return o.Backup.Says + "\n" + o.next()
 	}
 	return o.next()
 }
@@ -248,6 +246,10 @@ func (a *app) rotateStoreKey(ctx context.Context, socket string, req *keyv2alpha
 	o := &rotateOut{Store: req.GetStore(), ProgramKey: req.GetProgramKey(), Purpose: req.GetPurpose(), Tenant: req.GetTenant(), Generation: r.Msg.GetGeneration(), Already: r.Msg.GetAlready(), Audited: r.Msg.GetAudited(),
 		Finished: r.Msg.GetFinished(), Above: r.Msg.GetAbove(), Far: r.Msg.GetFar(), Undated: r.Msg.GetUndated()}
 	res.Rotate = o
+	if o.Purpose == "evidence" {
+		// A new generation is there, whether the rotation is finished or not.
+		o.Backup = a.rotationBackup(ctx)
+	}
 	far := o.sayFar(a.boundary)
 	state := "is made"
 	if o.Already {
@@ -264,8 +266,7 @@ func (a *app) rotateStoreKey(ctx context.Context, socket string, req *keyv2alpha
 			says += ". key@ could also not make the audit fact durable"
 		}
 		if o.Purpose == "evidence" {
-			// A new generation is there, so the advice holds although the rotation is not finished.
-			says += ".\n" + backupNow[:len(backupNow)-1] // without the trailing space
+			says += ".\n" + o.Backup.Says
 		}
 		if far != "" {
 			says += "\n" + far

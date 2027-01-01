@@ -578,6 +578,49 @@ pending_has_other() { # board...
 	return 1
 }
 
+# A data key of the purpose `evidence` that no backup holds is lost with the nodes, and so are the entries sealed under it. After the
+# check of every board, boards-key-check holds the newest time that the checks gave against the newest backup that a board records
+# (the store is shared, the record of exporter@ is each board's own). It warns, and leaves the exit status as the checks set it.
+ev_said=0 ev_keys=0 ev_undated=0 ev_newest=0 ev_backup=0 ev_unread=""
+# evidence_note takes what one board's check printed, and reads that board's record of its last backup.
+evidence_note() { # board output
+	local b=$1 out=$2 n state at
+	n=$(printf '%s\n' "$out" | sed -n 's/^evidence data keys: \([0-9]*\)$/\1/p' | head -1)
+	if [ -n "$n" ]; then
+		ev_said=1
+		[ "$n" -le "$ev_keys" ] || ev_keys=$n
+		n=$(printf '%s\n' "$out" | sed -n 's/^evidence data keys that do not say when they were made: \([0-9]*\)$/\1/p' | head -1)
+		[ "${n:-0}" -le "$ev_undated" ] || ev_undated=$n
+		n=$(printf '%s\n' "$out" | sed -n 's/^newest evidence data key made at: \([0-9]*\) .*/\1/p' | head -1)
+		[ "${n:-0}" -le "$ev_newest" ] || ev_newest=$n
+	fi
+	# An archive that is still pending is not finished: it has no fact in the audit log yet.
+	if state=$(board_ssh_n "$b" "sudo -n sh -c 'f=/var/lib/sluis-state/dev/exporter/job-state.json; [ ! -e \"\$f\" ] || cat \"\$f\"'") &&
+		at=$(printf '%s' "$state" | jq -r 'if .last and (.pending.path? != .last.path) then .last.at else 0 end'); then
+		[ "${at:-0}" -le "$ev_backup" ] || ev_backup=$at
+	else
+		ev_unread="$ev_unread $b"
+	fi
+}
+# evidence_report says what the notes add up to.
+evidence_report() {
+	local w="WARNING evidence-key-not-backed-up:" unread=""
+	[ -z "$ev_unread" ] || unread=" The backup record was not read on:$ev_unread."
+	if [ "$ev_said" = 0 ]; then
+		echo "$w whether a backup holds the evidence data keys cannot be told: no board's key@ check named them (update key@).$unread" >&2
+	elif [ "$ev_keys" = 0 ]; then
+		return 0
+	elif [ "$ev_newest" -ge "$ev_backup" ] && [ "$ev_newest" != 0 ]; then
+		echo "$w no board looked at records a finished backup that began after the newest evidence data key was made: entries sealed under it cannot be opened again after all nodes are lost. Ask for a backup (systemctl kill -s SIGUSR1 sluis-exporter@dev.service on a board) and run this again.$unread" >&2
+	elif [ "$ev_backup" = 0 ]; then
+		echo "$w there are evidence data keys, and no board looked at records a finished backup: entries sealed under them cannot be opened again after all nodes are lost.$unread" >&2
+	elif [ "$ev_undated" != 0 ]; then
+		echo "$w whether a backup holds $ev_undated evidence data keys cannot be told: they do not say when they were made.$unread" >&2
+	else
+		echo "evidence data keys: a finished backup that began after the newest one was made is recorded on a board; that it opens was not checked.$unread"
+	fi
+}
+
 # key_check runs the `check` command of key@ on a board with the flags of its unit, as local.sh does (never from the
 # journal, which can hold the id of a key that was purged). It prints what check printed and exits with its status.
 # With `--wraps` the check also counts, over every tenant, the data keys that lack a wrap, and fails while there are any.
@@ -815,6 +858,7 @@ recipients | check)
 				printf '%s\n' "$out"
 				echo "board $b: key@'s check failed (a listed recipient has no key, a data key lacks a wrap, or key@ is not running)" >&2
 				rc=1
+				evidence_note "$b" "$out"
 				continue
 			fi
 			printf '%s\n' "$out"
@@ -833,7 +877,9 @@ recipients | check)
 				echo "board $b: its pair is not in the KeyPlan yet" >&2
 				rc=1
 			fi
+			evidence_note "$b" "$out"
 		done
+		evidence_report
 		exit "$rc"
 	fi
 	switched=${SLUIS_BOARDS_RECIPIENTS_SWITCHED:-}
