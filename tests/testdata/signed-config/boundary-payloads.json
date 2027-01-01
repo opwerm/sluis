@@ -72,6 +72,26 @@
    "refused_path": "console_client"
   },
   {
+   "name": "the edge that stands before the installation",
+   "payload": "default:\n  name: dev\n  kind: environment\n  level: L2\n  environment: production\n  issuer: https://sluis.example.test\n  edge: cloudflare\n",
+   "read": {
+    "name": "dev",
+    "kind": "environment",
+    "level": "L2",
+    "environment": "production",
+    "issuer": "https://sluis.example.test",
+    "uid_block": 0,
+    "default_tenant": "",
+    "edge": "cloudflare",
+    "declared_kinds": []
+   }
+  },
+  {
+   "name": "an edge that sluis does not know",
+   "payload": "default:\n  name: dev\n  kind: environment\n  level: L2\n  environment: production\n  issuer: https://sluis.example.test\n  edge: nginx\n",
+   "refused_path": "edge"
+  },
+  {
    "name": "the trust domain of the workloads",
    "payload": "default:\n  name: dev\n  kind: environment\n  level: L2\n  environment: production\n  issuer: https://sluis.example.test\n  trust_domain: example.test\n",
    "read": {

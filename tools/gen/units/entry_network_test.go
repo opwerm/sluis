@@ -53,6 +53,7 @@ func TestEntryHasNoNetworkButItsListenerAndTheCallsOfItsRegistryRow(t *testing.T
 	allowed := map[string]bool{
 		"sluis-drv-writer-spool-%i":  true, // audit-emit
 		"sluis-harness-forwarder-%i": true, // the group of the listener's socket
+		"sluis-edge-connector-%i":    true, // the group of the identity front's second listener (ADR 0061)
 	}
 	for _, a := range registry.Actors() {
 		if a.Family != "platform" && a.Name != "entry" && registry.MayCall("entry", a.Name) {
@@ -123,6 +124,9 @@ func TestEntryHasNoNetworkButItsListenerAndTheCallsOfItsRegistryRow(t *testing.T
 		// The sockets it can reach are the groups it joins.
 		groups := strings.Fields(one("SupplementaryGroups"))
 		for _, g := range groups {
+			if g == "sluis-edge-connector-%i" && tc.extra != nil {
+				t.Errorf("%s joins %s: only the identity front has the edge's listener", tc.unit, g)
+			}
 			if g == consoleGroup && !slices.Contains(tc.extra, g) {
 				t.Errorf("%s joins %s: only the console front calls the console", tc.unit, g)
 			} else if !allowed[g] && !slices.Contains(tc.extra, g) {

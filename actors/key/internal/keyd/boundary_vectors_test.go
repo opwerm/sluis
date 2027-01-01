@@ -39,6 +39,7 @@ func TestBoundaryPayloadVectors(t *testing.T) {
 				DeclaredKinds []string `json:"declared_kinds"`
 				ACRValues     []string `json:"acr_values_supported"`
 				TokenCert     bool     `json:"token_certificate"`
+				Edge          string   `json:"edge"`
 			} `json:"read"`
 		} `json:"cases"`
 	}
@@ -83,6 +84,9 @@ func TestBoundaryPayloadVectors(t *testing.T) {
 			if b.GetTokenCertificate() != w.TokenCert {
 				t.Errorf("token_certificate = %v, want %v", b.GetTokenCertificate(), w.TokenCert)
 			}
+			if b.GetEdge() != w.Edge {
+				t.Errorf("edge = %q, want %q", b.GetEdge(), w.Edge)
+			}
 			if !slices.Equal(b.GetDeclaredKinds(), w.DeclaredKinds) && (len(b.GetDeclaredKinds()) != 0 || len(w.DeclaredKinds) != 0) {
 				t.Errorf("declared_kinds = %v, want %v", b.GetDeclaredKinds(), w.DeclaredKinds)
 			}
@@ -108,6 +112,7 @@ func TestKeyReadsEveryFieldOfABoundary(t *testing.T) {
   token_certificate: true
   agent_sessions_per_client: 20
   trust_domain: example.test
+  edge: cloudflare
 `
 	b, err := decodeBoundary([]byte(doc))
 	if err != nil {

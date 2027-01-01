@@ -2,7 +2,8 @@
 //! "Listeners").
 //!
 //! A forwarder (the edge connector, or the harness's reverse proxy) ends TLS and passes each
-//! request to `entry`'s Unix socket. `entry` parses it against the closed parameter lists of the
+//! request to `entry`'s Unix socket. Behind a declared edge the connector has a socket of its own,
+//! which serves only the routes that may be reached from the internet (`routes.rs`, ADR 0061). `entry` parses it against the closed parameter lists of the
 //! contracts, refuses anything unknown with one fixed answer per status, and calls the actor that
 //! owns the step through its typed client: `session` for `/authorize`, `/callback` and the code and
 //! refresh grants of `/token`, `exchange` for the token-exchange grant (PLAN.md D-10), `kv` for the calls of `KvService`
@@ -37,4 +38,4 @@ mod sessions;
 pub use routes::Front;
 #[cfg(feature = "test-identities")]
 pub use serve::serve_with;
-pub use serve::{Config, Sockets, check_console, serve};
+pub use serve::{Config, Outside, Sockets, check_console, serve};

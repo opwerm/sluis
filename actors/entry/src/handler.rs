@@ -37,11 +37,13 @@ use crate::bundle::{Bundle, File};
 use crate::console;
 use crate::discovery::Source;
 use crate::kv;
-use crate::limit::{Limit, Limiter, client_of, client_of_assertion, forwarded_ip};
+use crate::limit::{
+    Limit, Limiter, client_of, client_of_assertion, forwarded_ip, take_edge_address,
+};
 use crate::params::{Bad, FORM_MAX, Params, QUERY_MAX};
 use crate::refusals::{Refusal, Refusals};
 use crate::refuse::{self, Form, Refuse};
-use crate::routes::{self, Front, Route, discovery_suffix, target_of};
+use crate::routes::{self, Front, Route, Socket, discovery_suffix, target_of};
 use crate::search;
 use crate::sessions;
 
@@ -113,7 +115,12 @@ pub(crate) struct State {
 }
 
 impl State {
-    /// A connection from a uid that is not the forwarder's was dropped: audit the refusal.
+    /// Whether the `Boundary` declares the edge that has a socket of its own (ADR 0061).
+    pub(crate) async fn edge_is_cloudflare(&self) -> Result<bool, Refuse> {
+        Ok(self.docs.edge().await? == "cloudflare")
+    }
+
+    /// A connection from a uid that the socket does not admit was dropped: audit the refusal.
     pub(crate) async fn refuse_peer(&self, peer: &str) {
         self.audit
             .request(Request {
@@ -135,7 +142,8 @@ impl State {
         for (r, n) in self.refusals.end() {
             self.audit
                 .request(Request {
-                    caller: crate::serve::FORWARDER,
+                    // Only the console front shares records, and it has the forwarder's socket alone.
+                    caller: Socket::Forwarder.caller(),
                     route: r.route,
                     method: &r.method,
                     status: r.status,
@@ -207,14 +215,22 @@ enum Done {
     File(File),
 }
 
-/// Handles one request: the correlation id, the route, the audit record, the security headers.
-pub(crate) async fn handle(state: &State, req: http::Request<Incoming>) -> Reply {
+/// Handles one request of `socket`: the correlation id, the route, the audit record, the security headers.
+pub(crate) async fn handle(
+    state: &State,
+    socket: Socket,
+    mut req: http::Request<Incoming>,
+) -> Reply {
+    // Before anything reads an address: on the outside socket it is the edge's word and nobody else's.
+    if socket == Socket::Outside {
+        take_edge_address(req.headers_mut());
+    }
     // contracts.md "Every call": entry makes the id and a client cannot choose it.
     let id = crate::ids::new_correlation_id();
     let method = req.method().clone();
     correlation::scope(Some(id.clone()), async {
         let mut trace = Trace::default();
-        let outcome = tokio::time::timeout(REQUEST, route(state, req, &mut trace))
+        let outcome = tokio::time::timeout(REQUEST, route(state, socket, req, &mut trace))
             .await
             .unwrap_or(Err(Refuse::new(504, "request_timeout")));
         let (reply, status, reason, relax) = match outcome.and_then(finish) {
@@ -253,9 +269,9 @@ pub(crate) async fn handle(state: &State, req: http::Request<Incoming>) -> Reply
             state
                 .audit
                 .request(Request {
-                    // Only the forwarder is served: it is what `entry` can say of where a request came from. The address of the
+                    // Each socket serves one peer: it is what `entry` can say of where a request came from. The address of the
                     // person behind it is personal data, and arrives only in a header that the caller writes.
-                    caller: crate::serve::FORWARDER,
+                    caller: socket.caller(),
                     route,
                     method: &method,
                     status,
@@ -426,14 +442,15 @@ fn no_body(body: &Incoming) -> Result<(), Refuse> {
 
 async fn route(
     state: &State,
+    socket: Socket,
     req: http::Request<Incoming>,
     trace: &mut Trace,
 ) -> Result<Done, Refuse> {
     let (parts, body) = req.into_parts();
     let query = parts.uri.query().unwrap_or("");
     let path = parts.uri.path();
-    // The table of routes says which paths there are (`routes::Route`); what each does is here.
-    let route = Route::find(state.front, path).ok_or(Refuse::new(404, "route"))?;
+    // The table of routes says which paths there are and which the socket serves (`routes::Route`); what each does is here.
+    let route = Route::find(socket, state.front, path).ok_or(Refuse::new(404, "route"))?;
     trace.route = route.row().name;
     match route {
         Route::Authorize => {
