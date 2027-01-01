@@ -8,6 +8,9 @@
 # The config is the local installation's (tests/installations/local/config) with the names of the boards' installation
 # in place of the local ones. A replacement that matches nothing fails, so the two cannot drift apart unseen.
 #
+# The AuditLog of the seed is a pattern: `boards.sh deploy` writes each board its own, with the board's node name in the id and
+# the origin, and a board that has a log keeps its name.
+#
 # The KeyPlan lists the pairs that may receive a wrap (ADR 0006, "Who may receive a wrap"). A board's pair is made at its
 # first start, so the list comes from the files $state/recipients and $state/pairs that `just boards-recipients` writes after
 # the first deploy (see deploy/boards/boards.sh). Without them the KeyPlan lists no board. The same run of `boards-recipients` writes

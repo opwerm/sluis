@@ -103,3 +103,16 @@ func TestSameWrapsComparesTheItemsOfTheDataKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditLogID(t *testing.T) {
+	const doc = `{"default":{"project":"sluis","logs":[{"kind":"usage","id":"main"},{"kind":"audit","id":"%s"}]}}`
+	id, err := auditLogID([]byte(strings.Replace(doc, "%s", "board-a", 1)))
+	if err != nil || id != "board-a" {
+		t.Fatalf("auditLogID = %q, %v", id, err)
+	}
+	for _, bad := range []string{strings.Replace(doc, "%s", "a/..", 1), strings.Replace(doc, "%s", "a;b", 1), `{"default":{"logs":[]}}`, `x`} {
+		if id, err := auditLogID([]byte(bad)); err == nil {
+			t.Errorf("auditLogID(%s) = %q, want an error", bad, id)
+		}
+	}
+}

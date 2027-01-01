@@ -64,6 +64,7 @@ func runStep(args []string) error {
 	kind := fs.String("kind", "", "the kind to read")
 	blob := fs.String("blob", "", "the directory of the log")
 	logOrigin := fs.String("project", "sluis", "the project of the log")
+	logID := fs.String("log-id", "main", "the id of the log")
 	decisionID := fs.String("decision-id", "", "the decision to look for")
 	socket := fs.String("socket", "", "the socket the jwks step reads /jwks from")
 	vhost := fs.String("host", "", "the Host header of the jwks step")
@@ -92,7 +93,7 @@ func runStep(args []string) error {
 	case "forget-passkeys":
 		out, err = forgetPasskeys(ctx, sk, *tenant)
 	case "audit-find":
-		out, err = auditFind(ctx, sk, *boundary, *blob, *logOrigin, *decisionID, *correlation)
+		out, err = auditFind(ctx, sk, *boundary, *blob, *logOrigin, *logID, *decisionID, *correlation)
 	default:
 		return fmt.Errorf("step: unknown step %q", name)
 	}
@@ -344,7 +345,7 @@ func (a auditOut) complete() bool {
 // the indexer an audit.index grant by a built-in permit, and key@ opens it for the indexer; the local config binds no
 // reader to audit.read, so the indexer is the one opener of evidence the installation allows), and reports the records of this run: those that carry the correlation
 // id of the client's calls, and the policy decision with its decision id.
-func auditFind(ctx context.Context, sk map[string]string, boundary, blob, project, decisionID, correlation string) (*auditOut, error) {
+func auditFind(ctx context.Context, sk map[string]string, boundary, blob, project, logID, decisionID, correlation string) (*auditOut, error) {
 	hc, url := rpc.Dial(sk["policy"])
 	pol := policyv2alpha1connect.NewPolicyServiceClient(hc, url, rpc.ClientOptions()...)
 	grants := &grantSource{now: time.Now, ask: func(ctx context.Context) ([]byte, error) {
@@ -367,7 +368,7 @@ func auditFind(ctx context.Context, sk map[string]string, boundary, blob, projec
 	hc, url = rpc.Dial(sk["key"])
 	kc := keyv2alpha1connect.NewKeyServiceClient(hc, url, rpc.ClientOptions()...)
 
-	out, err := scanLog(ctx, kc, grants, blob, project, decisionID, correlation)
+	out, err := scanLog(ctx, kc, grants, blob, project, logID, decisionID, correlation)
 	if err != nil {
 		return nil, err
 	}
@@ -447,7 +448,7 @@ func (s *scan) complete() bool {
 // the signer's call (PLAN.md §2, "M1": every step is audited).
 var wanted = []string{"policy.decide", "signer.sign", "key.sign"}
 
-func scanLog(ctx context.Context, kc keyv2alpha1connect.KeyServiceClient, grants *grantSource, blob, project, decisionID, correlation string) (*scan, error) {
+func scanLog(ctx context.Context, kc keyv2alpha1connect.KeyServiceClient, grants *grantSource, blob, project, logID, decisionID, correlation string) (*scan, error) {
 	s := &scan{out: &auditOut{}, has: map[string]bool{}}
 	head, err := readFile(filepath.Join(blob, "checkpoint"))
 	if err != nil {
@@ -497,10 +498,10 @@ func scanLog(ctx context.Context, kc keyv2alpha1connect.KeyServiceClient, grants
 		batch := records[max(0, end-openBatch):end]
 		items := make([]*keyv2alpha1.OpenItem, len(batch))
 		for i, r := range batch {
-			// The address is the one the writer sealed at (writerd.SealID): <project>/audit/main/<record id>.
+			// The address is the one the writer sealed at (writerd.SealID): <project>/audit/<log id>/<record id>.
 			items[i] = &keyv2alpha1.OpenItem{
 				Purpose:  "evidence",
-				Address:  &typev2alpha1.Address{Kind: "audit-entry", Tenant: r.tenant, Id: project + "/audit/main/" + r.uid},
+				Address:  &typev2alpha1.Address{Kind: "audit-entry", Tenant: r.tenant, Id: project + "/audit/" + logID + "/" + r.uid},
 				Envelope: r.env,
 			}
 		}

@@ -267,6 +267,183 @@ card_named() { # board
 	card_serial "$1" >/dev/null && card_reader "$1" >/dev/null
 }
 
+# The names of the audit logs (docs/runtimes/bare-metal.md, "The audit log of each board"). Each board writes a log of its own with a
+# key of its own, so each gets its own AuditLog: the id is the board's node name and the origin ends in it. A board that has a
+# log keeps its id and origin, whatever they are: a changed name is refused by the writer, or begins another log. The names that
+# were given are recorded in $state/log-names (board, id, origin; a line is never removed), so that a board that begins a new
+# log, such as the replacement of a broken one, does not get a name that was used.
+
+# log_name_script runs on a board, as root, with the board's AuditLog and the folder of its logs. It only reads.
+log_name_script() {
+	cat <<'SCRIPT'
+set -eu
+echo "node $(uname -n)"
+if [ -e "$1" ]; then echo "document $(base64 <"$1" | tr -d '\n')"; fi
+for d in "$2"/*; do
+	[ -d "$d" ] || continue
+	o=
+	if [ -e "$d/checkpoint" ]; then o=$(head -n 1 "$d/checkpoint"); fi
+	echo "log ${d##*/} $o"
+done
+echo end
+SCRIPT
+}
+
+declare -A log_id=() log_origin=() log_kept=()
+
+# log_name_used tells whether an id was given before, on record or to another board of this run.
+log_name_used() { # id
+	local b
+	awk -v i="$1" '$1 !~ /^#/ && $2 == i { found = 1 } END { exit !found }' "$state/log-names" 2>/dev/null && return 0
+	for b in "${!log_id[@]}"; do
+		[ "${log_id[$b]}" != "$1" ] || return 0
+	done
+	return 1
+}
+
+# log_name_choose decides the id and origin of the audit log of a board and sets log_id and log_origin. It fails, and says why,
+# when the board cannot be read or it cannot be decided without a risk of renaming a log.
+log_name_choose() { # board
+	local b=$1 out line node="" doc="" ended="" id origin name seed_id seed_origin i n
+	local -a disk_id=() disk_origin=()
+	if ! out=$(log_name_script | board_ssh "$b" "sudo -n bash -s -- /etc/sluis/config/$boundary/audit-log.jws /var/lib/sluis-state/$boundary/drv-writer-fs/audit"); then
+		echo "boards: cannot read the audit log of the board '$b'; nothing was deployed" >&2
+		return 1
+	fi
+	while IFS= read -r line; do
+		case "$line" in
+		"node "*) node=${line#node } ;;
+		"document "*) doc=${line#document } ;;
+		"log "*)
+			read -r _ id origin <<<"$line"
+			disk_id+=("$id")
+			disk_origin+=("${origin:-}")
+			;;
+		end) ended=1 ;;
+		esac
+	done <<<"$out"
+	if [ -z "$node" ] || [ -z "$ended" ]; then
+		echo "boards: the board '$b' gave no full answer about its audit log; nothing was deployed" >&2
+		return 1
+	fi
+	if [ -n "$doc" ]; then
+		if ! line=$(printf '%s' "$doc" | base64 -d | jq -er '[.default.logs[] | select(.kind == "audit")] | select(length == 1) | .[0] | select((.id | type) == "string" and (.origin | type) == "string" and .id != "" and .origin != "") | "\(.id) \(.origin)"'); then
+			echo "boards: the AuditLog that the board '$b' has names no single audit log with an id and an origin, so its name cannot be kept; nothing was deployed" >&2
+			return 1
+		fi
+		read -r id origin <<<"$line"
+		n=0
+		for i in "${!disk_id[@]}"; do
+			[ "${disk_id[$i]}" = "$id" ] || continue
+			n=1
+			if [ -n "${disk_origin[$i]}" ] && [ "${disk_origin[$i]}" != "$origin" ]; then
+				echo "boards: the log '$id' of the board '$b' has the origin '${disk_origin[$i]}' and its AuditLog says '$origin'; nothing was deployed" >&2
+				return 1
+			fi
+		done
+		if [ "$n" = 0 ] && [ "${#disk_id[@]}" -gt 0 ]; then
+			echo "boards: the AuditLog of the board '$b' names the log '$id', and the board holds only: ${disk_id[*]}; nothing was deployed" >&2
+			return 1
+		fi
+		log_kept[$b]=1
+		echo "board $b: keeps its audit log '$id' (origin $origin)"
+	elif [ "${#disk_id[@]}" -gt 0 ]; then
+		if [ "${#disk_id[@]}" -ne 1 ] || [ -z "${disk_origin[0]}" ]; then
+			echo "boards: the board '$b' has no AuditLog and holds the log(s) ${disk_id[*]}, so which name to keep cannot be told; nothing was deployed" >&2
+			return 1
+		fi
+		id=${disk_id[0]}
+		origin=${disk_origin[0]}
+		log_kept[$b]=1
+		echo "board $b: has no AuditLog and holds the log '$id'; it keeps it (origin $origin)"
+	else
+		# A new log. The id is the node name up to its first dot, in lower case: an id holds no dot.
+		name=${node%%.*}
+		name=${name,,}
+		if ! [[ "$name" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || [ "$name" = localhost ]; then
+			echo "boards: the node name '$node' of the board '$b' cannot name its audit log: give the board a host name of letters, digits and hyphens; nothing was deployed" >&2
+			return 1
+		fi
+		for i in "${!log_id[@]}"; do
+			if [ "${log_id[$i]}" = "$name" ]; then
+				echo "boards: the boards '$i' and '$b' would both write the audit log '$name': give each board its own host name; nothing was deployed" >&2
+				return 1
+			fi
+		done
+		id=$name
+		n=1
+		while log_name_used "$id"; do
+			n=$((n + 1))
+			id=$name-$n
+		done
+		if ! line=$(jq -er '[.default.logs[] | select(.kind == "audit")] | select(length == 1) | .[0] | "\(.id) \(.origin)"' "$seed/config/audit-log.jws"); then
+			echo "boards: $seed/config/audit-log.jws names no single audit log; nothing was deployed" >&2
+			return 1
+		fi
+		read -r seed_id seed_origin <<<"$line"
+		if [ "${seed_origin%"/audit/$seed_id"}" = "$seed_origin" ]; then
+			echo "boards: the origin '$seed_origin' of the seed does not end in /audit/$seed_id; nothing was deployed" >&2
+			return 1
+		fi
+		origin=${seed_origin%"/audit/$seed_id"}/audit/$id
+		[ "$id" = "$name" ] || echo "board $b: the name '$name' was used before, and a new log never takes an old name"
+		echo "board $b: begins the audit log '$id' (origin $origin)"
+	fi
+	log_id[$b]=$id
+	log_origin[$b]=$origin
+}
+
+# log_name_record keeps the name that a deployed board has.
+log_name_record() { # board
+	local line="$1 ${log_id[$1]} ${log_origin[$1]}"
+	mkdir -p "$state"
+	[ -f "$state/log-names" ] || echo "# the audit log of each board: board id origin (boards.sh deploy); no line is removed" >"$state/log-names"
+	grep -qxF -- "$line" "$state/log-names" || printf '%s\n' "$line" >>"$state/log-names"
+}
+
+# Each board needs its own place in the bucket for the copy of its audit log: two boards in one place would write objects of the
+# same names, and the destination keeps the first. The places are read from the boards' files and recorded in
+# $state/log-copy-places, so that a run for one board sees the others.
+declare -A copy_place=()
+log_copy_place() { # board
+	local b=$1 out bucket prefix other
+	# shellcheck disable=SC2016 # expanded by the shell of the board
+	if ! out=$(board_ssh_n "$b" "sudo -n sed -n 's/^SLUIS_LOG_COPY_BUCKET=/bucket /p; s/^SLUIS_LOG_COPY_PREFIX=/prefix /p' /etc/sluis/log-copy-s3-$boundary.env"); then
+		echo "boards: cannot read /etc/sluis/log-copy-s3-$boundary.env of the board '$b'; nothing was deployed" >&2
+		return 1
+	fi
+	bucket=$(sed -n 's/^bucket //p' <<<"$out" | tail -n 1 | tr -d "\"' \r")
+	prefix=$(sed -n 's/^prefix //p' <<<"$out" | tail -n 1 | tr -d "\"' \r")
+	if [ -z "$bucket" ]; then
+		echo "boards: /etc/sluis/log-copy-s3-$boundary.env of the board '$b' names no SLUIS_LOG_COPY_BUCKET; nothing was deployed" >&2
+		return 1
+	fi
+	copy_place[$b]="$bucket $prefix"
+	for other in "${!copy_place[@]}"; do
+		[ "$other" != "$b" ] || continue
+		[ "${copy_place[$other]}" != "${copy_place[$b]}" ] || { log_copy_refuse "$other" "$b"; return 1; }
+	done
+	[ -s "$state/log-copy-places" ] || return 0
+	while read -r other bucket_other prefix_other; do
+		case "$other" in '' | \#*) continue ;; esac
+		# A board of this run is read above, as it is now.
+		case " ${boards[*]} " in *" $other "*) continue ;; esac
+		[ "$bucket_other $prefix_other" != "${copy_place[$b]}" ] || { log_copy_refuse "$other" "$b"; return 1; }
+	done <"$state/log-copy-places"
+}
+log_copy_refuse() { # board board
+	echo "boards: the boards '$1' and '$2' copy their audit logs to the same bucket and prefix: give each board its own SLUIS_LOG_COPY_PREFIX in /etc/sluis/log-copy-s3-$boundary.env (a board that is gone: remove its line from $state/log-copy-places); nothing was deployed" >&2
+}
+log_copy_record() { # board
+	mkdir -p "$state"
+	{
+		echo "# where each board copies its audit log: board bucket prefix (boards.sh deploy)"
+		[ ! -f "$state/log-copy-places" ] || awk -v b="$1" '$1 !~ /^#/ && $1 != b' "$state/log-copy-places"
+		echo "$1 ${copy_place[$1]}"
+	} >"$tmp/places"
+	cat "$tmp/places" >"$state/log-copy-places"
+}
+
 # seed_is_plain refuses a seed whose documents are signed (a JWS: a JSON object with a `payload` string and a `signatures`
 # list), as an older `boards-prepare` made them: no configuration is signed any more, and store@ and key@ refuse such a
 # document as not plain, so a deploy of these binaries with that seed would leave every board without config. It only reads
@@ -370,8 +547,8 @@ stage() { # dir
 	done
 	install -m 0755 "$here/remote.sh" "$s/remote.sh"
 	install -m 0644 "$here/remote-lib.sh" "$s/remote-lib.sh"
-	# The seed: public documents and the credentials, every board alike. The rqlite address is per board and is
-	# written by run_on.
+	# The seed: public documents and the credentials, every board alike. The rqlite address and the AuditLog are per board
+	# and are written by run_on.
 	if [ -d "$seed/config" ]; then
 		seed_is_plain || return 1
 		mkdir -p "$s/files/etc"
@@ -428,6 +605,15 @@ run_on() { # board mode stage
 	if [ "$m" = deploy ] && [ -d "$s/files/etc" ]; then
 		# The board's own rqlite node, per D-13 (no TLS, no authentication yet).
 		printf 'SLUIS_RQLITE_URL=http://%s:%s\n' "$b" "$rqlite_port" >"$s/files/etc/rqlite.env"
+	fi
+	if [ "$m" = deploy ] && [ -n "${log_id[$b]:-}" ]; then
+		# The board's own audit log. The stage is shared by boards: the document is written anew for each.
+		jq --arg id "${log_id[$b]}" --arg origin "${log_origin[$b]}" '(.default.logs[] | select(.kind == "audit")) |= (.id = $id | .origin = $origin)' \
+			"$seed/config/audit-log.jws" >"$s/files/etc/config/audit-log.jws" || {
+			# The caller tests the status of this function, so set -e is off here: a stage without the board's name is not sent.
+			board_ssh_n "$b" "rm -rf '$d'"
+			return 1
+		}
 	fi
 	if [ "$m" = deploy ] && [ -d "$s/files/card" ]; then
 		# The driver is bound to this board's card.
@@ -667,6 +853,7 @@ deploy)
 		if [ -f "$tmp/stage/files/systemd/sluis-exporter@.service" ]; then
 			echo "exporter@ unit requires: $(grep -E '^Requires=sluis-drv-exporter-' "$tmp/stage/files/systemd/sluis-exporter@.service" | tr '\n' ' ')"
 		fi
+		echo "dry run: the audit logs of the boards are not read, so their names are not chosen"
 		exit 0
 	fi
 	# The key driver of each board now, and the one it gets: SLUIS_BOARDS_KEY_DRIVER for every board, or, when it is unset, the
@@ -719,8 +906,19 @@ deploy)
 	done
 	for b in "${boards[@]}"; do
 		if [ "${drv[$b]}" = yubikey-piv ]; then card_named "$b" || exit 2; fi
-		if [ "${bkp[$b]}" = s3 ]; then board_has_s3_files "$b" || exit 2; fi
+		if [ "${bkp[$b]}" = s3 ]; then
+			board_has_s3_files "$b" || exit 2
+			log_copy_place "$b" || exit 2
+		fi
 	done
+	# The name of each board's audit log, decided for every board before anything is written to any.
+	if [ -f "$seed/config/audit-log.jws" ]; then
+		for b in "${boards[@]}"; do
+			log_name_choose "$b" || exit 1
+			# A name that a board has is recorded at once, so that it counts even when this run fails later.
+			[ -z "${log_kept[$b]:-}" ] || log_name_record "$b"
+		done
+	fi
 	first=$tmp/stage-${drv[${boards[0]}]}-${bkp[${boards[0]}]}
 	echo "plan: $(wc -l <"$first/plan.tsv") units, in this order:"
 	sed 's/^/  /' "$first/plan.tsv" | cut -f1
@@ -747,11 +945,17 @@ deploy)
 		# PIN. The line that remote.sh prints says it; the status 10 is only the second check, so a locked board is neither
 		# a status that was lost on the way nor a 10 that something else exited with. A deploy that exits 0 and prints no
 		# state line did not wait for its units, and is a failure too.
-		state=$(sed -n 's/^SLUIS-BOARD-STATE: //p' "$tmp/deploy-$b.out" | tail -n 1)
-		case "$brc:$state" in
+		state_line=$(sed -n 's/^SLUIS-BOARD-STATE: //p' "$tmp/deploy-$b.out" | tail -n 1)
+		case "$brc:$state_line" in
 		0:ok) ;;
 		0:locked | 10:locked) locked+=("$b") ;;
 		*) echo "board $b: deploy FAILED" >&2; rc=1 ;;
+		esac
+		case "$brc:$state_line" in
+		0:ok | 0:locked | 10:locked)
+			[ -z "${log_id[$b]:-}" ] || log_name_record "$b"
+			[ -z "${copy_place[$b]:-}" ] || log_copy_record "$b"
+			;;
 		esac
 		case " ${switching[*]:-} " in
 		*" $b "*) echo "board $b: switched to ${drv[$b]} (pending verification, whatever the deploy said); now: unlock it if needed, 'boards-recipients' with SLUIS_BOARDS_RECIPIENTS_SWITCHED=1, prepare, deploy, then 'boards-key-check'" ;;

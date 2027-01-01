@@ -29,8 +29,36 @@ const (
 	audience = "sluis-cli" // an InstallationClient of the config
 	// batchWait is the writer's batch interval (5 s) with margin.
 	batchWait = 40 * time.Second
-	blobLog   = "/var/lib/sluis-state/dev/drv-writer-fs/audit/main"
+	// auditLogDocument is the board's AuditLog, and blobLogs the folder that holds its logs. Each board writes a log of its own,
+	// whose id the document says (boards.sh, deploy).
+	auditLogDocument = "/etc/sluis/config/dev/audit-log.jws"
+	blobLogs         = "/var/lib/sluis-state/dev/drv-writer-fs/audit/"
 )
+
+// auditLogID is the id of the audit log that an AuditLog declares. It goes into a command on the board, so it is held to
+// letters, digits, hyphens and underscores.
+func auditLogID(doc []byte) (string, error) {
+	var d struct {
+		Default struct {
+			Logs []struct {
+				Kind string `json:"kind"`
+				ID   string `json:"id"`
+			} `json:"logs"`
+		} `json:"default"`
+	}
+	if err := json.Unmarshal(doc, &d); err != nil {
+		return "", fmt.Errorf("the AuditLog: %w", err)
+	}
+	for _, l := range d.Default.Logs {
+		if l.Kind == "audit" {
+			if !regexp.MustCompile(`^[A-Za-z0-9_-]+$`).MatchString(l.ID) {
+				return "", errors.New("the AuditLog: the id of the audit log is not one name")
+			}
+			return l.ID, nil
+		}
+	}
+	return "", errors.New("the AuditLog declares no audit log")
+}
 
 // rqliteUnit is the engine's unit, the upstream package's rqlited.service (boards-rqlite installs it; it has no instance).
 const rqliteUnit = "rqlited"
@@ -478,19 +506,27 @@ func (b *board) jwks() (*jose.JSONWebKeySet, error) {
 
 // audit waits for the writer's batch, opens the records the run caused, and has the CLI verify the log.
 func (b *board) audit(dec decideOut, corr string) error {
+	doc, err := b.sh(nil, "sudo -n cat "+auditLogDocument)
+	if err != nil {
+		return fmt.Errorf("the AuditLog of the board: %w", err)
+	}
+	logID, err := auditLogID([]byte(doc))
+	if err != nil {
+		return err
+	}
 	indexer := func(into any) error {
 		// The step dials key@ at /run/sluis/key/<boundary>/key.sock, as in the local installation, where each caller
 		// mounts its own directory of key@ there. On a board the directory of the indexer is bind-mounted over it, in a
 		// mount namespace of the step alone.
 		return b.stepIn(into, "indexer", []string{"policy", ownKeyDir}, "/run/sluis/key/"+boundary+"/indexer:/run/sluis/key/"+boundary,
-			"audit-find", "--boundary", boundary, "--blob", b.dir+"/log", "--decision-id", dec.DecisionID, "--correlation", corr)
+			"audit-find", "--boundary", boundary, "--blob", b.dir+"/log", "--log-id", logID, "--decision-id", dec.DecisionID, "--correlation", corr)
 	}
 	var found auditOut
 	var lastErr error
 	deadline := time.Now().Add(batchWait)
 	for {
 		// A copy of the log, below the writer's driver, whose directory only its own uid may enter.
-		if _, err := b.sh(nil, fmt.Sprintf("sudo -n rm -rf %[1]s/log && sudo -n mkdir -m 0755 %[1]s/log && sudo -n tar -C %[2]s -cf - . | sudo -n tar -C %[1]s/log --no-same-owner -xf - && sudo -n chmod -R a+rX %[1]s/log", b.dir, blobLog)); err != nil {
+		if _, err := b.sh(nil, fmt.Sprintf("sudo -n rm -rf %[1]s/log && sudo -n mkdir -m 0755 %[1]s/log && sudo -n tar -C %[2]s -cf - . | sudo -n tar -C %[1]s/log --no-same-owner -xf - && sudo -n chmod -R a+rX %[1]s/log", b.dir, blobLogs+logID)); err != nil {
 			lastErr = err
 		} else {
 			found = auditOut{}

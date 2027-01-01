@@ -82,6 +82,11 @@ case "$cmd" in
 *"remote.sh' settle "*) echo "unit sluis-writer@dev.service ${FAKE_SETTLE_LINE:-active}"; echo "SLUIS-BOARD-STATE: ${FAKE_SETTLE:-ok}"; case "${FAKE_SETTLE:-ok}" in ok) exit 0 ;; locked) exit 10 ;; *) exit 1 ;; esac ;;
 *"list-units --failed"*) printf '%s' "${FAKE_FAILED:-}" ;;
 "sudo -n bash -s -- --wraps") printf '%s' "${FAKE_CHECK_OUT-}" ;;
+# The read of a board's audit log: the script of boards.sh runs here, on the made-up tree of that board. A board without a tree
+# gives no answer.
+"sudo -n bash -s -- /etc/sluis/config/"*) t=${FAKE_BOARDS:-/nonexistent}/$via; if [ -f "$t/node" ]; then uname() { cat "$t/node"; }; export t; export -f uname; bash -s -- "$t/audit-log.jws" "$t/audit" <"$FAKE_SSH_LOG.in.$n"; exit; fi ;;
+*SLUIS_LOG_COPY_BUCKET=*) cat "${FAKE_BOARDS:-/nonexistent}/$via/copy" ;;
+*"remote.sh' deploy "*) echo "SLUIS-BOARD-STATE: ok" ;;
 *"exporter/job-state.json"*) printf '%s' "${FAKE_JOBSTATE-}"; exit "${FAKE_JOBSTATE_RC:-0}" ;;
 "timeout 15 bash -s -- "*) bash -c "$cmd" </dev/null ;;
 esac
@@ -412,6 +417,108 @@ for f in /etc/sluis/backup-s3-dev.env /etc/sluis/log-copy-s3-dev.env /etc/sluis/
 		check "backup: and nothing was sent to that board ($f)" bash -c '! grep -q "^arg: mktemp" "$1" && ! grep -q "remote.sh" "$1"' _ "$FAKE_SSH_LOG"
 	fi
 done
+
+# --- the audit log of each board -----------------------------------------------------------------------------------------------------
+seed=$work/log-seed
+mkdir -p "$seed/config"
+printf '{"default":{"project":"sluis","lock_mode":"none","logs":[{"kind":"audit","id":"main","origin":"sluis.boards.test/dev/sluis/audit/main"},{"kind":"usage","id":"main","origin":"sluis.boards.test/dev/sluis/usage/main"}]}}\n' >"$seed/config/audit-log.jws"
+printf 'x: 1\n' >"$seed/bootstrap.yaml"
+export FAKE_BOARDS=$work/boards
+newboard() { # board node
+	rm -rf "${FAKE_BOARDS:?}/$1"
+	mkdir -p "$FAKE_BOARDS/$1/audit"
+	printf '%s\n' "$2" >"$FAKE_BOARDS/$1/node"
+}
+has_log() { # board id origin
+	mkdir -p "$FAKE_BOARDS/$1/audit/$2"
+	printf '%s\n3\nroot\n' "$3" >"$FAKE_BOARDS/$1/audit/$2/checkpoint"
+}
+has_doc() { # board id origin
+	printf '{"default":{"logs":[{"kind":"audit","id":"%s","origin":"%s"}]}}\n' "$2" "$3" >"$FAKE_BOARDS/$1/audit-log.jws"
+}
+logdeploy() { # state boards...
+	local st=$1
+	shift
+	newlog
+	SLUIS_BOARDS_STATE=$st SLUIS_BOARDS_SEED=$seed SLUIS_BOARDS="$*" SLUIS_BOARDS_PROFILE=${logprofile-m1} "$here/boards.sh" deploy >"$work/out" 2>"$work/err"
+}
+# sent prints the AuditLog that the n-th stage sent to a board holds, as "id origin" of the audit log and of the usage log.
+sent() { # n
+	local f
+	f=$(grep -l '^tar -xf' "$FAKE_SSH_LOG".cmd.* | sed 's/.*\.cmd\.//' | sort -n | sed -n "${1}p")
+	tar -xOf "$FAKE_SSH_LOG.in.$f" ./files/etc/config/audit-log.jws 2>/dev/null | jq -r '[.default.logs[] | "\(.kind)=\(.id) \(.origin)"] | join(" ")'
+}
+nothing_sent() { ! grep -q -e '^arg: mktemp' -e 'remote.sh' "$FAKE_SSH_LOG"; }
+o=sluis.boards.test/dev/sluis/audit
+usage="usage=main sluis.boards.test/dev/sluis/usage/main"
+newboard 192.0.2.11 Alpha.example.test
+newboard 192.0.2.12 beta
+newboard 192.0.2.13 gamma
+st=$work/state-log
+logdeploy "$st" 192.0.2.11 192.0.2.12 192.0.2.13 || { cat "$work/err"; bad "log: a new installation deploys"; }
+check "log: each board gets its node name as the id, and an origin that ends in it" test "$(sent 1)|$(sent 2)|$(sent 3)" = "audit=alpha $o/alpha $usage|audit=beta $o/beta $usage|audit=gamma $o/gamma $usage"
+check "log: the names are recorded" test "$(grep -v '^#' "$st/log-names" | tr '\n' ';')" = "192.0.2.11 alpha $o/alpha;192.0.2.12 beta $o/beta;192.0.2.13 gamma $o/gamma;"
+has_doc 192.0.2.11 alpha "$o/alpha"
+has_log 192.0.2.11 alpha "$o/alpha"
+logdeploy "$st" 192.0.2.11
+check "log: a board that has a log keeps it, and says so" bash -c 'grep -q "keeps its audit log .alpha." "$1"' _ "$work/out"
+check "log: and is sent the same name" test "$(sent 1)" = "audit=alpha $o/alpha $usage"
+newboard 192.0.2.11 alpha
+logdeploy "$st" 192.0.2.11
+check "log: a board that replaces one begins a log under a new name, never the old one" test "$(sent 1)" = "audit=alpha-2 $o/alpha-2 $usage"
+newboard 192.0.2.14 alpha
+logdeploy "$st" 192.0.2.14
+check "log: nor does a second board of one host name take a used name" test "$(sent 1)" = "audit=alpha-3 $o/alpha-3 $usage"
+newboard 192.0.2.12 beta
+has_doc 192.0.2.12 main "$o/main"
+has_log 192.0.2.12 main "$o/main"
+logdeploy "$work/state-old" 192.0.2.12
+check "log: an installation that exists keeps the name it has" test "$(sent 1)" = "audit=main $o/main $usage"
+rm "$FAKE_BOARDS/192.0.2.12/audit-log.jws"
+logdeploy "$work/state-old" 192.0.2.12
+check "log: a board with a log and no AuditLog keeps the log's name" test "$(sent 1)" = "audit=main $o/main $usage"
+logrefused() { # description pattern boards...
+	local d=$1 p=$2
+	shift 2
+	if logdeploy "$work/state-refused" "$@"; then
+		bad "log: refused: $d"
+	else
+		check "log: refused: $d" grep -q -- "$p" "$work/err"
+		check "log: and nothing was sent ($d)" nothing_sent
+	fi
+}
+newboard 192.0.2.11 same
+newboard 192.0.2.12 same
+logrefused "two boards with one host name" "would both write the audit log" 192.0.2.11 192.0.2.12
+newboard 192.0.2.11 localhost
+logrefused "a host name that cannot name a log" "cannot name its audit log" 192.0.2.11
+newboard 192.0.2.11 alpha
+has_doc 192.0.2.11 main "$o/main"
+has_log 192.0.2.11 main "$o/other"
+logrefused "an AuditLog and a log that differ in the origin" "has the origin" 192.0.2.11
+newboard 192.0.2.11 alpha
+has_doc 192.0.2.11 alpha "$o/alpha"
+has_log 192.0.2.11 main "$o/main"
+logrefused "an AuditLog that names a log the board does not hold" "holds only: main" 192.0.2.11
+newboard 192.0.2.11 alpha
+has_log 192.0.2.11 main "$o/main"
+has_log 192.0.2.11 alpha "$o/alpha"
+logrefused "two logs and no AuditLog" "cannot be told" 192.0.2.11
+newboard 192.0.2.11 alpha
+rm "$FAKE_BOARDS/192.0.2.11/node"
+logrefused "a board that does not answer" "no full answer" 192.0.2.11
+# The place of the copy of the audit log: each board its own.
+s3deploy() { SLUIS_BOARDS_BACKUP_DRIVER=s3 logprofile='' logdeploy "$@"; }
+for b in 11 12; do newboard "192.0.2.$b" "node-$b"; done
+printf 'bucket log-bucket\nprefix a/\n' >"$FAKE_BOARDS/192.0.2.11/copy"
+printf 'bucket log-bucket\nprefix "a/"\n' >"$FAKE_BOARDS/192.0.2.12/copy"
+if s3deploy "$work/state-s3" 192.0.2.11 192.0.2.12; then bad "log copy: one bucket and prefix for two boards is refused"; else check "log copy: one bucket and prefix for two boards is refused" grep -q "same bucket and prefix" "$work/err"; fi
+check "log copy: and nothing was sent" nothing_sent
+s3deploy "$work/state-s3" 192.0.2.11 || { cat "$work/err"; bad "log copy: one board deploys"; }
+if s3deploy "$work/state-s3" 192.0.2.12; then bad "log copy: the place of a board of an earlier run is refused"; else check "log copy: the place of a board of an earlier run is refused" grep -q "same bucket and prefix" "$work/err"; fi
+printf 'bucket log-bucket\nprefix b/\n' >"$FAKE_BOARDS/192.0.2.12/copy"
+check "log copy: a prefix of its own is taken" s3deploy "$work/state-s3" 192.0.2.11 192.0.2.12
+unset FAKE_BOARDS
 unset SLUIS_BOARDS_DIST SLUIS_BOARDS_DRY_RUN SLUIS_BOARDS
 
 # --- rqlite.sh ---------------------------------------------------------------------------------------------------------------------

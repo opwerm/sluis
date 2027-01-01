@@ -862,3 +862,40 @@ requirements:
     verification:
       - {kind: integration-test, ref: "tools/release/pkgs, tools/release/packages: the package has the card form of key@ and the locks of the card service in /usr/share alone; a package that has one in use is refused"}
       - {kind: integration-test, ref: "install tier: with every package installed key@ requires the software driver; with the link of the card form it requires the card driver; without it again the software one"}
+  - id: REQ-DEPLOY-065
+    area: DEPLOY
+    # terms-allow: origin (the origin line of a checkpoint)
+    statement: "A deploy of a board installation MUST keep the id and the origin of the audit log that a board has."
+    rationale: "A changed name is refused by the writer, or begins another log (docs/runtimes/bare-metal.md, The audit log of each board)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    verification:
+      - {kind: integration-test, ref: "deploy/boards/boards-test.sh: a board with a log keeps its name, and an unclear one is refused"}
+  - id: REQ-DEPLOY-066
+    area: DEPLOY
+    statement: "A deploy of a board installation MUST give a board without a log an audit log name that no board of its state directory had."
+    rationale: "Two logs of one name cannot be told apart by a witness or by an auditor."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    verification:
+      - {kind: integration-test, ref: "deploy/boards/boards-test.sh: each new board gets its node name, and a replacement another name"}
+  - id: REQ-DEPLOY-067
+    area: DEPLOY
+    statement: "A deploy of a board installation MUST refuse two boards one bucket and prefix for the copy of the audit log."
+    rationale: "Two boards in one place would write objects of the same names, and the destination keeps the first."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    verification:
+      - {kind: integration-test, ref: "deploy/boards/boards-test.sh: one place for two boards is refused"}
