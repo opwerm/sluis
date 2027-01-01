@@ -25,7 +25,8 @@ const (
 )
 
 // checkConfigPass judges a `config check --runtime bare-metal --output json` of the set the installation runs: exit 0, done, no
-// failed line, one installation line for each port and every one ok, and the lines that a set always has.
+// failed line, one installation line for each port and every one ok, the lines that a set always has, and the line
+// `policy` ok: the local build puts the policy executable beside the store helper, so the access rules are checked.
 func checkConfigPass(r ran) error {
 	o, err := decode(r, "config check")
 	if err != nil {
@@ -46,12 +47,14 @@ func checkConfigPass(r ran) error {
 			if c.Result != "ok" {
 				return fmt.Errorf("the installation check of %s is %s, want ok on bare-metal", c.Path, c.Result)
 			}
+		case c.Name == "policy" && c.Result != "ok":
+			return fmt.Errorf("the policy check is %s, want ok: the access rules were not checked", c.Result)
 		}
 	}
 	if installation != installationChecks {
 		return fmt.Errorf("%d installation checks, want one for each of the %d ports", installation, installationChecks)
 	}
-	for _, name := range []string{"bootstrap", "set"} {
+	for _, name := range []string{"bootstrap", "set", "policy"} {
 		if !seen[name] {
 			return fmt.Errorf("no %q check among %d", name, len(o.Checks))
 		}
