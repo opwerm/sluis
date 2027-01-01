@@ -1,6 +1,6 @@
 // Command sluis is the command-line tool of sluis (docs/reference/cli.md). This build has login, token, logout,
 // kube, kubeconfig, aws, the kv commands, sessions list and end, persons hold, release, holds, passkeys, remove-passkey,
-// logouts and rewrap, audit verify, config check and explain, doctor, node unlock and status, key request, install, status, revoke, rotate,
+// logouts and rewrap, audit verify, config check and explain, doctor, node unlock, status and can-serve, key request, install, status, revoke, rotate,
 // generations and retire, and
 // version; the rest of the tree belongs to later milestones.
 //
@@ -63,6 +63,8 @@ type app struct {
 	askBackup func(ctx context.Context, boundary string) error
 	// lockWait is how long a command waits for the lock of a sign-in; zero is the default.
 	lockWait time.Duration
+	// seams are what a test of `node can-serve` replaces; all zero is the real machine.
+	seams canServeSeams
 }
 
 func main() {
@@ -133,6 +135,8 @@ commands:
   doctor                   check the host before a key is made on it: kernel, random numbers, systemd and the clock (read only)
   node unlock NODE         give the locked card driver of this node its PIN (standard input or --secret-fd)
   node status NODE         say whether the card driver of this node holds its PIN: locked or unlocked (no PIN is read)
+  node can-serve NODE      say whether this node can serve sign-ins now: exit 0 yes, 3 no, 1 could not find out (read only;
+                           root; --key-set also fetches the key set, which entry audits)
   key request              make the request of the boundary's intermediate (--dns-zone, --leaf-needs-ip, --out) for root custody
   key install DIR          check the answers in DIR (--ca-bundle, --root-list) and hand one certificate to key@, for the key of --boundary on this node
   key status               list the keys key@ holds on this node with their store, fingerprint and certificate expiry; exit 10, 11 or 12
@@ -255,7 +259,10 @@ func (a *app) run(ctx context.Context, args []string) int {
 		if len(args) > 1 && args[1] == "status" {
 			return a.exec(ctx, a.statusCommand(), args[2:])
 		}
-		_, _ = fmt.Fprintf(a.stderr, "sluis: node: expected the command unlock or status\n\n%s", usageText)
+		if len(args) > 1 && args[1] == "can-serve" {
+			return a.exec(ctx, a.canServeCommand(), args[2:])
+		}
+		_, _ = fmt.Fprintf(a.stderr, "sluis: node: expected the command unlock, status or can-serve\n\n%s", usageText)
 		return cli.ExitUsage
 	case "key":
 		if len(args) > 1 && args[1] == "revoke" {
