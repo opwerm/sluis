@@ -27,7 +27,7 @@ import (
 //	read again             the resource, if it has one     all that the consent rests on (consentStands)
 //	scope of the token     what the request asks           of that, what still stands (standingScopes)
 //	the token              mint                            mintAgent: act, scope and no ID token
-//	a retry in the window  answered                        answered if the session is still there
+//	a retry in the window  answered                        answered; looks for the session before signing too
 //	the record                                             names the agent client and the scopes as well
 //
 // The absolute limit is ends_at of the chain for both, and no refresh moves it.
@@ -43,7 +43,7 @@ type refreshClass interface {
 	// terms decides, before anything is written, what the refresh gives. A refusal of its own is the response, and ends
 	// nothing.
 	terms(ctx context.Context, tc *tokenCtx, a refreshAsk) (*refreshTerms, *connect.Response[typev2alpha1.HttpReply], error)
-	// issue makes the tokens. replay says that the presented token was a spent one and that nothing was written for it.
+	// issue makes the tokens, before anything is written. replay says that the presented token was a spent one.
 	issue(ctx context.Context, tc *tokenCtx, in mintInput, replay bool) (tokenResponse, error)
 }
 
@@ -167,8 +167,8 @@ func (c agentRefresh) terms(ctx context.Context, tc *tokenCtx, a refreshAsk) (*r
 	}, nil, nil
 }
 
-// issue looks once more whether the session is there when nothing was written: the conditional write of a rotation fails
-// for a session that was ended meanwhile, and a retry has no such write.
+// issue looks whether the session is there before it signs for a retry: nothing is signed for a session that was ended.
+// refreshGrant looks again after the signing, for both classes.
 func (c agentRefresh) issue(ctx context.Context, tc *tokenCtx, in mintInput, replay bool) (tokenResponse, error) {
 	if replay {
 		switch _, err := c.s.chains.Get(ctx, tc.tenant, in.sid); {

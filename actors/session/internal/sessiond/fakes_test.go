@@ -857,6 +857,9 @@ type fakeSigner struct {
 	delay   time.Duration // how long KeySet takes
 	// more are further keys of the set: an earlier key that no longer signs, or an RS256 one.
 	more []jose.JSONWebKey
+	// before, when set, runs before each signature and without the lock: a test makes signing slow, or acts while it lasts. An
+	// error is the answer to that call.
+	before func(ctx context.Context) error
 }
 
 const fakeKID = "kid-1"
@@ -890,7 +893,15 @@ func signAs(key *ecdsa.PrivateKey, kid, typ string, claims []byte) string {
 	return tok
 }
 
-func (f *fakeSigner) SignToken(_ context.Context, req *connect.Request[signerv2alpha1.SignTokenRequest]) (*connect.Response[signerv2alpha1.SignTokenResponse], error) {
+func (f *fakeSigner) SignToken(ctx context.Context, req *connect.Request[signerv2alpha1.SignTokenRequest]) (*connect.Response[signerv2alpha1.SignTokenResponse], error) {
+	f.mu.Lock()
+	before := f.before
+	f.mu.Unlock()
+	if before != nil {
+		if err := before(ctx); err != nil {
+			return nil, err
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {

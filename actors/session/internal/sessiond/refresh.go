@@ -33,7 +33,8 @@ import (
 //
 // A person's session and an agent session are refreshed by this one function. What differs between them is a refreshClass
 // (refresh_class.go), and nothing here asks for the class in another way. What a refresh gives is decided before the write
-// that rotates: a refusal that does not end the chain leaves the presented token as good as it was.
+// that rotates, and the tokens are signed before it too: a refusal that does not end the chain, a failed signature and a
+// caller that has gone leave the presented token as good as it was.
 func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequest) (*connect.Response[typev2alpha1.HttpReply], error) {
 	tc, done, err := s.tokenContextFor(ctx, r, actionRefresh, true)
 	if done != nil || err != nil {
@@ -196,31 +197,8 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 		return s.refuse(ctx, tc, person, &v, reasonSigningRate, errSigningRate()), nil
 	}
 
-	if !replay {
-		// The chain does not grow: the hash and the generation move on, and nothing is kept of the token that was replaced.
-		rotated := proto.Clone(chain).(*sessionv2alpha1.SessionChain)
-		rotated.Generation, rotated.RefreshHash, rotated.RefreshedAt = chain.GetGeneration()+1, secretHash(next), timestamppb.New(tc.now)
-		// The chain keeps its absolute end: every write passes what is left of it as the lifetime, so a rotation never
-		// extends the session (0018: "an absolute limit from the start of the session, never reset by use").
-		// The index goes with every write: store@ keeps none from the one before.
-		ix, err := s.chainIndex(ctx, rotated.GetSubject())
-		if err != nil {
-			return nil, unavailable("key", err)
-		}
-		_, err = s.chains.Update(ctx, tc.tenant, sid, rotated, it.Version, store.WithGrant(v.grant), store.WithTTL(ends.Sub(tc.now)), store.WithIndex(indexBySubject, ix))
-		switch {
-		case errors.Is(err, store.ErrVersion) || errors.Is(err, store.ErrNotFound):
-			// Another request moved the chain first. If it was this token's twin, this one is answered as the twin was.
-			c, res, rerr := s.afterLostRace(ctx, tc, sid, next, person, &v)
-			if res != nil || rerr != nil {
-				return res, rerr
-			}
-			chain, replay = c, true
-		case err != nil:
-			return nil, unavailable("store", err)
-		}
-	}
-
+	// The tokens are signed before the rotation is written: a signature can take long, and a caller that gives up while it
+	// waits has then spent nothing (REQ-SESS-077). They leave only after the write, or for a replay after one more read.
 	out, err := class.issue(ctx, tc, mintInput{
 		person: chain.GetSubject(), sid: sid, scope: terms.scope, assure: assure,
 		groups: groupsOf(v.grantNames, tc.client), chainEnd: ends, refresh: sid + "." + next, resource: terms.resource, held: v.grantNames,
@@ -232,6 +210,49 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 		return s.refuse(ctx, tc, person, &v, reasonRefresh, errInvalidGrant()), nil
 	case err != nil:
 		return nil, err
+	}
+
+	if !replay {
+		// The chain does not grow: the hash and the generation move on, and nothing is kept of the token that was replaced.
+		rotated := proto.Clone(chain).(*sessionv2alpha1.SessionChain)
+		rotated.Generation, rotated.RefreshHash = chain.GetGeneration()+1, secretHash(next)
+		// The index goes with every write: store@ keeps none from the one before.
+		ix, err := s.chainIndex(ctx, rotated.GetSubject())
+		if err != nil {
+			return nil, unavailable("key", err)
+		}
+		// The clock is read again: the signing took time, and the window of the replaced token counts from the rotation.
+		now := s.now()
+		if !now.Before(ends) {
+			if err := s.deleteChain(ctx, tc, sid, v.grant, reasonExpired); err != nil {
+				return nil, err
+			}
+			return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil
+		}
+		rotated.RefreshedAt = timestamppb.New(now)
+		// The chain keeps its absolute end: every write passes what is left of it as the lifetime, so a rotation never
+		// extends the session (0018: "an absolute limit from the start of the session, never reset by use").
+		_, err = s.chains.Update(ctx, tc.tenant, sid, rotated, it.Version, store.WithGrant(v.grant), store.WithTTL(ends.Sub(now)), store.WithIndex(indexBySubject, ix))
+		switch {
+		case errors.Is(err, store.ErrVersion) || errors.Is(err, store.ErrNotFound):
+			// Another request moved the chain first. If it was this token's twin, this one is answered as the twin was.
+			res, rerr := s.afterLostRace(ctx, tc, sid, next, person, &v)
+			if res != nil || rerr != nil {
+				return res, rerr
+			}
+			replay = true
+		case err != nil:
+			return nil, unavailable("store", err)
+		}
+	}
+	if replay {
+		// A replay writes nothing, so no conditional write says that the session was ended while the tokens were signed.
+		switch _, err := s.chains.Get(ctx, tc.tenant, sid); {
+		case errors.Is(err, store.ErrNotFound):
+			return s.refuse(ctx, tc, person, &v, reasonRefresh, errInvalidGrant()), nil
+		case err != nil:
+			return nil, unavailable("store", err)
+		}
 	}
 	record := refreshFacts(sid, replay)
 	maps.Copy(record, terms.names)

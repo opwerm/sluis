@@ -728,8 +728,8 @@ func updatesChain(ops []*storev2alpha1.Operation) bool {
 	})
 }
 
-// The person or an operator ends the session after a refresh read it and before it writes: the write fails, no token comes
-// out and the session is not made again.
+// The person or an operator ends the session after a refresh read it and before it writes: the write fails, no token leaves
+// (the ones that were signed for it are dropped) and the session is not made again.
 //
 // verifies: REQ-CIAM-013
 func TestAnAgentSessionThatEndsWhileItRefreshes(t *testing.T) {
@@ -765,7 +765,13 @@ func TestAnAgentSessionThatEndsWhileItRefreshes(t *testing.T) {
 					t.Error("the session was not ended")
 				}
 			}
-			e.goneRefresh(name, rt)
+			r := e.token(refreshRequest(rt))
+			if b := body(t, r); r.GetStatus() != http.StatusBadRequest || b["error"] != "invalid_grant" || b["access_token"] != nil || b["refresh_token"] != nil {
+				t.Errorf("%d %s", r.GetStatus(), r.GetBody())
+			}
+			if e.hasChain(sid) {
+				t.Error("the session is there")
+			}
 			e.store.beforeWrite = nil
 			if !raced {
 				t.Fatal("the refresh did not write")
@@ -828,13 +834,18 @@ func TestAnAgentSessionThatEndsWhileItIsRetried(t *testing.T) {
 	})
 }
 
-// A refresh that cannot be recorded, or whose token cannot be signed, gives no token. The rotation is written by then, and
-// the same refresh token is answered as a retry.
+// A refresh that cannot be recorded, or whose token cannot be signed, gives no token, and the same refresh token works
+// afterwards. The record comes after the rotation, so the token is then answered as a retry; the signature comes before it,
+// so nothing was spent and the token is rotated as a first time.
 func TestAnAgentRefreshThatCannotBeRecordedGivesNoToken(t *testing.T) {
-	for name, broken := range map[string]func(e *env, err error){
-		"the log":    func(e *env, err error) { e.transport.err = err },
-		"the signer": func(e *env, err error) { e.signer.err = err },
+	for name, c := range map[string]struct {
+		broken func(e *env, err error)
+		replay bool
+	}{
+		"the log":    {func(e *env, err error) { e.transport.err = err }, true},
+		"the signer": {func(e *env, err error) { e.signer.err = err }, false},
 	} {
+		broken := c.broken
 		t.Run(name, func(t *testing.T) {
 			e := agentEnv(t)
 			_, _, rt := e.issued(scopeRead)
@@ -844,7 +855,7 @@ func TestAnAgentRefreshThatCannotBeRecordedGivesNoToken(t *testing.T) {
 			}
 			broken(e, nil)
 			e.refreshed(rt)
-			if facts := factsOf(e.lastRecord("session.refresh")); facts["replay"] != true {
+			if facts := factsOf(e.lastRecord("session.refresh")); (facts["replay"] == true) != c.replay {
 				t.Errorf("the record: %v", facts)
 			}
 		})

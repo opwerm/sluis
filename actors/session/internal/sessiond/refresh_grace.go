@@ -75,25 +75,25 @@ func isSuccessor(chain *sessionv2alpha1.SessionChain, next string) bool {
 // written). Anything else (the chain is gone, or moved on by more than this token) is not a retry: a chain that is gone
 // is refused as an unknown token, and one that has moved on ends, because a spent token came back.
 //
-// It returns the chain to answer from, or the response to give.
-func (s *Service) afterLostRace(ctx context.Context, tc *tokenCtx, sid, next string, person *audit.Subject, v *verdict) (*sessionv2alpha1.SessionChain, *connect.Response[typev2alpha1.HttpReply], error) {
+// It returns the response to give, or nothing for a twin, which is answered as a replay.
+func (s *Service) afterLostRace(ctx context.Context, tc *tokenCtx, sid, next string, person *audit.Subject, v *verdict) (*connect.Response[typev2alpha1.HttpReply], error) {
 	it, err := s.chains.Get(ctx, tc.tenant, sid)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		// Ended by whoever won: they recorded the end. This is an unknown token now.
-		return nil, s.refuse(ctx, tc, person, v, reasonRefresh, errInvalidGrant()), nil
+		return s.refuse(ctx, tc, person, v, reasonRefresh, errInvalidGrant()), nil
 	case err != nil:
-		return nil, nil, unavailable("store", err)
+		return nil, unavailable("store", err)
 	}
 	// The clock is read again, not taken from the start of the request: a request that stalled for seconds in key@ or in
 	// policy while its retry won has not found a rotation from the future, it has found a recent one.
 	if isSuccessor(it.Value, next) && inGrace(s.now(), it.Value.GetRefreshedAt()) {
-		return it.Value, nil, nil
+		return nil, nil
 	}
 	if derr := s.deleteChain(ctx, tc, sid, v.grant, reasonReuse); derr != nil {
-		return nil, nil, derr
+		return nil, derr
 	}
-	return nil, s.refuse(ctx, tc, person, v, reasonReuse, errInvalidGrant()), nil
+	return s.refuse(ctx, tc, person, v, reasonReuse, errInvalidGrant()), nil
 }
 
 // refreshFacts are the members of the record of a refresh that was granted. replay is present, and true, only when the

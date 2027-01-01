@@ -410,6 +410,8 @@ go-test: go-test-main go-test-tools
 go-test-main: rust-toolchain
     #!/usr/bin/env bash
     set -euo pipefail
+    # With -race one package can come close to the 10 minutes Go allows by default. CI sets a longer limit of its own.
+    export GOFLAGS="${GOFLAGS:--timeout=1200s}"
     go test -race -count=1 -v -tags sluis_test ./... 2>&1 \
       | awk '!/^=== (RUN|PAUSE|CONT|NAME)/ && !/^[[:space:]]*--- PASS/ && !/^PASS$/'
 
