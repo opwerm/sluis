@@ -141,3 +141,31 @@ func TestKeyGenerationsWarnsOfAnEvidenceKeyThatNoBackupHolds(t *testing.T) {
 		})
 	}
 }
+
+// The reader of exporter@'s state file reads the test file that exporter@'s own test writes back byte for byte (state.rs).
+//
+// verifies: REQ-BACKUP-117
+func TestTheStateFileOfExporterIsReadByItsFieldNames(t *testing.T) {
+	text, err := os.ReadFile("../../tests/testdata/exporter/job-state.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ta := newTestApp(t)
+	ta.boundary = "prod"
+	for _, c := range []struct {
+		name, state string
+		want        int64
+	}{
+		{"a finished archive beside a pending one", string(text), 1800000000},
+		{"the last archive is the pending one", strings.Replace(string(text), `"path":"dev/pending"`, `"path":"dev/last"`, 1), 0},
+	} {
+		writeJobState(t, ta, c.state)
+		began, err := ta.lastBackupBegan()
+		if err != nil || c.want == 0 && !began.IsZero() || c.want != 0 && began.Unix() != c.want {
+			t.Errorf("%s: %v, %v", c.name, began, err)
+		}
+	}
+	if !strings.Contains(string(text), `"path":"dev/pending"`) {
+		t.Error("the test file has no pending path")
+	}
+}
