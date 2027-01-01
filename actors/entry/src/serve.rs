@@ -5,13 +5,14 @@ use std::future::Future;
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use hyper_util::server::conn::auto::Builder as AutoBuilder;
 use hyper_util::server::graceful::GracefulShutdown;
 use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::audit::Auditor;
 use crate::bundle::Bundle;
@@ -97,6 +98,31 @@ pub struct Outside {
 
 /// How long `entry` waits before it asks store@ again which edge the boundary declares.
 const EDGE_RETRY: Duration = Duration::from_secs(1);
+/// How long `entry` waits before it tries again to make the socket of the edge connector.
+const OUTSIDE_RETRY: Duration = Duration::from_secs(30);
+/// How long a socket rests after an accept that failed, so that a failure that lasts does not spin.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
+/// The least time between two lines in the log about failed accepts of one socket.
+const ACCEPT_LOG: Duration = Duration::from_secs(10);
+/// The most connections of the edge connector's socket at once. Fewer where the process's limit of open files is low
+/// ([`outside_cap`]).
+const OUTSIDE_CONNECTIONS: u64 = 128;
+/// The part of the limit of open files that the connections of the edge connector's socket may take. The rest stays for the
+/// forwarder's socket and for the calls to the actors.
+const OUTSIDE_SHARE: u64 = 4;
+/// The longest a connection of the edge connector lives: its one request's head, the request and the writing of the answer.
+const OUTSIDE_LIFE: Duration = Duration::from_secs(60);
+/// The largest header block of the edge connector's socket.
+const OUTSIDE_HEADER_MAX: usize = 32 * 1024;
+
+/// How many connections of the edge connector are served at once: [`OUTSIDE_CONNECTIONS`], and no more than a quarter of the
+/// open files the process may have.
+fn outside_cap() -> usize {
+    let files = rustix::process::getrlimit(rustix::process::Resource::Nofile)
+        .current
+        .unwrap_or(u64::MAX);
+    usize::try_from((files / OUTSIDE_SHARE).clamp(1, OUTSIDE_CONNECTIONS)).unwrap_or(1)
+}
 
 /// Longest wait for the request head, then for an idle connection (docs/reference/sluis/endpoints.md
 /// "Hardening": headers 10 s; idle 2 min).
@@ -247,42 +273,42 @@ async fn serve_inner(
     let outside_path = cfg
         .socket
         .with_file_name(format!("{}-outside.sock", cfg.boundary));
-    let declared = declared_outside(Arc::clone(&state));
-    tokio::pin!(declared);
-    let mut asking = cfg.outside.is_some();
+    let made = outside_socket(
+        Arc::clone(&state),
+        outside_path.clone(),
+        cfg.socket_mode,
+        cfg.outside.and_then(|o| o.socket_gid),
+    );
+    tokio::pin!(made);
+    let mut making = cfg.outside.is_some();
     let mut outside: Option<UnixListener> = None;
+    let slots = Arc::new(Semaphore::new(outside_cap()));
+    let (mut home_failed, mut outside_failed) = (AcceptLog::default(), AcceptLog::default());
 
     let graceful = GracefulShutdown::new();
     tokio::pin!(shutdown);
     // The first tick comes after a whole window: one that came at once would begin the count anew behind the first requests.
     let mut windows = tokio::time::interval_at(tokio::time::Instant::now() + window, window);
-    let result = loop {
+    loop {
         tokio::select! {
-            () = &mut shutdown => break Ok(()),
+            () = &mut shutdown => break,
             _ = windows.tick() => {
                 let state = Arc::clone(&state);
                 tokio::spawn(async move { state.end_refusals(window).await });
             }
-            cloudflare = &mut declared, if asking => {
-                asking = false;
-                if let (true, Some(o)) = (cloudflare, cfg.outside) {
-                    match listen(&outside_path, cfg.socket_mode, o.socket_gid) {
-                        Ok(l) => outside = Some(l),
-                        Err(e) => break Err(e).context("the socket of the edge connector"),
-                    }
-                    tracing::info!(actor = "entry", boundary = %cfg.boundary, "listening for the edge connector");
-                }
+            l = &mut made, if making => {
+                making = false;
+                outside = Some(l);
+                tracing::info!(actor = "entry", boundary = %cfg.boundary, "listening for the edge connector");
             }
-            accepted = listener.accept() => match accepted {
-                Ok((stream, _)) => accept(stream, Socket::Forwarder, &state, &peers, &graceful),
-                Err(e) => break Err(e).context("accept"),
-            },
-            accepted = accept_on(outside.as_ref()) => match accepted {
-                Ok(stream) => accept(stream, Socket::Outside, &state, &peers, &graceful),
-                Err(e) => break Err(e).context("accept on the socket of the edge connector"),
-            },
+            stream = accept_next(&listener, "forwarder", &mut home_failed) => {
+                accept(stream, Socket::Forwarder, None, &state, &peers, &graceful);
+            }
+            (stream, slot) = accept_outside(outside.as_ref(), &slots, &mut outside_failed) => {
+                accept(stream, Socket::Outside, Some(slot), &state, &peers, &graceful);
+            }
         }
-    };
+    }
     drop(listener);
     let _ = std::fs::remove_file(&cfg.socket);
     if outside.take().is_some() {
@@ -301,34 +327,99 @@ async fn serve_inner(
     {
         tracing::warn!("the refusals of the last window are not all recorded");
     }
-    result
+    Ok(())
 }
 
-/// Asks store@, until it answers, whether the boundary declares `edge: cloudflare`. It is asked once: a change of the field
-/// takes effect at the next start.
-async fn declared_outside(state: Arc<State>) -> bool {
+/// The socket of the edge connector, once the boundary declares `edge: cloudflare`; for any other boundary this never
+/// answers. store@ is asked until it answers, and once: a change of the field takes effect at the next start. A socket that
+/// cannot be made is logged and tried again; the forwarder's socket is served meanwhile.
+async fn outside_socket(
+    state: Arc<State>,
+    path: PathBuf,
+    mode: u32,
+    gid: Option<u32>,
+) -> UnixListener {
     loop {
         match state.edge_is_cloudflare().await {
-            Ok(cloudflare) => return cloudflare,
+            Ok(true) => break,
+            Ok(false) => return std::future::pending().await,
             Err(_) => {
                 tracing::warn!("the Boundary cannot be read yet: no socket for the edge connector");
                 tokio::time::sleep(EDGE_RETRY).await;
             }
         }
     }
+    loop {
+        match listen(&path, mode, gid) {
+            Ok(l) => return l,
+            Err(e) => {
+                tracing::error!(
+                    error = format!("{e:#}"),
+                    "the socket of the edge connector cannot be made; the edge connector is not served"
+                );
+                tokio::time::sleep(OUTSIDE_RETRY).await;
+            }
+        }
+    }
 }
 
-/// The next connection of the listener; with no listener, none ever.
-async fn accept_on(listener: Option<&UnixListener>) -> std::io::Result<UnixStream> {
-    match listener {
-        Some(l) => l.accept().await.map(|(stream, _)| stream),
-        None => std::future::pending().await,
+/// When the log last had a line about a failed accept of a socket, and how many have failed since.
+#[derive(Default)]
+struct AcceptLog {
+    said: Option<Instant>,
+    unsaid: u64,
+}
+
+impl AcceptLog {
+    fn failed(&mut self, socket: &str, e: &std::io::Error) {
+        self.unsaid = self.unsaid.saturating_add(1);
+        if self.said.is_none_or(|at| at.elapsed() >= ACCEPT_LOG) {
+            tracing::error!(
+                socket,
+                error = %e,
+                failed = self.unsaid,
+                "accept failed; the socket is tried again"
+            );
+            self.said = Some(Instant::now());
+            self.unsaid = 0;
+        }
     }
+}
+
+/// The next connection of the listener. An accept that fails is logged and tried again after a pause: it ends neither the
+/// socket nor the process.
+async fn accept_next(listener: &UnixListener, socket: &str, log: &mut AcceptLog) -> UnixStream {
+    loop {
+        match listener.accept().await {
+            Ok((stream, _)) => return stream,
+            Err(e) => {
+                log.failed(socket, &e);
+                tokio::time::sleep(ACCEPT_PAUSE).await;
+            }
+        }
+    }
+}
+
+/// The next connection of the edge connector, once one of its places is free; with no listener, none ever. A connection that
+/// waits for a place waits in the kernel and holds no file of the process.
+async fn accept_outside(
+    listener: Option<&UnixListener>,
+    slots: &Arc<Semaphore>,
+    log: &mut AcceptLog,
+) -> (UnixStream, OwnedSemaphorePermit) {
+    let Some(listener) = listener else {
+        return std::future::pending().await;
+    };
+    let Ok(slot) = Arc::clone(slots).acquire_owned().await else {
+        return std::future::pending().await;
+    };
+    (accept_next(listener, "edge-connector", log).await, slot)
 }
 
 fn accept(
     stream: UnixStream,
     socket: Socket,
+    slot: Option<OwnedSemaphorePermit>,
     state: &Arc<State>,
     peers: &Peers,
     graceful: &GracefulShutdown,
@@ -351,23 +442,42 @@ fn accept(
         async move { Ok::<_, std::convert::Infallible>(handle(&state, socket, req).await) }
     });
     let mut builder = AutoBuilder::new(TokioExecutor::new());
-    builder
-        .http1()
-        .timer(TokioTimer::new())
-        .header_read_timeout(HEADER_TIMEOUT)
-        .max_buf_size(HEADER_MAX);
-    builder
-        .http2()
-        .timer(TokioTimer::new())
-        .max_header_list_size(u32::try_from(HEADER_MAX).unwrap_or(u32::MAX));
+    // The edge connector's socket faces the internet: one request on a connection, over HTTP/1 alone, and an end to the
+    // connection's life, so that a slow sender or reader holds its place and its memory for a bounded time.
+    if socket == Socket::Outside {
+        builder = builder.http1_only();
+        builder
+            .http1()
+            .keep_alive(false)
+            .timer(TokioTimer::new())
+            .header_read_timeout(HEADER_TIMEOUT)
+            .max_buf_size(OUTSIDE_HEADER_MAX);
+    } else {
+        builder
+            .http1()
+            .timer(TokioTimer::new())
+            .header_read_timeout(HEADER_TIMEOUT)
+            .max_buf_size(HEADER_MAX);
+        builder
+            .http2()
+            .timer(TokioTimer::new())
+            .max_header_list_size(u32::try_from(HEADER_MAX).unwrap_or(u32::MAX));
+    }
     let conn = builder
         .serve_connection(TokioIo::new(stream), svc)
         .into_owned();
     let conn = graceful.watch(conn);
     tokio::spawn(async move {
-        if let Err(e) = conn.await {
-            tracing::debug!(error = %e, "connection ended with an error");
+        let served = match slot {
+            Some(_) => tokio::time::timeout(OUTSIDE_LIFE, conn).await,
+            None => Ok(conn.await),
+        };
+        match served {
+            Ok(Err(e)) => tracing::debug!(error = %e, "connection ended with an error"),
+            Err(_) => tracing::debug!("a connection of the edge connector reached its end of life"),
+            Ok(Ok(())) => {}
         }
+        drop(slot);
     });
 }
 
