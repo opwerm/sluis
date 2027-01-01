@@ -1,8 +1,8 @@
 # 0107 — Temporary keys for R2 are signed by sluis from one key per service
 
-**Status:** Proposed
+**Status:** Accepted
 **Layer:** add-on
-**Date:** 2026-12-29
+**Date:** 2027-01-01
 
 Proposal: [issue #817](https://github.com/truvity/sluis/issues/817).
 
