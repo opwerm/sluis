@@ -577,6 +577,13 @@ jobs:
       # run by the steps above (login and token, audit verify, key request and install); tests/e2e/cli/commands.go lists them and
       # `just go-test` fails for a row without a test.
       - run: devbox run -- just local-cli-smoke
+      # The outside variant (docs/contributing/local-harness.md): the same installation started again from nothing, with the
+      # edge connector's socket and a stand-in connector. It is last, because it replaces the project of the steps above.
+      - run: devbox run -- just local-down
+      - run: devbox run -- just local-up
+        env:
+          SLUIS_LOCAL_OUTSIDE: '1'
+      - run: devbox run -- just local-outside-smoke
       - name: What the project did (on a failure only)
         if: ${{ failure() }}
         run: |

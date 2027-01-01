@@ -1,0 +1,24 @@
+# The stand-in for the tunnel's connector in the outside variant of the local installation (compose.outside.yaml). It is a
+# test harness and listens on loopback ports of the host only.
+{
+	auto_https off
+	admin off
+	servers {
+		protocols h1 h2
+	}
+}
+
+# The public name. Whatever the visitor sent as CF-Connecting-IP is dropped, and the address of the peer takes its place, as
+# the edge does.
+https://sluis.dev.local.test:8443 {
+	tls /tls/leaf.pem /tls/leaf.key
+	reverse_proxy unix//run/sluis/entry/dev-outside.sock {
+		header_up CF-Connecting-IP {remote_host}
+	}
+}
+
+# For the tests alone: the headers go as they were sent, so that a test can send none of the address header, or two.
+https://sluis.dev.local.test:9443 {
+	tls /tls/leaf.pem /tls/leaf.key
+	reverse_proxy unix//run/sluis/entry/dev-outside.sock
+}
