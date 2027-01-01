@@ -146,13 +146,12 @@ func initRoot(dir string, now time.Time, zones []string) (*Root, string, error) 
 		BasicConstraintsValid: true,
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 		SignatureAlgorithm:    x509.ECDSAWithSHA384,
-		// Critical name constraints (RFC 5280, 4.2.1.10): the root certifies names under local.test and nothing else. URI
-		// constraints without a leading dot match the host itself, with one the hosts below it.
+		// Critical name constraints (RFC 5280, 4.2.1.10): the root certifies DNS names under local.test and no others.
 		PermittedDNSDomainsCritical: true,
 		PermittedDNSDomains:         zones,
-		PermittedURIDomains:         withSubdomains(zones),
-		// Every other kind of name is shut out, as the intermediate's own request does for IP addresses (REQ-PKI-046): RFC
-		// 5280 leaves a kind with no subtree unconstrained. No IP address (both families), and mail only at local.test.
+		// RFC 5280 leaves a kind with no subtree unconstrained. No IP address (both families), and mail only at local.test.
+		// No URI limit: some programs refuse a good leaf with a URI name under one (ADR 0023), so whoever reads such a
+		// name checks it.
 		ExcludedIPRanges:        []*net.IPNet{{IP: net.IPv4zero, Mask: net.CIDRMask(0, 32)}, {IP: net.IPv6zero, Mask: net.CIDRMask(0, 128)}},
 		PermittedEmailAddresses: withSubdomains(zones),
 	}
@@ -319,9 +318,10 @@ type Policy struct {
 	MinFirmware [3]byte
 	// ContractShape checks the shape of a request as ritueel's reference policy does (handoff.CheckRequestProfile: the four
 	// extensions of an intermediate, with critical name constraints of at least one permitted subtree, and a subject of the
-	// contract's rules) and not as key@ signs it (handoff.CheckInfo: the one canonical shape, a common name only, with every IP
-	// address excluded). It is for running ritueel's request vectors, which are of the first kind, and no flag of the command
-	// sets it. Either way the request is read by the strict reader and the profile applies; key@'s shape is checked besides.
+	// contract's rules) and not as key@ signs it (handoff.CheckInfo: the one canonical shape, a common name only, DNS names only,
+	// and every IP address excluded or none). It is for running ritueel's request vectors, which are of the first kind, and no flag
+	// of the command sets it. Either way the request is read by the strict reader and the profile applies; key@'s shape is
+	// checked besides.
 	ContractShape bool
 	// Listed, when set, is ritueel's rule for names and ranges: a permitted URI constraint is inside only when it equals a listed
 	// URI host, a permitted DNS name only when it equals a listed DNS name, and a permitted IP range only when it equals a listed

@@ -60,13 +60,13 @@ func TestNamesFollowTheContractsForm(t *testing.T) {
 	// The constraints the builder takes are held to the same form.
 	for _, c := range []Constraints{
 		{DNS: []string{"example.123"}}, {DNS: []string{"-a.example.org"}}, {DNS: []string{"a-.example.org"}},
-		{URIHosts: []string{"example.123"}}, {URIHosts: []string{"https://example.org"}}, {DNS: []string{".example.org"}},
+		{DNS: []string{"https://example.org"}}, {DNS: []string{".example.org"}},
 	} {
 		if err := c.Validate(); err == nil {
 			t.Errorf("constraints %+v were accepted", c)
 		}
 	}
-	for _, c := range []Constraints{{URIHosts: []string{".example.org"}}, {DNS: []string{label63 + ".org"}}, {URIHosts: []string{"sluis.example"}}} {
+	for _, c := range []Constraints{{DNS: []string{label63 + ".org"}}, {DNS: []string{"sluis.example"}, LeafNeedsIP: true}} {
 		if err := c.Validate(); err != nil {
 			t.Errorf("constraints %+v: %v", c, err)
 		}

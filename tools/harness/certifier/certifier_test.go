@@ -12,7 +12,6 @@ import (
 	"encoding/pem"
 	"math/big"
 	"net"
-	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -83,7 +82,7 @@ func softwareRequest(t *testing.T, dir, stem string, spec handoff.RequestSpec) *
 func localSpec() handoff.RequestSpec {
 	return handoff.RequestSpec{
 		Subject:     pkix.Name{CommonName: "sluis dev intermediate"},
-		Constraints: handoff.Constraints{URIHosts: []string{"dev.local.test"}, DNS: []string{"dev.local.test"}},
+		Constraints: handoff.Constraints{DNS: []string{"dev.local.test"}},
 	}
 }
 
@@ -160,10 +159,15 @@ func TestTheRootIsMarkedAndConstrained(t *testing.T) {
 	if !c.PermittedDNSDomainsCritical || len(c.PermittedDNSDomains) != 1 || c.PermittedDNSDomains[0] != "local.test" {
 		t.Errorf("name constraints: %v critical %v", c.PermittedDNSDomains, c.PermittedDNSDomainsCritical)
 	}
-	if len(c.ExcludedIPRanges) != 2 || len(c.PermittedEmailAddresses) == 0 || len(c.PermittedURIDomains) == 0 {
-		t.Errorf("the root leaves a kind of name unconstrained: IP exclusions %v, mail %v, URI %v", c.ExcludedIPRanges, c.PermittedEmailAddresses, c.PermittedURIDomains)
+	if len(c.ExcludedIPRanges) != 2 || len(c.PermittedEmailAddresses) == 0 {
+		t.Errorf("the root leaves a kind of name unconstrained: IP exclusions %v, mail %v", c.ExcludedIPRanges, c.PermittedEmailAddresses)
 	}
-	// A leaf of each kind of name, under an intermediate this root certified, verifies inside local.test and nowhere else.
+	// No URI limit, as for an intermediate (ADR 0023): some programs refuse a good leaf with a URI name under one.
+	if len(c.PermittedURIDomains) != 0 || len(c.ExcludedURIDomains) != 0 {
+		t.Errorf("the root has a URI limit: %v %v", c.PermittedURIDomains, c.ExcludedURIDomains)
+	}
+	// A leaf with a DNS, IP or mail name, under an intermediate this root certified, verifies inside local.test and
+	// nowhere else; a URI name is not limited.
 	interKey, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	now := time.Now()
 	inter := &x509.Certificate{SerialNumber: bigOne(), Subject: pkix.Name{CommonName: "i"}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
@@ -180,7 +184,7 @@ func TestTheRootIsMarkedAndConstrained(t *testing.T) {
 		"dns inside":    {&x509.Certificate{DNSNames: []string{"a.dev.local.test"}}, true},
 		"dns outside":   {&x509.Certificate{DNSNames: []string{"example.org"}}, false},
 		"uri inside":    {&x509.Certificate{URIs: []*url.URL{uri("spiffe://dev.local.test/ns/x")}}, true},
-		"uri outside":   {&x509.Certificate{URIs: []*url.URL{uri("spiffe://example.org/ns/x")}}, false},
+		"uri outside":   {&x509.Certificate{URIs: []*url.URL{uri("spiffe://example.org/ns/x")}}, true},
 		"ipv4":          {&x509.Certificate{IPAddresses: []net.IP{net.ParseIP("8.8.8.8")}}, false},
 		"ipv6":          {&x509.Certificate{IPAddresses: []net.IP{net.ParseIP("2001:4860:4860::8888")}}, false},
 		"loopback":      {&x509.Certificate{IPAddresses: []net.IP{net.ParseIP("127.0.0.1")}}, false},
@@ -525,7 +529,7 @@ func (c *cardRun) outcome() string {
 }
 
 func boardSpec() handoff.RequestSpec {
-	return handoff.RequestSpec{Subject: pkix.Name{CommonName: "sluis board intermediate"}, Constraints: handoff.Constraints{URIHosts: []string{"b1.boards.test"}, DNS: []string{"b1.boards.test"}}}
+	return handoff.RequestSpec{Subject: pkix.Name{CommonName: "sluis board intermediate"}, Constraints: handoff.Constraints{DNS: []string{"b1.boards.test"}}}
 }
 
 // A good card request is certified, and the answer installs: the card's serial, firmware, slot and PIN policy are read and
@@ -570,9 +574,8 @@ func TestACardRequestIsRefused(t *testing.T) {
 		"firmware 5.4.3":                      {slot: func() handofftest.Slot { s := good("9c", 1); s.Firmware = []byte{5, 4, 3}; return s }(), want: "policy"},
 		"firmware below the run's minimum":    {slot: good("9c", 1), pol: func(p *Policy) { p.MinFirmware = [3]byte{5, 9, 0} }, want: "policy"},
 		"PIN policy never":                    {slot: func() handofftest.Slot { s := good("9c", 1); s.Policy = []byte{1, 1}; return s }(), want: "policy"},
-		"names outside the root's zones":      {slot: good("9c", 1), spec: &handoff.RequestSpec{Subject: pkix.Name{CommonName: "x"}, Constraints: handoff.Constraints{URIHosts: []string{"example.org"}, DNS: []string{"example.org"}}}, want: "policy"},
+		"names outside the root's zones":      {slot: good("9c", 1), spec: &handoff.RequestSpec{Subject: pkix.Name{CommonName: "x"}, Constraints: handoff.Constraints{DNS: []string{"example.org"}}}, want: "policy"},
 		"a zone of the name only as a suffix": {slot: good("9c", 1), spec: &handoff.RequestSpec{Subject: pkix.Name{CommonName: "x"}, Constraints: handoff.Constraints{DNS: []string{"notboards.test"}}}, want: "policy"},
-		"an IP range with no list":            {slot: good("9c", 1), spec: &handoff.RequestSpec{Subject: pkix.Name{CommonName: "x"}, Constraints: handoff.Constraints{DNS: []string{"boards.test"}, IPRanges: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}}}, want: "policy"},
 		"the card store with no anchors":      {slot: good("9c", 1), pol: func(p *Policy) { p.Attestation = nil }, want: "store-not-allowed"},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"crypto/sha512"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/hex"
 	"fmt"
 	"math/big"
@@ -71,7 +72,7 @@ func (n *node) handoff() keyv2alpha1connect.KeyHandoffServiceClient {
 func handoffSpec() handoff.RequestSpec {
 	return handoff.RequestSpec{
 		Subject:     pkix.Name{CommonName: "Example Intermediate (TEST ONLY)"},
-		Constraints: handoff.Constraints{URIHosts: []string{"dev.example.org"}, DNS: []string{"dev.example.org"}},
+		Constraints: handoff.Constraints{DNS: []string{"dev.example.org"}},
 	}
 }
 
@@ -219,6 +220,106 @@ func TestSignRequestSignsOnlyTheRequestOfItsOwnKey(t *testing.T) {
 	bare := e.startedNode(nodeOpts{})
 	_, err := bare.handoff().Prepare(ctx, connect.NewRequest(&keyv2alpha1.PrepareRequest{Purpose: "x509-intermediate"}))
 	bare.refusal(t, err, connect.CodeFailedPrecondition, reasonPurpose, "purpose")
+}
+
+// verifies: REQ-PKI-045
+// verifies: REQ-PKI-046
+// key@ signs a request whose name constraints permit DNS names and either exclude every IP address or say nothing
+// about addresses. A URI limit, a permitted IP range and one excluded family alone are refused with no signature.
+func TestSignRequestSignsOnlyTheTwoFormsOfNameConstraints(t *testing.T) {
+	n := handoffNode(t, nil)
+	own := n.srv.keys["x509-intermediate"].spki
+	good, err := handoff.CertificationRequestInfo(own, handoffSpec())
+	if err != nil {
+		t.Fatal(err)
+	}
+	gn := func(tag int, b []byte) asn1.RawValue {
+		return asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: tag, Bytes: b}
+	}
+	dns := gn(2, []byte("dev.example.org"))
+	uri := gn(6, []byte("dev.example.org"))
+	rng := gn(7, []byte{192, 0, 2, 0, 255, 255, 255, 0})
+	v4, v6 := gn(7, make([]byte, 8)), gn(7, make([]byte, 32))
+	for name, tc := range map[string]struct {
+		permitted, excluded []asn1.RawValue
+		signed              bool
+	}{
+		"every IP address excluded": {[]asn1.RawValue{dns}, []asn1.RawValue{v4, v6}, true},
+		"no IP limit":               {[]asn1.RawValue{dns}, nil, true},
+		"a URI limit":               {[]asn1.RawValue{dns, uri}, []asn1.RawValue{v4, v6}, false},
+		"a permitted range":         {[]asn1.RawValue{dns, rng}, nil, false},
+		"only IPv4 excluded":        {[]asn1.RawValue{dns}, []asn1.RawValue{v4}, false},
+		"only IPv6 excluded":        {[]asn1.RawValue{dns}, []asn1.RawValue{v6}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			info := withNameConstraints(t, good, tc.permitted, tc.excluded)
+			before := signEvents(n)
+			_, err := n.handoff().SignRequest(context.Background(), connect.NewRequest(&keyv2alpha1.SignRequestRequest{Purpose: "x509-intermediate", Info: info}))
+			if tc.signed {
+				if err != nil {
+					t.Fatalf("SignRequest: %v", err)
+				}
+				return
+			}
+			n.refusal(t, err, connect.CodeInvalidArgument, reasonContent, "info")
+			if signEvents(n) != before {
+				t.Error("a refused call is an audit fact of a signature")
+			}
+		})
+	}
+}
+
+// withNameConstraints is the CertificationRequestInfo info with other name constraints, everything else as it was: what
+// a caller of key@ could send and the builder of sluis does not write.
+func withNameConstraints(t *testing.T, info []byte, permitted, excluded []asn1.RawValue) []byte {
+	t.Helper()
+	marshal := func(v any) []byte {
+		b, err := asn1.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	unmarshal := func(b []byte, v any) {
+		if rest, err := asn1.Unmarshal(b, v); err != nil || len(rest) != 0 {
+			t.Fatalf("unmarshal: %v, %d bytes left", err, len(rest))
+		}
+	}
+	type subtree struct{ Base asn1.RawValue }
+	wrap := func(bases []asn1.RawValue) (out []subtree) {
+		for _, b := range bases {
+			out = append(out, subtree{b})
+		}
+		return out
+	}
+	var cri struct {
+		Version                     int
+		Subject, PKInfo, Attributes asn1.RawValue
+	}
+	unmarshal(info, &cri)
+	var attr struct {
+		Type   asn1.ObjectIdentifier
+		Values asn1.RawValue
+	}
+	unmarshal(cri.Attributes.Bytes, &attr)
+	var exts []pkix.Extension
+	unmarshal(attr.Values.Bytes, &exts)
+	found := false
+	for i := range exts {
+		if exts[i].Id.Equal(asn1.ObjectIdentifier{2, 5, 29, 30}) {
+			exts[i].Value = marshal(struct {
+				Permitted []subtree `asn1:"tag:0,optional"`
+				Excluded  []subtree `asn1:"tag:1,optional"`
+			}{wrap(permitted), wrap(excluded)})
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("no name constraints in the request")
+	}
+	attr.Values = asn1.RawValue{Class: asn1.ClassUniversal, Tag: asn1.TagSet, IsCompound: true, Bytes: marshal(exts)}
+	cri.Attributes = asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0, IsCompound: true, Bytes: marshal(attr)}
+	return marshal(cri)
 }
 
 func signEvents(n *node) int {

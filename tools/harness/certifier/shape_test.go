@@ -128,8 +128,8 @@ func refusedOrIssued(t *testing.T, r *Root, base string, i int, exts []pkix.Exte
 	return outs[0].Reasons[0]
 }
 
-// The strict shape is key@'s: the names that pass are host names inside the zones with every address excluded, and the
-// rest is a refusal.
+// The strict shape is key@'s: the names that pass are DNS names inside the zones, with every address excluded or none,
+// and the rest is a refusal.
 func TestStrictShape(t *testing.T) {
 	base := t.TempDir()
 	r, _, err := Init(filepath.Join(base, "root"), time.Now(), []string{"boards.test"})
@@ -155,7 +155,8 @@ func TestStrictShape(t *testing.T) {
 		{"only a directory name", std([]gname{{4, []byte{0x30, 0x00}}}, both), "policy"},
 		{"only an other name", std([]gname{{0, []byte{6, 1, 0x2a, 0xa0, 0}}}, both), "policy"},
 		{"a name and a directory name", std([]gname{dnsName("dev.boards.test"), {4, []byte{0x30, 0x00}}}, both), "policy"},
-		{"no IP exclusion", std([]gname{dnsName("dev.boards.test")}, nil), "policy"},
+		{"no IP limit", std([]gname{dnsName("dev.boards.test")}, nil), "issued"},
+		{"a URI limit", std([]gname{dnsName("dev.boards.test"), {6, []byte("dev.boards.test")}}, both), "policy"},
 		{"only IPv4 excluded", std([]gname{dnsName("dev.boards.test")}, []gname{allIPv4}), "policy"},
 		{"a permitted address range", std([]gname{dnsName("dev.boards.test"), {7, []byte{10, 0, 0, 0, 255, 0, 0, 0}}}, nil), "policy"},
 		{"key usage with digital signature", []pkix.Extension{basicConstraints(0), keyUsage(0x86, 8), nameConstraints([]gname{dnsName("dev.boards.test")}, both), eku(false)}, "policy"},

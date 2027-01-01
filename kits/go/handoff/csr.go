@@ -30,19 +30,18 @@ var (
 	oidAuthorityKeyID = asn1.ObjectIdentifier{2, 5, 29, 35}
 )
 
-// Constraints are the name constraints of an intermediate (ADR 0023, "The intermediate's name constraints"):
-// critical, at least one permitted subtree.
+// Constraints are the name constraints of an intermediate as sluis writes them (ADR 0023, "The intermediate's name
+// constraints", amended 2027-01-01): critical, the permitted DNS names, and one of two forms for IP addresses. sluis
+// writes no URI limit and no permitted IP range: common programs refuse good certificates under them. The contract
+// allows more forms than these two (NameConstraintsOK).
 type Constraints struct {
-	// URIHosts are the permitted URI hosts: the boundary's SPIFFE trust domain.
-	URIHosts []string
 	// DNS are the permitted DNS names: the boundary's public hosts and zones. A name permits itself and every name
 	// below it (RFC 5280, section 4.2.1.10).
 	DNS []string
-	// IPRanges are the permitted IP ranges the boundary declares. With none, the request excludes every IP address
-	// (0.0.0.0/0 and ::/0), because RFC 5280 leaves a type with no subtree unconstrained. With one or more, it excludes
-	// nothing, and an address in no permitted range is not permitted, in either family (the contract's "A permitted IP range
-	// bounds both families"). Ranges do not count as names: a URI host or a DNS name is needed beside them.
-	IPRanges []netip.Prefix
+	// LeafNeedsIP says that a leaf of the intermediate needs an IP address: the request then says nothing about IP
+	// addresses, and the intermediate does not limit them. Without it the request excludes every IP address
+	// (0.0.0.0/0 and ::/0), because RFC 5280 leaves a type with no subtree unconstrained.
+	LeafNeedsIP bool
 }
 
 // ValidDNSName reports whether s is a DNS name of the contract (the page's "The names in the name constraints"): the syntax of
@@ -83,37 +82,20 @@ func allDigits(s string) bool {
 	return s != ""
 }
 
-// Validate refuses constraints that cannot be a request: no permitted DNS name or URI host, a name that is not a
-// lower-case host name, a range that the contract does not allow (validRange) or that is named twice.
+// Validate refuses constraints that cannot be a request: no permitted DNS name, or a name that is not a lower-case
+// host name.
 func (c Constraints) Validate() error {
-	if len(c.URIHosts)+len(c.DNS) == 0 {
-		return errors.New("handoff: a request needs at least one permitted DNS name or URI host; IP ranges alone are refused")
+	if len(c.DNS) == 0 {
+		return errors.New("handoff: a request needs at least one permitted DNS name")
 	}
-	if n := len(c.URIHosts) + len(c.DNS) + len(c.IPRanges); n > maxSubtrees {
+	if n := len(c.DNS); n > maxSubtrees {
 		// key@ signs at most this many (CheckInfo); say so here, with the number, and not as a refusal of the signature.
-		return fmt.Errorf("handoff: %d permitted names and ranges, at most %d are signed", n, maxSubtrees)
-	}
-	for _, h := range c.URIHosts {
-		if !ValidURIHost(h) {
-			return errors.New("handoff: a permitted URI host is not a lower-case host name")
-		}
+		return fmt.Errorf("handoff: %d permitted names, at most %d are signed", n, maxSubtrees)
 	}
 	for _, d := range c.DNS {
 		if !ValidDNSName(d) {
 			return errors.New("handoff: a permitted DNS name is not a lower-case host name")
 		}
-	}
-	seen := map[netip.Prefix]bool{}
-	for _, p := range c.IPRanges {
-		switch {
-		case p.Addr().Is4In6():
-			return errors.New("handoff: a permitted IPv4 range is written as IPv4, not as IPv6")
-		case !validRange(p):
-			return errors.New("handoff: a permitted IP range is not a prefix in its masked form: it has bits set beyond its length")
-		case seen[p]:
-			return errors.New("handoff: a permitted IP range is named twice")
-		}
-		seen[p] = true
 	}
 	return nil
 }
@@ -185,7 +167,7 @@ func CertificationRequestInfo(spki []byte, spec RequestSpec) ([]byte, error) {
 	// The bounds key@ signs within, checked here with the same function, so that a request that is too large is an error
 	// of the command that names the bound, and not a generic refusal of the signature.
 	if err := CheckInfo(info, spki); err != nil {
-		return nil, fmt.Errorf("handoff: the request is not one key@ signs (%w): a subject of at most %d octets, at most %d names and ranges, and %d octets of request", err, maxSubject, maxSubtrees, maxInfo)
+		return nil, fmt.Errorf("handoff: the request is not one key@ signs (%w): a subject of at most %d octets, at most %d names, and %d octets of request", err, maxSubject, maxSubtrees, maxInfo)
 	}
 	return info, nil
 }
@@ -250,8 +232,8 @@ func requestedExtensions(c Constraints) ([]pkix.Extension, error) {
 	}, nil
 }
 
-// nameConstraints encodes NameConstraints (RFC 5280, section 4.2.1.10): the permitted URI hosts, DNS names and IP
-// ranges, and, when no IP range is permitted, both address families excluded.
+// nameConstraints encodes NameConstraints (RFC 5280, section 4.2.1.10): the permitted DNS names and, unless a leaf
+// needs an IP address, both address families excluded.
 func nameConstraints(c Constraints) ([]byte, error) {
 	general := func(tag int, b []byte) asn1.RawValue {
 		return asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: tag, Bytes: b}
@@ -260,13 +242,7 @@ func nameConstraints(c Constraints) ([]byte, error) {
 	for _, d := range c.DNS {
 		permitted = append(permitted, general(2, []byte(d)))
 	}
-	for _, h := range c.URIHosts {
-		permitted = append(permitted, general(6, []byte(h)))
-	}
-	for _, p := range c.IPRanges {
-		permitted = append(permitted, general(7, ipSubtree(p)))
-	}
-	if len(c.IPRanges) == 0 {
+	if !c.LeafNeedsIP {
 		excluded = append(excluded, general(7, ipSubtree(netip.MustParsePrefix("0.0.0.0/0"))), general(7, ipSubtree(netip.MustParsePrefix("::/0"))))
 	}
 	return encodeNameConstraints(permitted, excluded)

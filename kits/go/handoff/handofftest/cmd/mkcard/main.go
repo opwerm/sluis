@@ -57,7 +57,7 @@ func run(dir, stem string, serial int64, slot, names string) error {
 	}
 	info, err := handoff.CertificationRequestInfo(spki, handoff.RequestSpec{
 		Subject:     pkix.Name{CommonName: "sluis board intermediate"},
-		Constraints: handoff.Constraints{URIHosts: []string{names}, DNS: []string{names}},
+		Constraints: handoff.Constraints{DNS: []string{names}},
 	})
 	if err != nil {
 		return err

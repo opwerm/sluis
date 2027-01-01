@@ -6,7 +6,6 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"errors"
-	"net/netip"
 	"strings"
 	"testing"
 )
@@ -39,7 +38,7 @@ func TestRequestIsAValidPKCS10(t *testing.T) {
 
 // verifies: REQ-PKI-045
 // The name constraints are read back by a real X.509 parser from a certificate that carries the request's
-// extensions: critical, the permitted URI host and DNS names, and nothing permitted for an IP address.
+// extensions: critical, the permitted DNS names, no URI limit, and nothing permitted for an IP address.
 func TestRequestNameConstraintsPermitOnlyTheBoundarysNames(t *testing.T) {
 	root := newRoot(t, "Example Root")
 	der := makeRequest(t, newKey(t), testSpec())
@@ -53,8 +52,8 @@ func TestRequestNameConstraintsPermitOnlyTheBoundarysNames(t *testing.T) {
 	if got := strings.Join(cert.PermittedDNSDomains, ","); got != "dev.example.org,dev.example.internal" {
 		t.Errorf("permitted DNS = %q", got)
 	}
-	if len(cert.PermittedURIDomains) != 1 || cert.PermittedURIDomains[0] != "dev.example.org" {
-		t.Errorf("permitted URI = %v", cert.PermittedURIDomains)
+	if len(cert.PermittedURIDomains) != 0 || len(cert.ExcludedURIDomains) != 0 {
+		t.Errorf("a URI limit: permitted %v, excluded %v", cert.PermittedURIDomains, cert.ExcludedURIDomains)
 	}
 	if !cert.IsCA || cert.MaxPathLen != 0 || !cert.MaxPathLenZero {
 		t.Errorf("basic constraints: CA %v, path length %d (zero %v)", cert.IsCA, cert.MaxPathLen, cert.MaxPathLenZero)
@@ -65,29 +64,28 @@ func TestRequestNameConstraintsPermitOnlyTheBoundarysNames(t *testing.T) {
 }
 
 // verifies: REQ-PKI-046
-// With no IP range declared the request excludes both address families, so that no leaf of the intermediate can carry an
-// address; with a range declared it is permitted and nothing is excluded.
-func TestRequestExcludesEveryIPRangeWhenNoneIsDeclared(t *testing.T) {
+// The request excludes both address families, so that no leaf of the intermediate can carry an address; when a leaf
+// needs one, the request says nothing about IP addresses. No range is ever permitted.
+func TestRequestExcludesEveryIPAddressUnlessALeafNeedsOne(t *testing.T) {
 	root := newRoot(t, "Example Root")
 	for _, tc := range []struct {
-		name      string
-		ranges    []netip.Prefix
-		permitted int
-		excluded  []string
+		name     string
+		needsIP  bool
+		excluded []string
 	}{
-		{"none declared", nil, 0, []string{"0.0.0.0/0", "::/0"}},
-		{"one declared", []netip.Prefix{netip.MustParsePrefix("10.20.0.0/16")}, 1, nil},
+		{"no leaf needs one", false, []string{"0.0.0.0/0", "::/0"}},
+		{"a leaf needs one", true, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := testSpec()
-			spec.Constraints.IPRanges = tc.ranges
+			spec.Constraints.LeafNeedsIP = tc.needsIP
 			der := makeRequest(t, newKey(t), spec)
 			cert, err := x509.ParseCertificate(issue(t, root, der, testNow, testNow.AddDate(0, 13, 0), nil))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(cert.PermittedIPRanges) != tc.permitted {
-				t.Errorf("permitted IP ranges = %v, want %d", cert.PermittedIPRanges, tc.permitted)
+			if len(cert.PermittedIPRanges) != 0 {
+				t.Errorf("permitted IP ranges = %v", cert.PermittedIPRanges)
 			}
 			var got []string
 			for _, n := range cert.ExcludedIPRanges {
@@ -102,21 +100,13 @@ func TestRequestExcludesEveryIPRangeWhenNoneIsDeclared(t *testing.T) {
 
 func TestConstraintsRefuseWhatCannotBeARequest(t *testing.T) {
 	for name, c := range map[string]Constraints{
-		"no subtree":         {},
-		"upper case":         {DNS: []string{"Dev.Example.org"}},
-		"underscore":         {DNS: []string{"a_b.example.org"}},
-		"empty host":         {URIHosts: []string{""}},
-		"a URL as a host":    {URIHosts: []string{"spiffe://dev.example.org"}},
-		"ranges and no name": {IPRanges: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}},
-		"unmasked range":     {DNS: []string{"example.org"}, IPRanges: []netip.Prefix{netip.MustParsePrefix("198.51.100.7/8")}},
-		"IPv4 written as IPv6": {
-			DNS: []string{"example.org"}, IPRanges: []netip.Prefix{netip.MustParsePrefix("::ffff:192.0.2.0/120")},
-		},
-		"a range twice": {
-			DNS:      []string{"example.org"},
-			IPRanges: []netip.Prefix{netip.MustParsePrefix("2001:db8::/32"), netip.MustParsePrefix("2001:DB8::/32")},
-		},
-		"no prefix": {DNS: []string{"example.org"}, IPRanges: []netip.Prefix{{}}},
+		"no subtree":       {},
+		"no name":          {LeafNeedsIP: true},
+		"upper case":       {DNS: []string{"Dev.Example.org"}},
+		"underscore":       {DNS: []string{"a_b.example.org"}},
+		"empty name":       {DNS: []string{""}},
+		"a URL as a name":  {DNS: []string{"spiffe://dev.example.org"}},
+		"a leading period": {DNS: []string{".example.org"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := CertificationRequestInfo(spkiOf(t, &newKey(t).PublicKey), RequestSpec{Constraints: c}); err == nil {
