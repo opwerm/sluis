@@ -210,6 +210,43 @@ remove_project() {
 	} >/dev/null || die "Docker could not remove all of the project '$project'; run it again"
 }
 
+# ---- ports ------------------------------------------------------------------
+
+# port_taken PORT: something listens on it where the trial would: on 127.0.0.1, or on every address. /proc lists what
+# listens, so no further program is needed; where it cannot be read, Docker still refuses a taken port at the start.
+port_taken() {
+	cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk -v want="$(printf '%04X' "$1")" '
+		$4 == "0A" && split($2, a, ":") == 2 && a[2] == want && (a[1] ~ /^0+$/ || a[1] == "0100007F" || a[1] == "0000000000000000FFFF00000100007F") { found = 1 }
+		END { exit !found }'
+}
+
+# The first free port from PORT + 1000 on, to offer in place of a taken one.
+free_port() {
+	p=$(($1 + 1000))
+	[ "$p" -le 65000 ] || p=20000
+	while port_taken "$p" || [ "$p" = "$port" ] || [ "$p" = "$idp_port" ]; do p=$((p + 1)); done
+	printf '%s' "$p"
+}
+
+# Before anything is made, downloaded or started: both ports are free, or held by this trial's own part.
+need_ports() {
+	taken=
+	choose=
+	for want in "forwarder $port SLUIS_TRIAL_PORT" "keycloak $idp_port SLUIS_TRIAL_IDP_PORT"; do
+		# shellcheck disable=SC2086 # three words
+		set -- $want
+		port_taken "$2" || continue
+		own=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1" --filter status=running)
+		[ -z "$own" ] || continue
+		taken="$taken${taken:+ and }$2"
+		choose="$choose$3=$(free_port "$2") "
+	done
+	[ -n "$taken" ] || return 0
+	what="another program holds port $taken on this computer ('ss -ltn' lists the ports in use). Nothing was downloaded or started"
+	[ -f "$state/settings" ] || die "$what. Choose other ports and start again: ${choose}./sluis-trial up"
+	die "$what. This trial keeps the ports of its first start: stop that program and run './sluis-trial up' again. Or remove the trial's data with './sluis-trial down --delete-data' and start on other ports: ${choose}./sluis-trial up"
+}
+
 # ---- compose ----------------------------------------------------------------
 
 # Every image of the release by its digest, from the release's own list.
@@ -631,6 +668,7 @@ cmd_up() {
 	take_lock
 	load_settings
 	own_or_nothing
+	need_ports
 	if [ ! -f "$state/prepared" ]; then
 		# The record of the settings comes first, so that `down` can remove whatever a start that was cut off had made.
 		rm -rf "$state"
@@ -751,7 +789,7 @@ cmd_disallow() {
 	grep -vx -e "$id" "$state/allowed" >"$state/allowed.new" || true
 	mv "$state/allowed.new" "$state/allowed"
 	apply_rules
-	say "the account $id no longer has the rights of alice. A sign-in that it has open may keep working until it ends."
+	say "the account $id no longer has the rights of alice. A console that it has open then says 'You may not do this' and has no 'Sign out' button: close that window."
 }
 
 # `down` when state/ has no settings: what Docker's labels show that this folder made, and nothing else.
