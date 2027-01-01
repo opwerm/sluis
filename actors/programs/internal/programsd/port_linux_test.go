@@ -196,7 +196,7 @@ func TestTheWordsOfSystemdAreTakenOut(t *testing.T) {
 	}
 }
 
-// verifies: REQ-KEYS-327
+// verifies: REQ-KEYS-375
 //
 // Over a port from systemd the actor serves only when it cannot open a connection itself. This test process can.
 func TestAPortFromSystemdNeedsAProcessWithoutANetwork(t *testing.T) {
@@ -211,6 +211,47 @@ func TestAPortFromSystemdNeedsAProcessWithoutANetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = p.Close()
+}
+
+// verifies: REQ-KEYS-375
+//
+// A unit with PrivateNetwork=no can still open no Internet socket, and is refused for the network that it sees.
+func TestAProcessThatSeesANetworkIsRefused(t *testing.T) {
+	const (
+		header = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n"
+		route  = "eth0\t00000000\t010200C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n"
+		lo6    = "00000000000000000000000000000001 01 80 10 80       lo\n"
+		eth6   = "fe800000000000000000000000000011 02 40 20 80     eth0\n"
+	)
+	for name, tc := range map[string]struct {
+		route, inet6 string
+		refused      bool
+	}{
+		"loopback alone":           {header, lo6, false},
+		"nothing of IPv6":          {header, "", false},
+		"a kernel without IPv6":    {header, "-", false},
+		"a route of IPv4":          {header + route, lo6, true},
+		"an address of IPv6":       {header, lo6 + eth6, true},
+		"IPv4, a kernel without 6": {header + route, "-", true},
+	} {
+		dir := t.TempDir()
+		write := func(file, text string) {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write("route", tc.route)
+		if tc.inet6 != "-" {
+			write("if_inet6", tc.inet6)
+		}
+		err := hasNoNetwork(dir)
+		if (err != nil) != tc.refused || (tc.refused && !strings.Contains(err.Error(), "interface eth0")) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := hasNoNetwork(t.TempDir()); err == nil {
+		t.Error("with nothing to read it serves")
+	}
 }
 
 // verifies: REQ-KEYS-373
@@ -343,7 +384,7 @@ func TestTheCertificateIsReadAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bound, err := listen(e.listen, port, e.server.auth, e.server.lines)
+	bound, err := e.server.listen(e.listen, port)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -660,7 +660,7 @@ func (e *env) start() {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	bound, err := listen(e.listen, port, e.server.auth, e.server.lines)
+	bound, err := e.server.listen(e.listen, port)
 	if err != nil {
 		e.t.Fatal(err)
 	}

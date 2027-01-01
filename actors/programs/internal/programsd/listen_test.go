@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -135,14 +136,13 @@ func TestManyProgramsAtOnceAreAnswered(t *testing.T) {
 	e := newEnv(t)
 	var wg sync.WaitGroup
 	errs := make(chan error, 2*maxUnaccepted)
-	for range 2 * maxUnaccepted {
-		c := e.as("photos/photos")
+	for i := range 2 * maxUnaccepted {
+		// Each ServiceAccount has connectionsOfIdentity places.
+		c := e.as("photos/p" + strconv.Itoa(i%(2*maxUnaccepted/connectionsOfIdentity)))
 		wg.Go(func() {
-			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-			defer cancel()
-			_, err := c.Capabilities(ctx, connect.NewRequest(&sealv1alpha1.CapabilitiesRequest{}))
-			// One identity has a limit of its own of calls at once and in a minute: it is not the point here.
-			if connect.CodeOf(err) == connect.CodeResourceExhausted {
+			err := capabilities(t, c)
+			// A refusal of the identity, which no document names, or of its limits of calls is an answer too.
+			if answered(err) {
 				err = nil
 			}
 			errs <- err
