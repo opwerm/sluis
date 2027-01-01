@@ -70,14 +70,14 @@ change "$top/config/installation-client.json" 's|"https://sluis-console\.dev\.lo
 change "$top/config/upstream.json" 's|http://127\.0\.0\.1:8180/|http://127.0.0.1:__IDP_PORT__/|'
 grep -q 'sluis-console\.dev\.localhost/' "$top"/config/installation-client.json && die "a redirect of the console has no port"
 
-# The tests' configuration declares clients, accounts, programs and keys that only the tests use. The trial ships none of
-# them: the clients are an allow list, and a policy or a document that changed its shape stops the packing.
+# The tests' configuration declares clients, accounts, programs, keys and a mint target that only the tests use. The
+# trial ships none of them: the clients are an allow list, and a policy or a document that changed its shape stops the packing.
 # (`sessions` is what the console's list of people asks a token for, `kv` what `sluis kv` does)
 jq '. as $all | ["sluis-cli", "console", "sessions", "kv", "example-app"] | map(. as $k | if $all[$k] then {($k): $all[$k]} else error($k) end) | add' \
 	"$top/config/installation-client.json" >"$work/clients.json" || die "installation-client.json lacks a client that the trial keeps"
 cp "$work/clients.json" "$top/config/installation-client.json"
 # (no plan, not a plan with no recipient, which store@ refuses)
-for f in program-keys.json program-trust.json backup-plan.json; do
+for f in program-keys.json program-trust.json backup-plan.json installation-minter-target.json minter-bounds.json; do
 	printf '{}\n' >"$top/config/$f"
 done
 # The rules of policy.cedar, one to a paragraph: the ones about those accounts and clients go, and a heading that is left
