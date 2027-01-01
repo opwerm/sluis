@@ -126,7 +126,10 @@ done
 # SMOKE_ORDER (versions of this line, ascending), SMOKE_CHAIN (the builds of this line, ascending, the build under test last),
 # SMOKE_ALL (the packages of the build under test), and SMOKE_OLD and SMOKE_OLD_URL (the release of the numbering before this line and
 # its repository, both empty when a host does not start from it).
-common='
+# The distribution's packages come from the network, so a failed download is tried again (tools/ci/retry.sh), in the container too.
+# shellcheck source=tools/ci/retry.sh
+. "$root/tools/ci/retry.sh"
+common="$(declare -f retry dnf_try)"'
 set -euo pipefail
 ok() { echo "ok   $*"; }
 die() { echo "FAIL $*" >&2; exit 1; }
@@ -214,6 +217,8 @@ fi
 '
 rpm_script="$common"'
 printf "%s\n" "$SMOKE_KEY" >/etc/pki/rpm-gpg/sluis-preview.asc
+# The mirror list of the distribution is tried first: where it gives nothing, its download host serves the rest of this script.
+retry dnf_try dnf -y -q makecache >/dev/null
 repo_file() { # repo_file ID URL: a repository that is off until a command enables it
     cat >"/etc/yum.repos.d/$1.repo" <<REPO
 [$1]

@@ -55,6 +55,11 @@ sed -e "s/__SLUIS_LOCAL_CLIENT_SECRET__/$client/" -e "s/__ALICE_PASSWORD__/$alic
 	"$here/realm.json" >"$realm/realm.json"
 chmod 0644 "$realm/realm.json"
 
+# A download of the image that fails is tried again.
+# shellcheck source=tools/ci/retry.sh
+. "$here/../../../../tools/ci/retry.sh"
+retry_pull "$image"
+
 docker rm -f "$name" >/dev/null 2>&1 || true
 docker run -d --name "$name" -p "$port:8080" \
 	-e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$admin" \

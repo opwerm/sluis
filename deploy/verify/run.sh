@@ -80,7 +80,11 @@ pids=()
 for n in ${nodes//,/ }; do
     IFS=$'\t' read -r _ _ base dockerfile < <(awk -F'\t' -v n="$n" '$1 == n' "$here/nodes.tsv")
     [ -n "$base" ] || { echo "run: $n is not in nodes.tsv" >&2; exit 2; }
-    docker build --quiet --build-arg "BASE=$base" --tag "sluis-verify-$n" --file "$here/$dockerfile" "$here/images" >/dev/null
+    # A download that fails is tried again (tools/ci/retry.sh): the base image here, the packages in the Dockerfile, which reads
+    # the same file through the build context `ci`.
+    "$root/tools/ci/retry.sh" retry_pull "$base"
+    DOCKER_BUILDKIT=1 docker build --quiet --build-context "ci=$root/tools/ci" --build-arg "BASE=$base" --tag "sluis-verify-$n" \
+        --file "$here/$dockerfile" "$here/images" >/dev/null
     "$here/lifecycle.sh" --node "$n" --arch "$arch" --repo "$work/repo" --server "$work/packages" --packages "$pk" --version "$version" \
         --previous-packages "$prev/packages" --previous-version "$pversion" --out "$out" >"$out/$n.stdout" 2>&1 &
     pids+=($!)

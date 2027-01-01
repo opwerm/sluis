@@ -165,7 +165,7 @@ jobs:
       - run: devbox run -c .github/devbox/workflows -- actionlint
       # The same scripts as in the full set, so that a pull request shows what `main` would. devbox runs a command in the
       # folder of its configuration: hence the full paths, and -x -P to find the files that a script reads.
-      - run: devbox run -c .github/devbox/workflows -- shellcheck -x -P "$PWD" "$PWD"/deploy/boards/*.sh "$PWD"/deploy/verify/*.sh "$PWD"/tools/release/*.sh
+      - run: devbox run -c .github/devbox/workflows -- shellcheck -x -P "$PWD" "$PWD"/deploy/boards/*.sh "$PWD"/deploy/verify/*.sh "$PWD"/tools/release/*.sh "$PWD"/tools/ci/retry.sh
       # The tests of the board scripts against stand-ins, as in the full set: they need no build. Two minutes for the longest.
       - name: The tests of the board scripts
         run: |

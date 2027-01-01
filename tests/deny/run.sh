@@ -101,6 +101,13 @@ if [ -z "${SLUIS_CONSOLE_BUNDLE:-}" ]; then
 fi
 [ -r "$SLUIS_CONSOLE_BUNDLE/index.html" ] || { echo "deny: SLUIS_CONSOLE_BUNDLE has no index.html" >&2; exit 1; }
 
+# What `build` and `up` would download: the base image of the build and the images that are not built here. A download that
+# fails is tried again (tools/ci/retry.sh).
+# shellcheck source=tools/ci/retry.sh
+. tools/ci/retry.sh
+theirs=$("${compose[@]}" config --images | grep -v "^$project/" | sort -u)
+# shellcheck disable=SC2046,SC2086 # one image on each word
+retry_pull $(sed -n 's/^FROM \([^ ]*\).*/\1/p' deploy/local/Dockerfile) $theirs
 "${compose[@]}" build
 "${compose[@]}" up -d --wait --wait-timeout 180 || {
 	echo "deny: the project did not become healthy" >&2

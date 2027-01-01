@@ -85,6 +85,7 @@ judge_restore() {
         schema/key-plan/* | schema/backup-plan/* | schema/boundary/* | schema/bootstrap/* | schema/kv-store/* | schema/minter-bounds/* | schema/installation-minter-target/*) ;;
         # The installation, its identity provider, and the programs that drive the smokes.
         deploy/local/* | tests/installations/local/* | tests/e2e/person/* | cli/sluis/* | tools/internal/jsondoc/*) ;;
+        tools/ci/retry.sh) ;;
         tools/harness/ca/* | tools/harness/config-seed/* | tools/harness/kclogin/* | tools/harness/upstream-subjects/*) ;;
 
         # What cannot affect them: pages, the website, the prose and what only GitHub or a release reads.

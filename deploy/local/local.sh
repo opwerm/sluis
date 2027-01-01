@@ -93,6 +93,9 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
+# A download of an image that fails is tried again.
+# shellcheck source=tools/ci/retry.sh
+. tools/ci/retry.sh
 state=.cache/local
 seed=$state/seed
 export SLUIS_LOCAL_SEED=$root/$seed
@@ -434,7 +437,7 @@ pages() {
 images() {
 	if [ "$images_mode" = release ]; then
 		[ -n "${SLUIS_LOCAL_VERSION:-}${SLUIS_RELEASE_IMAGES:-}" ] || { echo "local: SLUIS_LOCAL_IMAGES=release needs SLUIS_LOCAL_VERSION or SLUIS_RELEASE_IMAGES" >&2; exit 1; }
-		"${compose[@]}" pull --quiet || { echo "local: the images of the release could not be pulled" >&2; exit 1; }
+		retry "${compose[@]}" pull --quiet || { echo "local: the images of the release could not be pulled" >&2; exit 1; }
 		return 0
 	fi
 	deploy/local/build.sh
@@ -442,6 +445,11 @@ images() {
 	case "$(uname -m)" in x86_64 | amd64) a=amd64 ;; *) a=arm64 ;; esac
 	[ -x ".cache/rqlite/linux-$a/rqlited" ] || { echo "local: no rqlited; run 'just rqlite-fetch'" >&2; exit 1; }
 	install -m 0755 ".cache/rqlite/linux-$a/rqlited" dist/local/rqlite/rqlited
+	# What `build` and `up` would download: the base image of the build and the images that are not built here.
+	local theirs
+	theirs=$("${compose[@]}" config --images | grep -v '^sluis-local/' | sort -u)
+	# shellcheck disable=SC2046,SC2086 # one image on each word
+	retry_pull $(sed -n 's/^FROM \([^ ]*\).*/\1/p' deploy/local/Dockerfile) $theirs || { echo "local: an image could not be pulled" >&2; exit 1; }
 	"${compose[@]}" build
 }
 

@@ -67,7 +67,10 @@ pv=$(awk '/^Package: sluis-cli$/ { f = 1 } f && /^Version: / { print $2; exit }'
 echo "repo-smoke: package version $pv"
 
 # What runs inside a container. Both scripts read SMOKE_URL, SMOKE_PV, SMOKE_SCENARIO (cli or base) and SMOKE_EXPECT_VERSION.
-common='
+# The distribution's packages come from the network, so a failed download is tried again (tools/ci/retry.sh), in the container too.
+# shellcheck source=tools/ci/retry.sh
+. "$root/tools/ci/retry.sh"
+common="$(declare -f retry dnf_try)"'
 set -euo pipefail
 ok() { echo "ok   $*"; }
 die() { echo "FAIL $*" >&2; exit 1; }
@@ -82,7 +85,8 @@ systemd_before=no; dpkg -s systemd >/dev/null 2>&1 && systemd_before=yes
 if [ "$SMOKE_SCENARIO" = cli ]; then target=sluis-cli; else target=sluis; fi
 # The repository is the only source of the package: it is what apt policy says about the candidate.
 apt-cache policy "$target" | grep -F "$SMOKE_URL/apt" >/dev/null || die "apt does not offer $target from the repository"
-apt-get install -y -qq "$target" >/dev/null
+install_target() { apt-get update -qq >/dev/null && apt-get install -y -qq "$target" >/dev/null; }
+retry install_target
 ver() { dpkg-query -W -f="\${Version}" "$1"; }
 [ "$(ver sluis-cli)" = "$SMOKE_PV" ] || die "sluis-cli is $(ver sluis-cli), want $SMOKE_PV"
 ok "sluis-cli $SMOKE_PV installed"
@@ -106,6 +110,8 @@ if [ -n "$SMOKE_EXPECT_VERSION" ]; then
 fi
 '
 rpm_script="$common"'
+# The mirror list of the distribution is tried first: where it gives nothing, its download host serves the rest of this script.
+retry dnf_try dnf -y -q makecache >/dev/null
 cat >/etc/yum.repos.d/sluis-test.repo <<REPO
 [sluis-test]
 name=sluis throwaway repository (UNSIGNED, tests only)
@@ -118,7 +124,7 @@ dnf -y -q makecache --refresh --disablerepo="*" --enablerepo=sluis-test >/dev/nu
 systemd_before=no; rpm -q systemd >/dev/null 2>&1 && systemd_before=yes
 if [ "$SMOKE_SCENARIO" = cli ]; then target=sluis-cli; else target=sluis; fi
 dnf -q repoquery --repo=sluis-test --qf "%{name}" "$target" | grep -Fx "$target" >/dev/null || die "dnf does not offer $target from the repository"
-dnf -y -q install "$target" >/dev/null
+retry dnf_try dnf -y -q install "$target" >/dev/null
 ver() { rpm -q --qf "%{version}" "$1"; }
 pvr="$SMOKE_PV"
 [ "$(ver sluis-cli)" = "$pvr" ] || die "sluis-cli is $(ver sluis-cli), want $pvr"

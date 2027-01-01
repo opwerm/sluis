@@ -99,7 +99,8 @@ fi
 
 # One image of the release is on the computer before `up`: `down --images` must leave it.
 if ! docker image inspect "${images[0]}" >/dev/null 2>&1; then
-	docker pull --quiet "${images[0]}" >/dev/null
+	# A download that fails is tried again (tools/ci/retry.sh).
+	"$root/tools/ci/retry.sh" docker pull --quiet "${images[0]}" >/dev/null
 	pulled_here=${images[0]}
 fi
 before_images=$(present)
