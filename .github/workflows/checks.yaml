@@ -317,7 +317,7 @@ jobs:
       # Before the build: a zig whose musl malloc keeps memory for ever builds executables that pass every other check.
       - run: devbox run -- just musl-alloc-check
       - run: devbox run -- just build-arm64
-      - run: devbox run -- shellcheck deploy/boards/*.sh
+      - run: devbox run -- shellcheck -x deploy/boards/*.sh
       - name: The recipients, the check and the one-board-at-a-time rule, against a stand-in for ssh
         run: devbox run -- deploy/boards/recipients-test.sh
       # The firewall tests check the generated rules with nft -c and, in a network namespace, with packets; without nft they say so and skip.
@@ -800,7 +800,7 @@ jobs:
       - if: ${{ steps.scope.outputs.run == 'true' }}
         run: tools/ci/source-times.sh ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' && 'record' || 'apply' }} target/.sources
       - if: ${{ steps.scope.outputs.run == 'true' }}
-        run: devbox run -- shellcheck tools/release/*.sh
+        run: devbox run -- shellcheck -x tools/release/*.sh
       # The upstream the smokes need, made as the job smokes makes it.
       - name: The upstream, Keycloak 26.8 with the realm of the test users
         if: ${{ steps.scope.outputs.run == 'true' }}
