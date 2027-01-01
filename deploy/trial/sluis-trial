@@ -247,6 +247,70 @@ need_ports() {
 	die "$what. This trial keeps the ports of its first start: stop that program and run './sluis-trial up' again. Or remove the trial's data with './sluis-trial down --delete-data' and start on other ports: ${choose}./sluis-trial up"
 }
 
+# ---- does the computer reach it? ---------------------------------------------
+
+# Every part can be healthy and still nobody on the computer reach them: Docker passes a published port on to its
+# container over the computer's routes, and a VPN may route the range of the trial's network elsewhere. The port then
+# accepts a connection and never answers. So the two addresses are asked over the computer's own network, as a browser
+# asks them.
+
+# ask URL: one request with the wget of the forwarder's image, in the computer's network (--network host) and not in the
+# trial's. It ends after 5 seconds without an answer.
+ask() {
+	image=$(awk '$1 == "image:" && $2 ~ /^caddy@sha256:/ { print $2; exit }' "$here/deploy/local/compose.yaml")
+	docker run --rm --pull never --init --network host --add-host sluis.dev.localhost:127.0.0.1 --cap-drop ALL --read-only \
+		--security-opt no-new-privileges --entrypoint timeout "$image" 5 wget -q -Y off --no-check-certificate -O /dev/null "$1"
+}
+
+# answers URL TRIES: 0 it answered, 1 it did not, 2 Docker could not run the request.
+answers() {
+	n=0
+	while :; do
+		rc=0
+		ask "$1" >/dev/null 2>&1 || rc=$?
+		case "$rc" in 0) return 0 ;; 125 | 126 | 127) return 2 ;; esac
+		n=$((n + 1))
+		[ "$n" -lt "$2" ] || return 1
+		sleep 2
+	done
+}
+
+# check_reach TRIES: fails with the first of the trial's two addresses that does not answer, named in $unreached.
+check_reach() {
+	for url in "$(issuer_url)/healthz" "http://127.0.0.1:$idp_port/realms/sluis-test/.well-known/openid-configuration"; do
+		rc=0
+		answers "$url" "$1" || rc=$?
+		case "$rc" in
+		1)
+			unreached=$url
+			return 1
+			;;
+		2)
+			say "(not checked that this computer reaches the trial: Docker could not run the check)"
+			return 0
+			;;
+		esac
+	done
+}
+
+unreachable_text() {
+	range=$(docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' "${project}_default" 2>/dev/null || true)
+	range=${range% }
+	free=10.20.30.0/24
+	[ "$range" != "$free" ] || free=10.99.30.0/24
+	# `down --delete-data` forgets the settings of the first start.
+	keep=
+	[ "$port" = 9443 ] || keep="SLUIS_TRIAL_PORT=$port "
+	[ "$idp_port" = 9180 ] || keep="${keep}SLUIS_TRIAL_IDP_PORT=$idp_port "
+	[ "$project" = sluis-trial ] || keep="${keep}SLUIS_TRIAL_NAME=$project "
+	cat <<EOF
+NOT REACHABLE: the parts of the trial are up, but $unreached does not answer on this computer.
+Most likely a VPN, or another network of this computer, uses the same range of addresses as the trial's network${range:+ ($range)}, so the answers go the wrong way. Start over with a range that nothing else uses, for example:
+  ./sluis-trial down --delete-data
+  ${keep}SLUIS_TRIAL_SUBNET=$free ./sluis-trial up
+EOF
+}
+
 # ---- compose ----------------------------------------------------------------
 
 # Every image of the release by its digest, from the release's own list.
@@ -699,6 +763,7 @@ cmd_up() {
 		: >"$state/vkey-published"
 		wait_up
 	fi
+	check_reach 3 || die "$(unreachable_text)"
 	print_next
 }
 
@@ -730,6 +795,9 @@ cmd_status() {
 	elif [ -n "$down" ]; then
 		say "NOT RUNNING or not healthy: ${down% }"
 		say "Run './sluis-trial up'."
+		say ""
+	elif ! printf '%s\n' "$parts" | grep -q ' starting$' && ! check_reach 1; then
+		unreachable_text
 		say ""
 	fi
 	say "console $(console_url)"

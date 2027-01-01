@@ -111,6 +111,7 @@ The unpacked folder, the `.tar.gz` and `SHA256SUMS` are yours to delete.
 ## If something does not work
 
 - **A port is taken.** Run `./sluis-trial down --delete-data`, then start with other ports: `SLUIS_TRIAL_PORT=10443 SLUIS_TRIAL_IDP_PORT=10180 ./sluis-trial up`.
+- **The browser waits for ever, although `status` shows every part running.** Most likely a VPN uses the same range of addresses as the trial's network. Run `./sluis-trial down --delete-data`, then `SLUIS_TRIAL_SUBNET=10.20.30.0/24 ./sluis-trial up`, with a range that nothing else uses. From the version after `0.1.0-alpha.2` on, `up` and `status` say it.
 - **A project of that name is there.** Another folder started it, or kept its data. Run `down --delete-data` there, or choose a name: `SLUIS_TRIAL_NAME=sluis-trial-2`.
 - **The trial is more than 30 days old.** Its certificate is over. Run `down --delete-data`, then `up`.
 - **Anything else.** `./sluis-trial logs`, and [an issue](https://github.com/opwerm/sluis/issues) with what it says. With its made-up users, the logs of a trial hold no real data. If you added your own provider, they can hold your e-mail address and name: remove them before you post a log.

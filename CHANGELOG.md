@@ -13,6 +13,8 @@
 - The console: the screen that refuses a person who may not use it, for example after the trial's `disallow`, has a
   **Sign out** button.
 - **`sluis config check` refuses access rules that `policy` would refuse** ([The access rules](docs/reference/cli.md#sluis-config-check-and-explain)). Before, it ran store@'s rules only, so a set with a Cedar rule that does not fit the schema passed; a running `policy` then kept the old rules, and at its next start did not start, which stops sign-ins. The last line, `policy`, is `policy`'s own build of the set, and a refusal exits 3. **For operators:** the check needs the `policy` executable of the same release beside the `store` one, as the packages install them; without it the line says `not-run`, `rules not checked`.
+- The trial: `up` fails, and `status` says so, when an address of the trial does not answer on the computer, for
+  example because a VPN uses the range of the trial's network; both name the way out, `SLUIS_TRIAL_SUBNET`.
 
 ## 0.1.0-alpha.2
 
