@@ -134,6 +134,8 @@ struct Fake {
     window_misses: Mutex<usize>,
     /// store@ fails every call that touches `RateWindow`.
     windows_fail: Mutex<bool>,
+    /// store@ answers no write of a `RateWindow`.
+    windows_hang: Mutex<bool>,
     /// key@ fails every call.
     key_fails: Mutex<bool>,
     macs: Mutex<Vec<MacRequest>>,
@@ -946,6 +948,10 @@ impl StoreService for FakeStore {
         }
         if *self.0.windows_fail.lock().unwrap() {
             return Err(refusal(ErrorCode::Unavailable, "engine", ""));
+        }
+        let hang = *self.0.windows_hang.lock().unwrap();
+        if hang {
+            std::future::pending::<()>().await;
         }
         // A bucket has no tenant: the address says so with the empty tenant on the wire.
         assert_eq!(a.tenant, "", "a bucket of the core has no tenant");
@@ -6170,6 +6176,38 @@ async fn concurrent_requests_on_one_bucket_are_admitted_no_more_than_its_limit()
     }
     assert_eq!(ok, 5);
     assert_eq!(up.fake.calls.lock().unwrap().token.len(), 5);
+}
+
+/// verifies: REQ-SEC-049
+///
+/// With a store that answers no write, the requests that wait for one bucket are refused together, each within its own limit,
+/// and not one after the other.
+#[tokio::test]
+async fn a_store_that_hangs_refuses_the_waiting_requests_together() {
+    let up = up().await;
+    assert_eq!(token_from(&up, A, "app-a").await.status, 200);
+    *up.fake.windows_hang.lock().unwrap() = true;
+    let started = std::time::Instant::now();
+    let mut calls = tokio::task::JoinSet::new();
+    for _ in 0..20 {
+        let socket = up.socket.clone();
+        calls.spawn(async move {
+            let body = token_body("app-a");
+            http_at(
+                &socket,
+                "POST",
+                "/token",
+                &[FORM, (XFF, A)],
+                body.as_bytes(),
+            )
+            .await
+            .status
+        });
+    }
+    assert_eq!(calls.join_all().await, [503; 20]);
+    let took = started.elapsed();
+    assert!(took < Duration::from_secs(8), "{took:?}");
+    assert_eq!(last_record(&up)["status_code"], "rate_store");
 }
 
 /// verifies: REQ-SEC-049
