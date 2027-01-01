@@ -19,13 +19,26 @@ import (
 
 // A refresh signs its tokens before it writes the rotation of the refresh token (refresh.go).
 
+// settled waits until no signing of s runs on, as when a signing that a caller left has ended.
+func settled(t *testing.T, s *sessiond.Service) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		if _, waiting, abandoned := s.Signings(); waiting == 0 && abandoned == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a signing does not end")
+		}
+	}
+}
+
 // cardSignature is what one signature of a card takes.
 const cardSignature = 160 * time.Millisecond
 
 // A caller gives up after 2 seconds, waits 2 seconds and tries again with the token it has. For more than 30 seconds the
 // card is busy, with six signatures ahead of each one, so that the two tokens of a refresh take more than 2 seconds.
 // When the card is free again the caller is answered, and the session is there: nothing was spent by the tries that it
-// left.
+// left. Here the signing that a caller leaves fails with it, so that only what signing first gives is at work.
 //
 // verifies: REQ-SESS-077
 func TestRefreshOfACallerThatGivesUpWhileTheCardSignsCanBeTriedAgain(t *testing.T) {
@@ -42,7 +55,7 @@ func TestRefreshOfACallerThatGivesUpWhileTheCardSignsCanBeTriedAgain(t *testing.
 	start := e.clk.now()
 	var began time.Time
 	var giveUp context.CancelFunc
-	e.signer.before = func(context.Context) error {
+	e.signer.hook(func(context.Context) error {
 		takes := cardSignature
 		if e.clk.now().Sub(start) < busyFor {
 			takes = 7 * cardSignature
@@ -53,7 +66,7 @@ func TestRefreshOfACallerThatGivesUpWhileTheCardSignsCanBeTriedAgain(t *testing.
 			return connect.NewError(connect.CodeCanceled, context.Canceled)
 		}
 		return nil
-	}
+	})
 	tries := 0
 	for e.clk.now().Sub(start) < 2*busyFor {
 		began = e.clk.now()
@@ -61,6 +74,7 @@ func TestRefreshOfACallerThatGivesUpWhileTheCardSignsCanBeTriedAgain(t *testing.
 		giveUp = cancel
 		res, err := e.svc.Token(ctx, connect.NewRequest(refreshRequest(rt1)))
 		cancel()
+		settled(t, e.svc)
 		tries++
 		if err == nil {
 			if res.Msg.GetStatus() != http.StatusOK {
@@ -99,7 +113,7 @@ func TestRefreshThatIsNotSignedWritesNothing(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			var signatures atomic.Int32
-			e.signer.before = func(context.Context) error {
+			e.signer.hook(func(context.Context) error {
 				switch n := signatures.Add(1); {
 				case leaveAt == 0:
 					return connect.NewError(connect.CodeUnavailable, errors.New("broken"))
@@ -108,14 +122,15 @@ func TestRefreshThatIsNotSignedWritesNothing(t *testing.T) {
 					return connect.NewError(connect.CodeCanceled, context.Canceled)
 				}
 				return nil
-			}
+			})
 			if res, err := e.svc.Token(ctx, connect.NewRequest(refreshRequest(rt1))); err == nil {
 				t.Fatalf("answered %d %s", res.Msg.GetStatus(), res.Msg.GetBody())
 			}
+			settled(t, e.svc)
 			if _, now, ok := e.chain(sid); !ok || now != version {
 				t.Fatalf("chain there %v, version %d (was %d)", ok, now, version)
 			}
-			e.signer.before = nil
+			e.signer.hook(nil)
 			if r := e.token(refreshRequest(rt1)); r.GetStatus() != http.StatusOK {
 				t.Fatalf("the same token: %d %s", r.GetStatus(), r.GetBody())
 			}
@@ -174,7 +189,7 @@ func TestNoTokenLeavesForASessionThatEndsWhileItsRefreshSigns(t *testing.T) {
 					}
 					var once sync.Once
 					ended := false
-					e.signer.before = func(context.Context) error {
+					e.signer.hook(func(context.Context) error {
 						once.Do(func() {
 							asOperator(func() {
 								var err error
@@ -191,7 +206,7 @@ func TestNoTokenLeavesForASessionThatEndsWhileItsRefreshSigns(t *testing.T) {
 							ended = !e.hasChain(sidOf(rt))
 						})
 						return nil
-					}
+					})
 					r := e.token(refreshRequest(rt))
 					if b := body(t, r); r.GetStatus() != http.StatusBadRequest || b["error"] != "invalid_grant" || b["access_token"] != nil || b["refresh_token"] != nil {
 						t.Errorf("%d %s", r.GetStatus(), r.GetBody())
@@ -223,10 +238,10 @@ func TestTwoReplicasSignForOneTokenAndOneRotates(t *testing.T) {
 	// A replica that stops before the write has spent nothing.
 	stopped := e.replica()
 	ctx, cancel := context.WithCancel(context.Background())
-	e.signer.before = func(context.Context) error {
+	e.signer.hook(func(context.Context) error {
 		cancel()
 		return connect.NewError(connect.CodeCanceled, context.Canceled)
-	}
+	})
 	if _, err := stopped.Token(ctx, connect.NewRequest(refreshRequest(rt1))); err == nil {
 		t.Fatal("answered")
 	}
@@ -236,13 +251,13 @@ func TestTwoReplicasSignForOneTokenAndOneRotates(t *testing.T) {
 	arrived.Add(2)
 	release := make(chan struct{})
 	var calls atomic.Int32
-	e.signer.before = func(context.Context) error {
+	e.signer.hook(func(context.Context) error {
 		if calls.Add(1) <= 2 {
 			arrived.Done()
 			<-release
 		}
 		return nil
-	}
+	})
 	tokens := make([]string, 2)
 	for i, s := range []*sessiond.Service{e.svc, e.replica()} {
 		done.Go(func() {
@@ -284,12 +299,12 @@ func TestRefreshWindowCountsFromTheRotationAfterASlowSigning(t *testing.T) {
 	first, _ := e.redeemed()
 	rt1 := first["refresh_token"].(string)
 	sid, _, _ := strings.Cut(rt1, ".")
-	e.signer.before = func(context.Context) error {
+	e.signer.hook(func(context.Context) error {
 		e.clk.advance(10 * time.Second)
 		return nil
-	}
+	})
 	rt2 := body(t, e.token(refreshRequest(rt1)))["refresh_token"].(string)
-	e.signer.before = nil
+	e.signer.hook(nil)
 	if chain, _, ok := e.chain(sid); !ok || !chain.GetRefreshedAt().AsTime().Equal(e.clk.now()) {
 		t.Errorf("the rotation is stamped %v, want %v", chain.GetRefreshedAt().AsTime(), e.clk.now())
 	}
@@ -316,10 +331,10 @@ func TestRefreshWhoseSessionEndsByItsLimitWhileItSigns(t *testing.T) {
 	e.clk.advance(7 * time.Hour)
 	rt2 := body(t, e.token(refreshRequest(rt1)))["refresh_token"].(string)
 	e.clk.advance(5*time.Hour - 10*time.Second)
-	e.signer.before = func(context.Context) error {
+	e.signer.hook(func(context.Context) error {
 		e.clk.advance(6 * time.Second)
 		return nil
-	}
+	})
 	assertOAuth(t, e.token(refreshRequest(rt2)), http.StatusBadRequest, "invalid_grant")
 	if _, _, ok := e.chain(sid); ok {
 		t.Error("the chain is there past its limit")
@@ -341,13 +356,13 @@ func TestRefreshThatSignsThroughTwoRotationsEndsTheChain(t *testing.T) {
 
 	entered, release := make(chan struct{}), make(chan struct{})
 	var held atomic.Bool
-	e.signer.before = func(context.Context) error {
+	e.signer.hook(func(context.Context) error {
 		if held.CompareAndSwap(false, true) {
 			close(entered)
 			<-release
 		}
 		return nil
-	}
+	})
 	var status int32
 	done := make(chan struct{})
 	go func() {

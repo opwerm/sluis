@@ -75,6 +75,8 @@ type Service struct {
 	// outsideRS256 bounds the grants from outside that sign with RS256 (signrate.go).
 	outsideRS256 rs256Bucket
 	assertions   *clientauth.Assertions
+	// signings are the signings of refreshes, shared by those that overlap (refresh_share.go).
+	signings *signings
 
 	codes   *store.Client[*sessionv2alpha1.AuthCode]
 	chains  *store.Client[*sessionv2alpha1.SessionChain]
@@ -105,7 +107,7 @@ func New(o Options) (*Service, error) {
 	}
 	s := &Service{
 		opts: o, keys: keys{o.Keys}, sealed: sealedStore{c: o.Store, keys: keys{o.Keys}, holdPages: o.HoldPages},
-		adminAllow: adminsocket.RootOnly,
+		adminAllow: adminsocket.RootOnly, signings: newSignings(),
 	}
 	var err error
 	if s.auth, err = clientauth.New(o.Config); err != nil {
@@ -201,6 +203,8 @@ func (s *Service) serve(ctx context.Context, cfg rpc.ServerConfig) error {
 	})
 	err := rpc.Serve(ctx, cfg, s.handlers(cfg)...)
 	cancel()
+	// A signing that nobody waits for is not waited for either.
+	s.signings.stop()
 	beside.Wait()
 	return errors.Join(err, admin)
 }

@@ -192,22 +192,44 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 		return done, err
 	}
 
-	// Before the token is rotated: a refusal here leaves it good for the same request a moment later.
-	if !isAgent(tc.client) && !s.admitSigning(fromOutside(ctx), tc.client, terms.scope) {
-		return s.refuse(ctx, tc, person, &v, reasonSigningRate, errSigningRate()), nil
+	// A retry writes nothing: the class may refuse it before anything is signed.
+	if replay {
+		switch err := class.standsForRetry(ctx, tc, sid); {
+		case errors.Is(err, errSessionGone):
+			return s.refuse(ctx, tc, person, &v, reasonRefresh, errInvalidGrant()), nil
+		case err != nil:
+			return nil, err
+		}
 	}
 
 	// The tokens are signed before the rotation is written: a signature can take long, and a caller that gives up while it
-	// waits has then spent nothing (REQ-SESS-077). They leave only after the write, or for a replay after one more read.
-	out, err := class.issue(ctx, tc, mintInput{
+	// waits has then spent nothing (REQ-SESS-077). They leave only after the write, or for a retry after one more read.
+	// Refreshes that overlap and would get the same tokens share the signing (refresh_share.go).
+	in := mintInput{
 		person: chain.GetSubject(), sid: sid, scope: terms.scope, assure: assure,
 		groups: groupsOf(v.grantNames, tc.client), chainEnd: ends, refresh: sid + "." + next, resource: terms.resource, held: v.grantNames,
-	}, replay)
+	}
+	key, err := signingKey(tc, isAgent(tc.client), in)
+	if err != nil {
+		return nil, err
+	}
+	var admit func() bool
+	if !isAgent(tc.client) {
+		// Before the token is rotated: a refusal here leaves it good for the same request a moment later. A caller that
+		// joins a signing takes nothing from the bound.
+		admit = func() bool { return s.admitSigning(fromOutside(ctx), tc.client, terms.scope) }
+	}
+	// The signing may outlive this request, so it has a copy of what it reads of it.
+	own := *tc
+	signed, err := s.signings.share(ctx, key, admit, func(ctx context.Context) (signedTokens, error) {
+		out, err := class.issue(ctx, &own, in)
+		return signedTokens{response: out, expiresAt: own.now.Unix() + out.ExpiresIn}, err
+	})
 	switch {
+	case errors.Is(err, errNotAdmitted):
+		return s.refuse(ctx, tc, person, &v, reasonSigningRate, errSigningRate()), nil
 	case errors.Is(err, errSessionOver):
 		return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil
-	case errors.Is(err, errSessionGone):
-		return s.refuse(ctx, tc, person, &v, reasonRefresh, errInvalidGrant()), nil
 	case err != nil:
 		return nil, err
 	}
@@ -263,6 +285,9 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 	}); aerr != nil {
 		return nil, aerr
 	}
+	// The tokens may have been signed for another of the overlapping requests, and a moment ago.
+	out := signed.response
+	out.ExpiresIn = max(0, signed.expiresAt-s.now().Unix())
 	return tokenOK(out)
 }
 

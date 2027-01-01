@@ -864,6 +864,20 @@ type fakeSigner struct {
 
 const fakeKID = "kid-1"
 
+// hook sets before. A signing may go on when its request has ended, so it is set under the lock.
+func (f *fakeSigner) hook(before func(context.Context) error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.before = before
+}
+
+// hooked is the hook that is set.
+func (f *fakeSigner) hooked() func(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.before
+}
+
 func (f *fakeSigner) signingKey() *ecdsa.PrivateKey {
 	if f.key == nil {
 		k, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)

@@ -1161,3 +1161,31 @@ requirements:
     tests: [actors/session/internal/sessiond/refresh_sign_test.go]
     verification:
       - {kind: integration-test, ref: "a caller that gives up on a busy card is answered later; failed signing, sign-out and hold during it, two replicas, and the 30 seconds counted from the rotation"}
+  - id: REQ-SESS-078
+    area: SESS
+    statement: "Refreshes that overlap on one node MUST share one signing when each has proved the same client, passed every check, and would get the same refresh token and the same claims."
+    rationale: "A proxy refreshes once for each parallel request, and a card signs about seven times a second."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    features: ["design"]
+    tests: [actors/session/internal/sessiond/refresh_share_test.go, actors/session/internal/sessiond/refresh_share_key_test.go]
+    verification:
+      - {kind: integration-test, ref: "twenty at once make two signatures; other scope or groups, a refused request, a wrong secret and another client do not join; each claim input changes the key"}
+  - id: REQ-SESS-079
+    area: SESS
+    statement: "session MUST hold at most 16 signings and results for nobody on a node: signings without a waiting caller, 20 seconds each at most, and results kept 5 seconds whenever a caller left."
+    rationale: "Work that nobody waits for must not fill the card or keep tokens in memory."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    features: ["design"]
+    tests: [actors/session/internal/sessiond/refresh_share_test.go]
+    verification:
+      - {kind: integration-test, ref: "the seventeenth with nobody waiting is stopped; the oldest kept result gives its place; one past its time, a failed one and a stop keep nothing"}
