@@ -1,8 +1,8 @@
 # 0113 — The rights of a Cloudflare API token come from the configuration, and one issuing token per account makes it
 
-**Status:** Proposed
+**Status:** Accepted
 **Layer:** add-on
-**Date:** 2026-12-31
+**Date:** 2027-01-01
 
 Proposal: [issue #816](https://github.com/truvity/sluis/issues/816).
 
@@ -20,7 +20,7 @@ About the issuing token:
 
 ## Decision
 
-Nothing of this is built in v2.
+Of this, v2 has the kind `InstallationMinterTarget` and `MinterBounds` as limits only, for the R2 keys of 0107. The API tokens are not built.
 
 - **One issuing token for each Cloudflare account** of the installation, with "Account API Tokens" read and write and nothing else. It is a `MinterSecret`, made by hand, sealed, and opened only by the Cloudflare adapter.
 - **A token is made when it is asked for,** for one caller and one target. It lives one hour, or less when the target says so. sluis stores no token that it made. There are no prototypes.

@@ -94,7 +94,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0099](0099-an-operator-holds-and-releases-a-person-with-the-command-line.md) | An operator holds and releases a person with the command line, and only a release waits for its audit record | core | Accepted |
 | [0105](0105-root-on-a-node-can-hold-a-person-without-a-sign-in.md) | Root on a node can hold a person without a sign-in | core | Accepted |
 | [0106](0106-an-operator-takes-one-passkey-of-a-person-away.md) | An operator takes one passkey of a person away, and a restore does not bring it back | core | Accepted |
-| [0107](0107-storage-keys-for-r2-are-signed-by-sluis-from-one-key-per-service.md) | Temporary keys for R2 are signed by sluis from one key per service | add-on | Proposed |
+| [0107](0107-storage-keys-for-r2-are-signed-by-sluis-from-one-key-per-service.md) | Temporary keys for R2 are signed by sluis from one key per service | add-on | Accepted |
 | [0108](0108-an-operator-sees-which-programs-were-told-that-a-sign-in-ended.md) | An operator sees which programs were told that a sign-in ended | core | Accepted |
 | [0109](0109-a-kubernetes-token-proves-a-workload-and-may-be-shown-more-than-once.md) | A Kubernetes token proves a workload before the Kubernetes installation is built, and may be shown more than once | core | Accepted |
 | [0110](0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor.md) | The actor `programs` serves the keys of other programs, on the one TCP port that an actor has on a board | core | Accepted |
@@ -113,7 +113,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0071](0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back.md) | No configuration is signed: each reader trusts the source it reads, and a revocation, once seen, is never taken back | core | Accepted |
 | [0112](0112-a-stolen-board-is-withdrawn-by-one-declaration-and-only-the-keyplan-deletes-its-wraps.md) | A stolen board is withdrawn by one declaration, and only the KeyPlan deletes its wraps | core | Accepted |
 | [0115](0115-every-data-key-that-seals-gets-new-generations-and-an-operator-retires-the-old-ones.md) | Every data key that seals gets new generations, and an operator retires the old ones | core | Accepted |
-| [0113](0113-rights-of-a-cloudflare-token-come-from-the-configuration.md) | The rights of a Cloudflare API token come from the configuration, and one issuing token per account makes it | add-on | Proposed |
+| [0113](0113-rights-of-a-cloudflare-token-come-from-the-configuration.md) | The rights of a Cloudflare API token come from the configuration, and one issuing token per account makes it | add-on | Accepted |
 
 ### Customers and the group's identity provider
 

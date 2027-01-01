@@ -145,7 +145,7 @@ Run `sluis config check` before you publish, and check after the load that the n
 
 Cloudflare is a **credential minter**. It cannot accept an external issuer for API tokens, so sluis mints for it, from a tenant's own connection, for declared targets only ([0025](/decisions/0025-integrations/#credential-minters)). A tenant's Cloudflare account is a connection that holds one account-level token able to create other tokens, sealed. The Cloudflare adapter opens it at key@ for a mint, and hands out expiring tokens, each cloned from a **prototype** token that a person reviewed. What it hands out is never recorded. AWS, which federates and needs no minter, is on [its own page](/integrations/aws/).
 
-[0113](/decisions/0113-rights-of-a-cloudflare-token-come-from-the-configuration/) is proposed and changes this design: there are no prototypes, the rights of a token come from the configuration, and the targets of the installation are `InstallationMinterTarget` documents.
+[0113](/decisions/0113-rights-of-a-cloudflare-token-come-from-the-configuration/) changes this design: there are no prototypes, the rights of a token come from the configuration, and the targets of the installation are `InstallationMinterTarget` documents.
 
 The adapter belongs to the Cloudflare add-on, built on the shared Cloudflare client, and the core holds no Cloudflare credential ([0044](/decisions/0044-sluis-is-a-core-and-add-ons/#the-add-ons)). This part of it is planned.
 
@@ -153,7 +153,7 @@ The adapter belongs to the Cloudflare add-on, built on the shared Cloudflare cli
 
 - **A release job updates DNS for one zone.** It exchanges its CI identity for a token that can edit DNS on that zone only and expires within the hour.
 - **An engineer makes an ad hoc change.** They sign in, ask for a target, and get a token that is gone by the end of the day, instead of a long-lived token in a password manager.
-- **Infrastructure-as-code runs mint on demand.** Each run asks for its own token; nothing is kept. Cloudflare's list hides a token that has expired (measured on 8 October 2026), so the adapter deletes expired tokens by the ids in its record of mints, and only those under the name prefix that sluis gives its tokens ([0113](/decisions/0113-rights-of-a-cloudflare-token-come-from-the-configuration/), proposed).
+- **Infrastructure-as-code runs mint on demand.** Each run asks for its own token; nothing is kept. Cloudflare's list hides a token that has expired (measured on 8 October 2026), so the adapter deletes expired tokens by the ids in its record of mints, and only those under the name prefix that sluis gives its tokens ([0113](/decisions/0113-rights-of-a-cloudflare-token-come-from-the-configuration/)).
 
 ## Kinds of Cloudflare integration
 
