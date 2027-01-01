@@ -59,13 +59,17 @@ func (l Listen) certificateOK(now time.Time) bool {
 // The listener admits every caller with a good token. What it refuses is permission_denied, which stops a program for good, and
 // here nobody knows yet whether the configuration is loaded: rights are decided in the handler alone. Its rule for callers is where
 // a connection becomes one with an accepted token, and takes a place.
-func listen(l Listen, port net.Listener, auth socket.Authenticator, lines *rpc.Limiter) (*bound, error) {
+func (s *Server) listen(l Listen, port net.Listener) (*bound, error) {
 	open := newConnections()
-	conf := tlsConfig(l, auth, lines)
+	conf := tlsConfig(l, s.auth, s.lines)
 	conf.Listener = &bounded{Listener: port, open: open}
-	conf.Allow = socket.AllowCaller(func(c socket.Caller, _ string) string {
-		if over := open.accept(c.Remote); over != "" {
-			full(lines, over, c.Remote)
+	conf.Allow = socket.AllowCaller(func(c socket.Caller, path string) string {
+		w := c.Workload
+		over, unserved := open.accept(c.Remote, account{w.Cluster, w.Namespace, w.ServiceAccount})
+		if over != "" {
+			full(s.lines, over, c.Remote)
+			s.refusedAPlace(c, path, over)
+			_ = unserved.Close() // after the record, which the refusal waits for as every other does
 		}
 		return ""
 	})

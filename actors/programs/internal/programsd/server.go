@@ -119,7 +119,7 @@ func (s *Server) bind(ctx context.Context, l Listen, port net.Listener) (*bound,
 	// net/http writes a line for each failed handshake to the standard logger. The journal has a handler of its own (kits/go/cli),
 	// which does not write through that logger; with slog's default handler the two would wait for each other.
 	log.SetOutput(limited{s.lines})
-	return listen(l, port, s.auth, s.lines)
+	return s.listen(l, port)
 }
 
 // Check names what would keep this actor from serving, by path and never by value. It does not look at the port: only the process
