@@ -40,6 +40,9 @@ func TestConfigCheckSaysThatTheRulesWereNotChecked(t *testing.T) {
 	if want := "not-run policy: " + rulesNotCheckedNoHelp; !strings.Contains(ta.out.String(), want) {
 		t.Errorf("stdout = %q, want %q", ta.out, want)
 	}
+	if want := rulesNotCheckedWarning + "\n"; ta.err.String() != want {
+		t.Errorf("stderr = %q, want %q", ta.err, want)
+	}
 	// A set that store@'s rules refuse is not handed to policy.
 	ta = newTestApp(t)
 	ta.os = "linux"
@@ -48,6 +51,9 @@ func TestConfigCheckSaysThatTheRulesWereNotChecked(t *testing.T) {
 	}
 	if want := "not-run policy: " + rulesNotCheckedSet; !strings.Contains(ta.err.String(), want) {
 		t.Errorf("stderr = %q, want %q", ta.err, want)
+	}
+	if strings.Contains(ta.err.String(), rulesNotCheckedWarning) {
+		t.Errorf("stderr asks for an executable that was not looked for: %q", ta.err)
 	}
 }
 
