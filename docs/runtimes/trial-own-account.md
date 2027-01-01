@@ -202,7 +202,7 @@ It stays over `down` and `up`. To take it back:
 ./sluis-trial disallow <ID>
 ```
 
-A console that the account has open loses the rights too: it shows "Needs an operator" and "You may not do this, or there is no such person", with no **Sign out** button. Close that private window. The ID stays the same as long as the trial's data does.
+A console that the account has open loses the rights too: it shows "Needs an operator" and "You may not do this, or there is no such person". From the version after `0.1.0-alpha.2` on, that screen has a **Sign out** button. In `0.1.0-alpha.2` it has none: close that private window. The ID stays the same as long as the trial's data does.
 
 ## Remove your secrets
 
