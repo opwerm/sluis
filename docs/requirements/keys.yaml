@@ -4358,7 +4358,7 @@ requirements:
       - {kind: integration-test, ref: "a node that is not yet a recipient answers unavailable with the word wrap, and opens the value after the rewrap pass"}
   - id: REQ-KEYS-316
     area: KEYS
-    statement: "`programs` MUST record each use of a key and each refusal of a known caller before it answers."
+    statement: "`programs` MUST record each use of a key and each refusal of a known caller before it answers, except that of the refusals over a limit, a connection that finds no place included, it records one a minute for a ServiceAccount."
     rationale: "A key that is opened without a record is an access that nobody can see later (ADR 0093)."
     level: MUST
     source: design-decision
@@ -4368,17 +4368,19 @@ requirements:
     actors: [programs]
     standards: []
     issues: [2117]
-    tests: [actors/programs/internal/programsd/service_test.go, actors/kv/tests/programs.rs]
+    tests: [actors/programs/internal/programsd/service_test.go, actors/programs/internal/programsd/connections_test.go, actors/kv/tests/programs.rs]
     verification:
       - {kind: integration-test, ref: "the audit writer is stopped; a call that would pass and one that would be refused both answer unavailable, and no value leaves"}
       - {kind: integration-test, ref: "of the refusals over a limit one a minute is recorded, with the number of the others"}
+      - {kind: integration-test, ref: "the connection after the last place of a ServiceAccount is recorded with its identity before it is closed, and the next one within the minute is not"}
   - id: REQ-KEYS-317
     area: KEYS
     statement: "The unit of `programs` MUST have no network of its own on a board."
     rationale: "A flaw in the one actor that parses input from other machines then cannot send a key to anybody else (ADR 0110)."
     level: MUST
     source: design-decision
-    status: planned
+    status: withdrawn
+    superseded_by: [REQ-KEYS-375]
     milestone: core
     runtimes: ["bare-metal"]
     actors: [programs]
@@ -5213,8 +5215,8 @@ requirements:
       - {kind: integration-test, ref: "0.0.0.0 and [::] are refused by name; a child process that gets the right port serves over it"}
   - id: REQ-KEYS-372
     area: KEYS
-    statement: "`programs` MUST give a place for accepted calls to at most 64 connections of one address and 128 in all, and close a connection that finds none."
-    rationale: "So that one address does not take all places (ADR 0110)."
+    statement: "`programs` MUST give a place for accepted calls to at most 16 connections of one ServiceAccount, 64 of one address and 128 in all, counting an IPv6 address with its /64, and close a connection that finds none."
+    rationale: "So that one ServiceAccount or one address does not take all places (ADR 0110)."
     level: MUST
     source: design-decision
     status: done
@@ -5225,8 +5227,8 @@ requirements:
     issues: [2117]
     tests: [actors/programs/internal/programsd/connections_test.go]
     verification:
-      - {kind: integration-test, ref: "the 65th connection of one address and the 129th of all are closed at their accepted call; a place comes back once"}
-      - {kind: integration-test, ref: "over the real listener: the connection after the last place of one address is not served, and one with a place goes on"}
+      - {kind: integration-test, ref: "the 17th connection of one ServiceAccount, the 65th of one address or of one /64 and the 129th of all are closed at their accepted call; a place comes back once"}
+      - {kind: integration-test, ref: "over the real listener: the connection after the last place of one address or of one ServiceAccount is not served and its call does nothing; another program behind the address is answered"}
   - id: REQ-KEYS-373
     area: KEYS
     statement: "`programs` MUST NOT open its port itself unless a flag says so, and not beside a port that systemd handed over."
@@ -5271,7 +5273,7 @@ requirements:
     issues: [2117]
     tests: [tools/gen/units/units_test.go, tools/release/pkgs/units_test.go, actors/programs/internal/programsd/port_linux_test.go]
     verification:
-      - {kind: integration-test, ref: "the generated units and the scripts of the package; the program does not start when it can open an Internet socket"}
+      - {kind: integration-test, ref: "the generated units and the scripts of the package; the program does not start when it can open an Internet socket, or sees a route or an IPv6 address outside loopback"}
       - {kind: integration-test, ref: "the install tier, on each system: a process in the unit answers over the port and can open no Internet socket"}
       - {kind: integration-test, ref: "the install tier: every caller is answered while the service restarts; a stop of the port and the removal of the package close it"}
   - id: REQ-KEYS-376
@@ -5292,8 +5294,8 @@ requirements:
       - {kind: integration-test, ref: "prereq-test.sh: boards-status fails for a list that is empty or has loopback, every address or one of the board, for an address that no interface has, and when nothing filters"}
   - id: REQ-KEYS-377
     area: KEYS
-    statement: "`programs` MUST close a connection without an accepted token after 10 seconds at most."
-    rationale: "So that strangers do not take all places (ADR 0110)."
+    statement: "`programs` MUST close a connection without an accepted token 10 seconds after it got its place, not counting up to 30 seconds in which its token is being checked."
+    rationale: "A connection without an accepted token has 10 seconds."
     level: MUST
     source: design-decision
     status: done
@@ -5305,6 +5307,7 @@ requirements:
     tests: [actors/programs/internal/programsd/connections_test.go, actors/programs/internal/programsd/listen_test.go]
     verification:
       - {kind: integration-test, ref: "a connection on which nothing is said is closed after 10 seconds"}
+      - {kind: integration-test, ref: "a call whose token check waits for the store for longer than the time of the connection is still answered"}
       - {kind: integration-test, ref: "the listener gives 32 connections without an accepted call a place at once, each for 10 seconds"}
   - id: REQ-KEYS-378
     area: KEYS

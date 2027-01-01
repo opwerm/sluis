@@ -259,6 +259,20 @@ func answered(err error) bool {
 	return err == nil || connect.CodeOf(err) == connect.CodePermissionDenied || connect.CodeOf(err) == connect.CodeResourceExhausted
 }
 
+// verifies: REQ-KEYS-377
+//
+// The time in which the token of a connection is checked does not count against the time that it has to be accepted: with a store
+// whose reads take longer than that together, the call is answered all the same.
+func TestTheTimeOfTheCheckDoesNotCount(t *testing.T) {
+	e := newActors(t)
+	e.server.accept = 500 * time.Millisecond
+	e.store.slow = 700 * time.Millisecond
+	e.start()
+	if err := capabilities(t, e.as("albums/albums")); err != nil {
+		t.Errorf("%v\n%s", err, e.log)
+	}
+}
+
 // ends says whether the actor closes a connection within a time.
 func ends(c net.Conn, d time.Duration) bool {
 	_ = c.SetReadDeadline(time.Now().Add(d))
