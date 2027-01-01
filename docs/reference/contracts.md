@@ -338,12 +338,12 @@ The [edge connector's socket](/architecture/deployment/#the-edge-connector-reach
 | Bound | On | Default | Reason in the audit record |
 |---|---|---|---|
 | Requests of a source | every path, before the route is looked for | 600 a minute; 2400 a minute for one IPv6 /48 | `rate_outside_address` |
-| Open requests of a source | every path | 16 at once; 32 for one IPv6 /48 | `open_outside_address` |
+| Open requests of a source | every path | 24 at once; 32 for one IPv6 /48 | `open_outside_address` |
 | Routes with no limit of their own | `/callback`, `/revoke` and `/userinfo`, which are one limit, for each source | 60 a minute; 240 a minute for one IPv6 /48 | `rate_outside_route_address` |
-| Calls at `/token`, all sources together | `/token` | 2 a second, and 20 at once | `rate_outside_total` |
+| Calls at `/token`, all sources together | `/token` | 2 a second, and 30 at once | `rate_outside_total` |
 | Pages of a sign-in, all sources together | `/authorize`, `/callback`, `/passkeys/signin`, `/login/agent-consent` | 1 a second, and 20 at once | `rate_outside_total` |
 | Other calls, all sources together | every other route that calls an actor | 1 a second, and 10 at once | `rate_outside_total` |
-| Share of one source in each of the three | requests that are not well formed included; for one IPv4 address or one IPv6 /48 | half: 1 a second and 10 at once; 0.5 a second and 10; 0.5 a second and 5 | `rate_outside_share` |
+| Share of one source in each of the three, because programs behind one address share it | requests that are not well formed included; for one IPv4 address or one IPv6 /48 | `/token` 1 a second and 20 at once; sign-in pages 0.5 a second and 10; other calls 0.5 a second and 5 | `rate_outside_share` |
 | ID tokens signed with RS256, all sources together | `session`, on the authorization code, refresh and device code grants | 1 a second, and 2 at once | `rate_outside_signing` |
 
 A request past a bound is answered 429 with `Retry-After`, and `entry`'s audit record of it is shared with the others of its kind. The RS256 bound is met before a code is spent or a refresh token rotated, so the same request is good a moment later. The public documents (`/jwks` and discovery) call no actor and are not in the totals ([REQ-SEC-059](/requirements/sec/#REQ-SEC-059), [REQ-SEC-060](/requirements/sec/#REQ-SEC-060), [REQ-SEC-061](/requirements/sec/#REQ-SEC-061)).
