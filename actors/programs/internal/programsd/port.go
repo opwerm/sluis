@@ -111,6 +111,6 @@ func (l Listen) open(a activation) (net.Listener, error) {
 	return net.Listen("tcp", l.Address) //nolint:noctx // it opens at once
 }
 
-// noNetwork says whether this process is kept from the network, as its unit promises (RestrictAddressFamilies=AF_UNIX). A flaw in
-// it could otherwise send an opened key to anybody, so without that it does not serve. A test sets it.
-var noNetwork = cannotOpenASocket
+// noNetwork says whether this process is kept from the network, as its unit promises (RestrictAddressFamilies=AF_UNIX and
+// PrivateNetwork=yes). A flaw in it could otherwise send an opened key to anybody, so without both it does not serve. A test sets it.
+var noNetwork = keptFromTheNetwork
