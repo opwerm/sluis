@@ -31,6 +31,8 @@ func TestTheLimitOfAMinuteSlides(t *testing.T) {
 	}
 	if _, over := l.enter("a"); over == nil || !over.tell || over.why != "per_minute" || over.silent != 0 {
 		t.Errorf("the sixty-first: %+v", over)
+	} else {
+		over.done(true)
 	}
 	for range 7 {
 		if _, over := l.enter("a"); over == nil || over.tell {
@@ -58,8 +60,12 @@ func TestTheRefusalsThatWereNotToldAreCounted(t *testing.T) {
 		}
 	}
 	for i := range 4 {
-		if _, over := l.enter("a"); over == nil || over.why != "at_once" || over.tell != (i == 0) {
-			t.Errorf("refusal %d: %+v", i, over)
+		_, over := l.enter("a")
+		if over == nil || over.why != "at_once" || over.tell != (i == 0) {
+			t.Fatalf("refusal %d: %+v", i, over)
+		}
+		if over.tell {
+			over.done(true)
 		}
 	}
 	now = now.Add(time.Minute)
@@ -68,6 +74,66 @@ func TestTheRefusalsThatWereNotToldAreCounted(t *testing.T) {
 	}
 	if _, over := l.enter("b"); over != nil {
 		t.Errorf("another identity: %+v", over)
+	}
+}
+
+// verifies: REQ-KEYS-316
+//
+// Each limit has a count of its own: the refusals of calls are not in the record of a connection, nor the other way.
+func TestTheCountsOfTheLimitsDoNotMix(t *testing.T) {
+	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
+	l := newLimits(func() time.Time { return now })
+	for range callsAtOnce {
+		if _, over := l.enter("a"); over != nil {
+			t.Fatal(over)
+		}
+	}
+	calls := func() *over {
+		_, o := l.enter("a")
+		return o
+	}
+	first := calls()
+	if first == nil || first.why != "at_once" || !first.tell {
+		t.Fatalf("%+v", first)
+	}
+	first.done(true)
+	for range 6 {
+		calls()
+	}
+	c := l.refuse("a", "connections")
+	if !c.tell || c.silent != 0 {
+		t.Fatalf("the first connection: %+v", c)
+	}
+	c.done(true)
+	l.refuse("a", "connections")
+	now = now.Add(time.Minute)
+	if o := calls(); !o.tell || o.silent != 6 {
+		t.Errorf("the calls: %+v", o)
+	}
+	if o := l.refuse("a", "connections"); !o.tell || o.silent != 1 {
+		t.Errorf("the connections: %+v", o)
+	}
+}
+
+// verifies: REQ-KEYS-316
+//
+// One record of an identity and a limit is written at a time. One that fails takes no minute, and its refusal is counted.
+func TestARecordThatFailsTakesNoMinute(t *testing.T) {
+	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
+	l := newLimits(func() time.Time { return now })
+	first := l.refuse("a", "connections")
+	now = now.Add(2 * time.Minute)
+	if o := l.refuse("a", "connections"); o.tell {
+		t.Errorf("while the first is being written: %+v", o)
+	}
+	first.done(false)
+	o := l.refuse("a", "connections")
+	if !o.tell || o.silent != 2 {
+		t.Fatalf("after it failed: %+v", o)
+	}
+	o.done(false)
+	if o := l.refuse("a", "connections"); !o.tell || o.silent != 3 {
+		t.Errorf("after the second failed: %+v", o)
 	}
 }
 
