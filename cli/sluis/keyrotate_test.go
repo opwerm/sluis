@@ -317,7 +317,7 @@ func TestKeyRotateByPurposeSaysWhatComesNext(t *testing.T) {
 					t.Errorf("%q does not hold %q", out, want)
 				}
 			}
-			backup := "Take a backup now and verify it: an older archive cannot be restored together with the audit log. " + c.name
+			backup := "An older archive cannot be restored together with the audit log.\n" + c.name
 			if got := strings.Contains(out, backup); got != (c.purpose == "evidence") || !got && strings.Contains(out, "backup") {
 				t.Errorf("%q: the advice to take a backup is wrong", out)
 			}
@@ -403,7 +403,7 @@ func TestKeyRotateOfAnEvidenceKeyThatIsNotFinishedAsksForABackup(t *testing.T) {
 			if !strings.Contains(said, "NOT finished") {
 				t.Errorf("standard error %q", said)
 			}
-			if got := strings.Contains(said, "Take a backup now and verify it: an older archive cannot be restored together with the audit log."); got != (purpose == "evidence") {
+			if got := strings.Contains(said, "An older archive cannot be restored together with the audit log."); got != (purpose == "evidence") {
 				t.Errorf("standard error %q: the advice to take a backup is wrong", said)
 			}
 		})

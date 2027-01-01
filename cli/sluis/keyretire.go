@@ -115,6 +115,8 @@ type generationsOut struct {
 	MayBeCompromised bool            `json:"may_be_compromised"`
 	BeforeRetiring   string          `json:"before_retiring"`
 	Generations      []generationOut `json:"generations"`
+	// Backup says, of an evidence key, whether a recorded backup holds these generations.
+	Backup *backupOut `json:"backup,omitempty"`
 }
 
 // retireOut is the `retire` member of the JSON object of `sluis key retire`.
@@ -390,6 +392,11 @@ func (a *app) keyGenerationsCommand() command {
 			}
 			res.Generations = a.generationsOut(k, list)
 			res.Text = res.Generations.text(k.name())
+			if k.purpose == "evidence" {
+				if res.Generations.Backup = a.generationsBackup(res.Generations.Generations); res.Generations.Backup != nil {
+					res.Text += "\n" + res.Generations.Backup.Says
+				}
+			}
 			return nil
 		},
 	}

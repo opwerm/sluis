@@ -81,6 +81,8 @@ case "$cmd" in
 "sudo -n /usr/bin/sluis node status "*) exit_rc=${FAKE_STATUS_RC:-0}; [ "$exit_rc" != 0 ] || { [ -z "${FAKE_LOGLINE:-}" ] || echo "$FAKE_LOGLINE"; [ -z "${FAKE_PINLINE:-}" ] || echo "$FAKE_PINLINE"; echo "node ${FAKE_NODE:-board-b} is ${FAKE_LOCK:-unlocked}"; }; exit "$exit_rc" ;;
 *"remote.sh' settle "*) echo "unit sluis-writer@dev.service ${FAKE_SETTLE_LINE:-active}"; echo "SLUIS-BOARD-STATE: ${FAKE_SETTLE:-ok}"; case "${FAKE_SETTLE:-ok}" in ok) exit 0 ;; locked) exit 10 ;; *) exit 1 ;; esac ;;
 *"list-units --failed"*) printf '%s' "${FAKE_FAILED:-}" ;;
+"sudo -n bash -s -- --wraps") printf '%s' "${FAKE_CHECK_OUT-}" ;;
+*"exporter/job-state.json"*) printf '%s' "${FAKE_JOBSTATE-}"; exit "${FAKE_JOBSTATE_RC:-0}" ;;
 "timeout 15 bash -s -- "*) bash -c "$cmd" </dev/null ;;
 esac
 exit 0
@@ -184,6 +186,27 @@ for m in check recipients; do
 		check "recipients: key@'s check runs without --wraps" grep -qx 'run: .* /k check --boundary dev' <<<"$remote"
 	fi
 done
+# boards-key-check warns while a data key of the purpose `evidence` is newer than every finished backup that a board records, and
+# keeps its exit status. The checks of the boards give the time of the key, the boards' exporter@ records the backups.
+cp "$work/ssh.main" "$work/bin/ssh"
+checked=$'pair listed: true\nevidence data keys: 2\nevidence data keys that do not say when they were made: 0\nnewest evidence data key made at: 1800000000 (2027-01-15T08:00:00Z)\n'
+undated=$'pair listed: true\nevidence data keys: 1\nevidence data keys that do not say when they were made: 1\n'
+last() { printf '{"last":{"at":%s,"path":"dev/a"}}' "$1"; }
+evidence_check() { # check-output job-state [job-state-status]
+	newlog
+	rm -rf "$work/state"
+	FAKE_CHECK_OUT=$1 FAKE_JOBSTATE=$2 FAKE_JOBSTATE_RC=${3:-0} SLUIS_BOARDS_STATE="$work/state" SLUIS_BOARDS="192.0.2.12 192.0.2.13" "$here/boards.sh" check >"$work/out" 2>&1
+}
+warned() { grep -q 'WARNING evidence-key-not-backed-up' "$work/out"; }
+for c in "no backup is recorded|" "the backup is older|$(last 1799999999)" "the backup began in the same second|$(last 1800000000)" \
+	'a newer one is not announced yet|{"pending":{"path":"dev/a"},"last":{"at":1800000001,"path":"dev/a"}}'; do
+	if evidence_check "$checked" "${c#*|}" && warned; then ok "evidence: warned, exit 0: ${c%%|*}"; else bad "evidence: warned, exit 0: ${c%%|*}"; fi
+done
+if evidence_check "$checked" "$(last 1800000001)" && ! warned; then ok "evidence: a backup that began later ends the warning"; else bad "evidence: a backup that began later ends the warning"; fi
+if evidence_check "$undated" "$(last 1800000001)" && warned; then ok "evidence: a key without a time is not claimed as backed up"; else bad "evidence: a key without a time is not claimed as backed up"; fi
+if evidence_check "$checked" "" 1 && grep -q 'record was not read on: 192.0.2.12 192.0.2.13' "$work/out"; then ok "evidence: a board whose record cannot be read is named"; else bad "evidence: a board whose record cannot be read is named"; fi
+if evidence_check $'pair listed: true\n' "$(last 1800000001)" && warned; then ok "evidence: a key@ that does not name the keys is not taken as backed up"; else bad "evidence: a key@ that does not name the keys is not taken as backed up"; fi
+
 # The PIN of the test is in no script (the Justfile and the docs are looked at too: the files must exist, or the check would be vacuous).
 for f in "$here/boards.sh" "$here/../../Justfile" "$here/../../docs/runtimes/bare-metal.md"; do
 	[ -f "$f" ] || bad "the file to look in is missing: $f"

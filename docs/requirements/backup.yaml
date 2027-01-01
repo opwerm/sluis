@@ -1727,3 +1727,63 @@ requirements:
     issues: [835]
     verification:
       - {kind: integration-test, ref: "the units and the actor registry give store@ no blob driver"}
+  - id: REQ-BACKUP-116
+    area: BACKUP
+    statement: "`sluis key rotate --purpose evidence` MUST ask exporter@ on its node for a backup after key@ has made the generation and say whether one that began after it is recorded there."
+    rationale: "An entry under a key that no archive holds cannot be opened once all nodes are lost, and a person who has to ask for the archive may not do it."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [exporter, key]
+    standards: []
+    tests:
+      - cli/sluis/evidencebackup_test.go
+    verification:
+      - {kind: integration-test, ref: "a later, an earlier, an unannounced and no recorded archive, and an exporter that cannot be asked; only the later one ends the warning"}
+  - id: REQ-BACKUP-117
+    area: BACKUP
+    statement: "`sluis key generations` MUST warn about an evidence key while its node records no finished backup that began after the newest generation in the store was made."
+    rationale: "The first key of a new tenant is made by its first use, with no command that could ask for a backup."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    tests:
+      - cli/sluis/evidencebackup_test.go
+    verification:
+      - {kind: integration-test, ref: "no record, an older, a same-second and a newer record, and a generation without a time; exit 0 each time"}
+  - id: REQ-BACKUP-118
+    area: BACKUP
+    statement: "The check of key@ with `--wraps` MUST print the latest time by which any tenant's evidence data key was made and count those whose items say none."
+    rationale: "`boards-key-check` needs one time over every tenant to hold against the backups, and a key without a time must not pass as old."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    tests:
+      - actors/key/internal/keyd/evidence_check_test.go
+    verification:
+      - {kind: integration-test, ref: "no key, one key, the key of a new tenant and a key made with an unsynchronised clock"}
+  - id: REQ-BACKUP-119
+    area: BACKUP
+    statement: "`boards-key-check` MUST warn, with its exit status unchanged, unless a board it looks at records a finished backup that began after the newest evidence data key was made."
+    rationale: "Each board records only the backups that it made, while the keys are in the shared store."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key, exporter]
+    standards: []
+    tests:
+      - tools/gen/units/boards_scripts_test.go
+    verification:
+      - {kind: integration-test, ref: "boards-test.sh: no, older, same-second, unannounced and unreadable records warn with exit 0; a later one does not"}

@@ -194,4 +194,4 @@ Name the key with `--program-key PROGRAM.KEY`, or with `--purpose PURPOSE` and, 
 | `data` of the boundary | Nothing moves them today | That no value of the boundary is under it |
 | `evidence` | Never moved | A generation of `evidence` is never retired |
 
-After a rotation of an `evidence` key, take a backup and verify it: an older archive cannot be restored together with the audit log ([how](/reference/cli/#sluis-key-rotate)). `mac` and `pseudonym` get no new generation.
+A rotation of an `evidence` key asks exporter@ for a backup and says whether one is recorded. When it could not confirm one, ask again (`systemctl kill -s SIGUSR1 sluis-exporter@prod.service`) and run `just boards-key-check` until the warning `evidence-key-not-backed-up` is gone. Verify the archive: an older one cannot be restored together with the audit log ([how](/reference/cli/#sluis-key-rotate)). Do the same after you add a tenant: its first `evidence` key is made by its first use. `mac` and `pseudonym` get no new generation.
