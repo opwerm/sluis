@@ -51,6 +51,8 @@ type Server struct {
 	auth   *Authenticator
 	limits *limits
 	lines  *rpc.Limiter
+	// accept, when set, is how long a connection has to be accepted, in place of acceptTimeout. It is for tests.
+	accept time.Duration
 }
 
 // New returns a server.

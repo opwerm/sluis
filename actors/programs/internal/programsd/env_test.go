@@ -220,6 +220,7 @@ type fakeStore struct {
 	items map[string]map[string]proto.Message // kind, id
 	fail  bool
 	lists map[string]int
+	slow  time.Duration // how long it takes to answer
 }
 
 func (f *fakeStore) set(kind, id string, m proto.Message) {
@@ -250,6 +251,7 @@ func itemOf(kind, id string, m proto.Message) *storev2alpha1.Item {
 }
 
 func (f *fakeStore) Get(_ context.Context, req *connect.Request[storev2alpha1.GetRequest]) (*connect.Response[storev2alpha1.GetResponse], error) {
+	time.Sleep(f.slow)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.fail {
@@ -264,6 +266,7 @@ func (f *fakeStore) Get(_ context.Context, req *connect.Request[storev2alpha1.Ge
 }
 
 func (f *fakeStore) List(_ context.Context, req *connect.Request[storev2alpha1.ListRequest]) (*connect.Response[storev2alpha1.ListResponse], error) {
+	time.Sleep(f.slow)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	kind := req.Msg.GetKind()
