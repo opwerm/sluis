@@ -311,6 +311,9 @@ type redemption struct {
 	nonce   string  // the nonce of the ID token
 	// browserSession is the id of the BrowserSession the sign-in was made under; a device has none, and its chain names none.
 	browserSession string
+	// over says that the item's own time has ended, for an item that the store keeps longer than it can be redeemed; it is
+	// asked again after the tokens are signed. A device code has one.
+	over func(now time.Time) bool
 	// spend marks the item as redeemed by the session chain sid; replayed answers a request that lost the race for it.
 	spend    func(sid string)
 	replayed func() (*connect.Response[typev2alpha1.HttpReply], error)
@@ -322,9 +325,11 @@ type redemption struct {
 // (console.go). The chain's refresh token is then thrown away, so nobody can renew the chain.
 type chainBegan func(ctx context.Context, sid, subject string, ends time.Time) (*connect.Response[typev2alpha1.HttpReply], error)
 
-// issue answers a grant with tokens: policy decides again with the person's own subject, the item is spent once, a session
-// chain begins, and signer signs the ID token and the access token. The authorization_code grant and the device_code grant
-// both end here, so a device gets the lifetimes, scopes, claims and session chain of a sign-in in a browser (REQ-AUTHN-119).
+// issue answers a grant with tokens: policy decides again with the person's own subject, signer signs the ID token and the
+// access token, the item is spent once and a session chain begins. The tokens are signed first, so that a caller that gives
+// up while it waits has spent nothing (REQ-SESS-081); they leave only after the write. The authorization_code grant and the
+// device_code grant both end here, so a device gets the lifetimes, scopes, claims and session chain of a sign-in in a
+// browser (REQ-AUTHN-119).
 func (s *Service) issue(ctx context.Context, tc *tokenCtx, a redemption) (*connect.Response[typev2alpha1.HttpReply], error) {
 	subject := a.item.GetSubject()
 	person := personSubject(tc.tenant, subject)
@@ -398,6 +403,33 @@ func (s *Service) issue(ctx context.Context, tc *tokenCtx, a redemption) (*conne
 		return nil, unavailable("key", err)
 	}
 
+	var out tokenResponse
+	if a.began == nil {
+		out, err = s.mint(ctx, tc, mintInput{
+			person: subject, sid: sid, scope: a.item.GetScope(), nonce: a.nonce, assure: assure,
+			groups: groupsOf(v.grantNames, tc.client), chainEnd: ends, refresh: sid + "." + secret, resource: res, held: v.grantNames,
+		})
+		switch {
+		case errors.Is(err, errSessionOver):
+			return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil
+		case err != nil:
+			return nil, err
+		}
+	}
+	// The signing takes time, and nothing is written yet: the clock is read again. (A code that the store has dropped
+	// meanwhile is found by the write.)
+	now := s.now()
+	if a.over != nil && a.over(now) {
+		return s.refuse(ctx, tc, person, &v, reasonExpired, errExpiredToken()), nil
+	}
+	if !now.Before(ends) {
+		return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil
+	}
+	if a.ttl > 0 {
+		// The item is written back with what is left of its life, not with what was left before the signing.
+		a.ttl = max(a.ttl-now.Sub(tc.now), time.Second)
+	}
+
 	// Spend the code and begin the chain in one write: the conditional update of the code makes it single use (of two
 	// redemptions, one wins), and the chain is created with it, so a loser that finds the code spent also finds the
 	// chain to end (RFC 6749 section 4.1.2: a replayed code revokes what it issued). Apart, a replay could land between
@@ -406,11 +438,11 @@ func (s *Service) issue(ctx context.Context, tc *tokenCtx, a redemption) (*conne
 	chain := &sessionv2alpha1.SessionChain{
 		Subject: subject, ClientId: tc.client.GetId(), Class: chainClassHuman, Scope: a.item.GetScope(),
 		RefreshHash: secretHash(secret), StartedAt: a.item.GetAuthenticatedAt(), EndsAt: timestamppb.New(ends),
-		RefreshedAt: timestamppb.New(tc.now), AuthTime: a.item.GetAuthTime(), Acr: a.acr, Amr: a.item.GetAmr(),
+		RefreshedAt: timestamppb.New(now), AuthTime: a.item.GetAuthTime(), Acr: a.acr, Amr: a.item.GetAmr(),
 		AmrPresent: a.item.GetAmrPresent(), SealedFacts: chainFacts, BrowserSession: a.browserSession,
 		Resource: res.uri(), ResourceClient: res.clientID(), Console: a.began != nil,
 	}
-	if err := s.spendAndBegin(ctx, a, &typev2alpha1.Address{Kind: chainKind, Tenant: tc.tenant, Id: sid}, chain, ends.Sub(tc.now), v.grant); err != nil {
+	if err := s.spendAndBegin(ctx, a, &typev2alpha1.Address{Kind: chainKind, Tenant: tc.tenant, Id: sid}, chain, ends.Sub(now), v.grant); err != nil {
 		if errors.Is(err, store.ErrVersion) || errors.Is(err, store.ErrNotFound) {
 			return a.replayed()
 		}
@@ -426,18 +458,11 @@ func (s *Service) issue(ctx context.Context, tc *tokenCtx, a redemption) (*conne
 	}
 	answer := func() (*connect.Response[typev2alpha1.HttpReply], error) { return a.began(ctx, sid, subject, ends) }
 	if a.began == nil {
-		out, err := s.mint(ctx, tc, mintInput{
-			person: subject, sid: sid, scope: a.item.GetScope(), nonce: a.nonce, assure: assure,
-			groups: groupsOf(v.grantNames, tc.client), chainEnd: ends, refresh: sid + "." + secret, resource: res, held: v.grantNames,
-		})
-		switch {
-		case errors.Is(err, errSessionOver):
-			return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil
-		case err != nil:
-			return nil, err
-		}
 		res.nameIn(a.record)
-		answer = func() (*connect.Response[typev2alpha1.HttpReply], error) { return tokenOK(out) }
+		answer = func() (*connect.Response[typev2alpha1.HttpReply], error) {
+			out.ExpiresIn = max(0, tc.now.Unix()+out.ExpiresIn-s.now().Unix())
+			return tokenOK(out)
+		}
 	}
 	a.record["sid"] = sid
 	if aerr := s.record(ctx, audited{

@@ -157,10 +157,32 @@ func (s *Service) issueAgent(ctx context.Context, tc *tokenCtx, id string, versi
 	chain := &sessionv2alpha1.SessionChain{
 		Subject: subject, ClientId: tc.client.GetId(), Class: chainClassAgent, Scope: ac.GetScope(),
 		RefreshHash: secretHash(secret), StartedAt: consent.GetConsentedAt(), EndsAt: timestamppb.New(ends),
-		RefreshedAt: timestamppb.New(tc.now), AuthTime: ac.GetAuthTime(), Acr: ac.Acr, Amr: ac.GetAmr(),
+		AuthTime: ac.GetAuthTime(), Acr: ac.Acr, Amr: ac.GetAmr(),
 		AmrPresent: ac.GetAmrPresent(), SealedFacts: chainFacts, Resource: res.uri(), ResourceClient: res.clientID(),
 		Consent: consent,
 	}
+
+	// The token is signed before the code is spent: an agent that gives up while it waits has spent nothing, and leaves no
+	// session that nobody holds (REQ-SESS-081). It leaves only after the write.
+	out, err := s.mintAgent(ctx, tc, agentTokenInput{
+		person: subject, sid: sid, scopes: names, assure: assure, groups: groupsOf(v.grantNames, res.client), chainEnd: ends,
+		refresh: sid + "." + secret, resource: res,
+	})
+	switch {
+	case errors.Is(err, errSessionOver):
+		return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil
+	case err != nil:
+		return nil, err
+	}
+	// The signing takes time, and nothing is written yet: the clock is read again.
+	now := s.now()
+	if !now.Before(ac.GetExpiresAt().AsTime()) {
+		return s.refuse(ctx, tc, person, &v, reasonCode, errInvalidGrant()), nil
+	}
+	if !now.Before(ends) {
+		return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil
+	}
+	chain.RefreshedAt = timestamppb.New(now)
 
 	gateID, err := s.keys.agentGateID(ctx, subject, tc.client.GetId())
 	if err != nil {
@@ -193,7 +215,7 @@ func (s *Service) issueAgent(ctx context.Context, tc *tokenCtx, id string, versi
 		ac.Spent, ac.SessionId = true, sid
 		err = s.spendAndBegin(ctx, redemption{
 			address: &typev2alpha1.Address{Kind: authCodeKind, Tenant: tc.tenant, Id: id}, version: version, ttl: agentCodeKept, item: ac,
-		}, &typev2alpha1.Address{Kind: chainKind, Tenant: tc.tenant, Id: sid}, chain, ends.Sub(tc.now), v.grant, gateWrite)
+		}, &typev2alpha1.Address{Kind: chainKind, Tenant: tc.tenant, Id: sid}, chain, ends.Sub(now), v.grant, gateWrite)
 		switch {
 		case err == nil:
 			begun = true
@@ -222,21 +244,12 @@ func (s *Service) issueAgent(ctx context.Context, tc *tokenCtx, id string, versi
 		return s.refuse(ctx, tc, person, &v, reasonSignedOut, errInvalidGrant()), nil
 	}
 
-	out, err := s.mintAgent(ctx, tc, agentTokenInput{
-		person: subject, sid: sid, scopes: names, assure: assure, groups: groupsOf(v.grantNames, res.client), chainEnd: ends,
-		refresh: sid + "." + secret, resource: res,
-	})
-	switch {
-	case errors.Is(err, errSessionOver):
-		return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil
-	case err != nil:
-		return nil, err
-	}
 	record := map[string]any{"grant_type": "authorization_code", "pkce": pkce, "sid": sid, "client_id": tc.client.GetId(), "scopes": names}
 	res.nameIn(record)
 	if aerr := s.record(ctx, audited{action: tc.action, tenant: tc.tenant, subject: person, policy: rv.ref(), sluis: tc.facts(record)}); aerr != nil {
 		return nil, aerr
 	}
+	out.ExpiresIn = max(0, tc.now.Unix()+out.ExpiresIn-s.now().Unix())
 	return tokenOK(out)
 }
 

@@ -1189,3 +1189,31 @@ requirements:
     tests: [actors/session/internal/sessiond/refresh_share_test.go]
     verification:
       - {kind: integration-test, ref: "the seventeenth with nobody waiting is stopped; the oldest kept result gives its place; one past its time, a failed one and a stop keep nothing"}
+  - id: REQ-SESS-081
+    area: SESS
+    statement: "session MUST sign the tokens of an authorization code or a device code before it spends the code, and give none when the code or its session has ended while they were signed."
+    rationale: "A card signs slowly, and a caller that gives up while it waits must find the code still good and no session begun."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    features: ["design"]
+    tests: [actors/session/internal/sessiond/code_sign_test.go]
+    verification:
+      - {kind: integration-test, ref: "a caller that gives up and tries again, for a code, an agent's code and a device code; a code or a session that ends while it signs; two redemptions at once"}
+  - id: REQ-SESS-082
+    area: SESS
+    statement: "A poll that found a device code unused and another poll redeemed the code before it wrote MUST be answered with slow_down, and the session stays."
+    rationale: "A machine that polls again while its tokens are signed must keep the session it gets."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    features: ["design"]
+    tests: [actors/session/internal/sessiond/device_test.go]
+    verification:
+      - {kind: integration-test, ref: "polls at once give one token and slow_down to the others; a poll with the used code still ends the session"}

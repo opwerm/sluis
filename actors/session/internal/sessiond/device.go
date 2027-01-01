@@ -252,10 +252,14 @@ func (s *Service) poll(ctx context.Context, tc *tokenCtx, it store.Item[*session
 		return s.issue(ctx, tc, redemption{
 			address: &typev2alpha1.Address{Kind: deviceCodeKind, Id: it.ID}, version: it.Version, ttl: deviceLeft(tc.now, dc),
 			item: dc, acr: dc.Acr, browserSession: dc.GetBrowserSession(),
+			over:  func(now time.Time) bool { return deviceOver(now, dc) },
 			spend: func(sid string) { dc.State, dc.SessionId = deviceUsed, sid },
-			// The item moved after it was approved, so it was redeemed: read again, it says so (the loop of deviceGrant).
-			replayed: func() (*connect.Response[typev2alpha1.HttpReply], error) { return nil, store.ErrVersion },
-			record:   map[string]any{"grant_type": "device_code"},
+			// The item moved after this poll found it approved: another poll redeemed it meanwhile. This one came before the
+			// code was used, so it is told to slow down and the item is not read again (REQ-SESS-082).
+			replayed: func() (*connect.Response[typev2alpha1.HttpReply], error) {
+				return s.refuse(ctx, tc, personSubject(tc.tenant, dc.GetSubject()), nil, reasonConcurrentPoll, errSlowDown()), nil
+			},
+			record: map[string]any{"grant_type": "device_code"},
 		})
 	}
 	if dc.GetState() != devicePending {

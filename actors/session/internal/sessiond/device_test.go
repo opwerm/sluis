@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -660,12 +661,25 @@ func TestAGuessOfADeviceCodeLearnsAndChangesNothing(t *testing.T) {
 	}
 }
 
-// Of redemptions at the same time one gives a token.
+// Of redemptions at the same time one gives a token. The others, which found the code unused and came to write after it,
+// are told to slow down, and the session lives.
+//
+// verifies: REQ-SESS-082
 func TestADeviceCodeIsRedeemedOnceUnderConcurrency(t *testing.T) {
 	e := deviceEnv(t)
 	dc, uc := e.deviceCodes(testClient)
 	e.approve(uc)
 	const n = 8
+	// Every poll reads the code before any of them writes: each waits with its first signature for all the others.
+	var signing atomic.Int32
+	all := make(chan struct{})
+	e.signer.hook(func(context.Context) error {
+		if signing.Add(1) == n {
+			close(all)
+		}
+		<-all
+		return nil
+	})
 	answers := make([]map[string]any, n)
 	var wg sync.WaitGroup
 	for i := range n {
@@ -685,12 +699,85 @@ func TestADeviceCodeIsRedeemedOnceUnderConcurrency(t *testing.T) {
 	for _, a := range answers {
 		if a["access_token"] != nil {
 			tokens++
-		} else if a["error"] != "invalid_grant" {
+		} else if a["error"] != "slow_down" {
 			t.Errorf("a losing redemption was answered %v", a)
 		}
 	}
 	if tokens != 1 {
 		t.Errorf("%d of %d redemptions gave a token", tokens, n)
+	}
+	if n := e.store.count("session-chain", testTenant); n != 1 {
+		t.Errorf("%d sessions, want 1", n)
+	}
+	if got := e.count("session.token", "concurrent_poll"); got != n-1 {
+		t.Errorf("%d refusals for a concurrent poll, want %d", got, n-1)
+	}
+}
+
+// pollTwiceAtOnce makes a second poll read the code while the first one signs, lets the first write, and then the second.
+func (e *env) pollTwiceAtOnce(dc string) (first, second *pending) {
+	e.t.Helper()
+	var signing atomic.Int32
+	in := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+	out := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+	e.signer.hook(func(context.Context) error {
+		// The first signature of each of the two waits; the ones after it do not.
+		if i := int(signing.Add(1)) - 1; i < 2 {
+			close(in[i])
+			<-out[i]
+		}
+		return nil
+	})
+	first = e.ask(context.Background(), pollOf(testClient, dc))
+	<-in[0]
+	second = e.ask(context.Background(), pollOf(testClient, dc))
+	<-in[1]
+	close(out[0])
+	first.wait()
+	close(out[1])
+	second.wait()
+	e.signer.hook(nil)
+	return first, second
+}
+
+// A second poll while the first one signs is told to slow down: the device gets its tokens and keeps its session.
+//
+// verifies: REQ-SESS-082
+func TestAPollWhileAnotherSignsIsToldToSlowDown(t *testing.T) {
+	e := deviceEnv(t)
+	dc, uc := e.deviceCodes(testClient)
+	e.approve(uc)
+	first, second := e.pollTwiceAtOnce(dc)
+	if first.status != http.StatusOK {
+		t.Fatalf("the first poll: %d %v", first.status, first.body)
+	}
+	if second.status != http.StatusBadRequest || second.body["error"] != "slow_down" {
+		t.Fatalf("the second poll: %d %v", second.status, second.body)
+	}
+	rt := first.body["refresh_token"].(string)
+	if !e.chainExists(sidOf(rt)) || e.actionCount("session.chain.end") != 0 {
+		t.Fatal("the session was ended")
+	}
+	if r := e.token(refreshRequest(rt)); r.GetStatus() != http.StatusOK {
+		t.Errorf("the refresh: %d %s", r.GetStatus(), r.GetBody())
+	}
+}
+
+// A poll after the code was used is a second redemption all the same, also after one that was told to slow down.
+//
+// verifies: REQ-SESS-082
+func TestAPollAfterTheCodeWasUsedEndsTheSession(t *testing.T) {
+	e := deviceEnv(t)
+	dc, uc := e.deviceCodes(testClient)
+	e.approve(uc)
+	first, _ := e.pollTwiceAtOnce(dc)
+	sid := sidOf(first.body["refresh_token"].(string))
+	assertOAuth(t, e.poll(dc), http.StatusBadRequest, "invalid_grant")
+	if e.chainExists(sid) {
+		t.Error("the session survives a poll with its used code")
+	}
+	if e.count("session.token", "reuse") != 1 || e.actionCount("session.chain.end") != 1 {
+		t.Errorf("records = %v", e.eventCodes())
 	}
 }
 
