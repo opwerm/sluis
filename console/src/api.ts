@@ -1,5 +1,6 @@
 import { create, type DescMessage, type DescMethodUnary, fromJson, type JsonValue, type MessageInitShape, type MessageShape, toJson } from '@bufbuild/protobuf';
 import { ProblemSchema, Reason } from './gen/sluis/console/v2alpha1/console_pb.js';
+import { host } from './host.ts';
 
 // One call of the operator API, as proto/sluis/console/v2alpha1/console.proto says it. The answer is a message or a Refusal.
 
@@ -42,7 +43,7 @@ export async function call<I extends DescMessage, O extends DescMessage>(
   let response: Response;
   let body: string;
   try {
-    response = await fetch(`/api/${method.parent.typeName}/${method.name}`, {
+    response = await host.send(`/api/${method.parent.typeName}/${method.name}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Sluis-Console-Api': API_VERSION },
       body: JSON.stringify(toJson(method.input, create(method.input, input))),

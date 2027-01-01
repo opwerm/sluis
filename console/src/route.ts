@@ -2,12 +2,15 @@
 // log of a server or a proxy and in no Referer, and the page can still be loaded again, bookmarked and sent to a colleague. An
 // account can hold a mail address, so it must not be in the path or the query.
 
+import { host } from './host.ts';
 import { type Choices, choicesOf, listAddress } from './words.ts';
 
 export type Route = { page: 'people'; choices: Choices } | { page: 'person'; account: string } | { page: 'callback' } | { page: 'unknown' };
 
 export function routeOf(at: { pathname: string; hash: string; search?: string }): Route {
-  switch (at.pathname) {
+  // The addresses here are without what stands before every page; `host.base` is put on where the browser gets one.
+  const path = at.pathname.startsWith(`${host.base}/`) ? at.pathname.slice(host.base.length) : at.pathname;
+  switch (path) {
     case '/':
       return { page: 'people', choices: choicesOf(at.search ?? '') };
     case '/callback':

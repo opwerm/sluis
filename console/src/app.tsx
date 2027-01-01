@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { call as callApi, Refusal } from './api.ts';
 import { type Console, ConsoleContext } from './console.ts';
 import { OperatorService, Reason, type WhoAmIResponse } from './gen/sluis/console/v2alpha1/console_pb.js';
+import { host } from './host.ts';
 import { Link, RefusalBox, Waiting } from './parts.tsx';
 import { PeoplePage } from './people.tsx';
 import { PersonPage } from './person.tsx';
@@ -58,14 +59,14 @@ export function App({ arrival }: { arrival: Arrival }) {
   }, []);
 
   const go = useCallback((address: string, replace = false) => {
-    if (replace) history.replaceState(null, '', address);
-    else history.pushState(null, '', address);
+    if (replace) history.replaceState(null, '', host.base + address);
+    else history.pushState(null, '', host.base + address);
     setRoute(routeOf(location));
     window.scrollTo(0, 0);
   }, []);
 
   const choose = useCallback((choices: Choices) => {
-    history.replaceState(null, '', listAddress(choices));
+    history.replaceState(null, '', host.base + listAddress(choices));
     setRoute(routeOf(location));
   }, []);
 
@@ -96,6 +97,7 @@ export function App({ arrival }: { arrival: Arrival }) {
   }, [turn]);
 
   const signIn = useCallback(async (again: boolean) => {
+    if (host.signIn) return host.signIn(again);
     const { url } = await callApi(OperatorService.method.startSignIn, { again });
     const address = safeAddress(url, location.protocol);
     if (!address) throw new Refusal(Reason.FAILED);

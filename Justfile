@@ -15,9 +15,11 @@ site-dev: site-install
     cd site && yarn dev
 
 # A strict build into site/dist: no warnings, no broken internal link, and the
-# built output has what it must (search index, Mermaid, llms.txt, the landing text).
-site-build: site-install
+# built output has what it must (search index, Mermaid, llms.txt, the landing text). The live demo of the console
+# (console/demo) is built into it as /demo/.
+site-build: site-install console-install
     site/scripts/strict-build.sh
+    cd console && yarn build:demo ../site/dist/demo
     site/scripts/check-built.sh site/dist
 
 # a Proposed note that links its issue on every page in docs/, and the requirements
@@ -137,8 +139,9 @@ site-v1 tag='':
 site-all: site-check site-v1
 
 # The strict build for the Cloudflare Worker (ADR 0014), into site/dist/client. The KV id in it is a placeholder.
-site-build-worker: site-install
+site-build-worker: site-install console-install
     SLUIS_TARGET=workers site/scripts/strict-build.sh
+    cd console && yarn build:demo ../site/dist/client/demo
 
 # Put the KV id of SLUIS_STATUS_KV_ID into the Worker build, before a deploy.
 site-kv-id:

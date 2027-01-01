@@ -14,7 +14,8 @@ for f in index.html 404.html llms.txt llms-full.txt sitemap-index.xml robots.txt
          overview/index.html architecture/index.html \
          decisions/index.html roadmap/index.html contributing/index.html \
          requirements/index.html requirements/matrix/index.html requirements/coverage/index.html requirements.json \
-         status/index.html data/repo.json data/repo.schema.json; do
+         status/index.html data/repo.json data/repo.schema.json \
+         demo/index.html demo/person.html; do
   [ -s "$dist/$f" ] || bad "missing or empty: $f"
 done
 
@@ -112,6 +113,12 @@ if [ -s "$dist/decisions/index.html" ]; then
   [ ! -e "$dist/decisions/0000-template" ] || bad "the template is built as a decision page: $dist/decisions/0000-template"
 fi
 
+# The live demo of the console (console/demo): it says that it is one, on a page that loads nothing but its own files.
+for f in demo/index.html demo/person.html; do
+  grep -q 'Demo with made-up people' "$dist/$f" 2>/dev/null || bad "$f does not say that it is a demo"
+  if grep -qE '(src|href)="https?:' "$dist/$f" 2>/dev/null; then bad "$f loads or links another host"; fi
+done
+
 # The landing page says what v2 is and where v1 went.
 grep -q 'Version 1 in service. Version 2 in test, with test data only' "$dist/index.html" || bad "the landing page lacks the state of versions 1 and 2"
 grep -q 'Code: [0-9]* lines\?\.' "$dist/status/index.html" || bad "the status page lacks the design and code line"
@@ -126,14 +133,14 @@ fi
 grep -q 'one sign-in for people, programs and AI agents' "$dist/index.html" || bad "the landing page lacks the tagline"
 
 # Every page leads to /about/ (header) and to who maintains sluis (footer). Not the pages that only redirect, and not the
-# v1 documentation, which is another site under the same name.
+# v1 documentation, which is another site under the same name, nor the live demo, which is the pages of the console.
 pages=0
 while IFS= read -r -d '' f; do
   grep -qi 'http-equiv="refresh"' "$f" && continue
   pages=$((pages + 1))
   grep -q 'class="sluis-about[^>]*href="/about/"' "$f" || bad "${f#"$dist"/}: no link to /about/ in the header"
   grep -q 'class="sluis-maintained.*href="https://tsarev.id"' <(tr '\n' ' ' <"$f") || bad "${f#"$dist"/}: no link to tsarev.id in the footer"
-done < <(find "$dist" -path "$dist/v1" -prune -o -name '*.html' -print0)
+done < <(find "$dist" \( -path "$dist/v1" -o -path "$dist/demo" \) -prune -o -name '*.html' -print0)
 [ "$pages" -gt 100 ] || bad "only $pages pages were looked at for the link to /about/"
 
 # The v1 documentation, when it was built in.

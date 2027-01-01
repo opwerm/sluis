@@ -35,6 +35,7 @@ on:
     paths:
       - "site/**"
       - "docs/**"
+      - "console/**"
       - "Justfile"
       - "lychee.toml"
       - "devbox.json"

@@ -15,18 +15,20 @@ test('the fake server sends the policy of the contract', () => {
   assert.ok(contract.replace(/\s+/g, ' ').includes(POLICY), 'docs/reference/contracts.md has another Content-Security-Policy');
 });
 
-test('no page reaches into the fake server or the tests', () => {
+test('no page reaches into the fake server, the demo or the tests', () => {
   for (const file of readdirSync(join(root, 'src'), { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f))) {
-    assert.doesNotMatch(read(`src/${file}`), /from '\.\.\/(fake|test)/, file);
+    assert.doesNotMatch(read(`src/${file}`), /from '\.\.\/(fake|demo|test)/, file);
   }
 });
 
-test('the built files hold nothing of the fake server, nothing inline and no other host', { skip: !existsSync(join(root, 'dist')) && 'not built' }, () => {
+test('the built files hold nothing of the fake server or the demo, nothing inline and no other host', {
+  skip: !existsSync(join(root, 'dist')) && 'not built',
+}, () => {
   const files = readdirSync(join(root, 'dist'), { recursive: true, encoding: 'utf8' }).filter((f) => /\.(js|css|html|svg)$/.test(f));
   assert.ok(files.length >= 5, String(files));
   for (const file of files) {
     const text = read(`dist/${file}`);
-    assert.doesNotMatch(text, /Bob Example|corp\/1042|The fake sluis/, file);
+    assert.doesNotMatch(text, /Bob Example|Alice Example|corp\/1042|The fake sluis|sluis\.example\.org|made-up people|demo-line|signed in again/, file);
     if (file !== 'index.html') assert.match(file, /^assets\/[a-z-]+-[0-9a-f]{16}\.\w+$/);
   }
   const index = read('dist/index.html');

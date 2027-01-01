@@ -15,6 +15,7 @@
     "lint": "biome check --error-on-warnings .",
     "format": "biome check --write .",
     "build": "node scripts/build.mjs",
+    "build:demo": "node scripts/build-demo.mjs",
     "licences": "node scripts/check-licences.mjs",
     "test": "node --test 'test/unit/*.test.ts'",
     "test:browser": "node --test --test-concurrency=4 'test/browser/*.test.ts'",
