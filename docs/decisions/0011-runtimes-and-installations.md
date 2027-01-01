@@ -13,6 +13,8 @@ Proposal: [issue #902](https://github.com/truvity/sluis/issues/902).
 
 > **Amended 2026-12-28 by [0104](/decisions/0104-an-app-on-the-persons-computer-may-use-the-name-localhost/).** Under "The local installation", "The plain-http floor accepts loopback only", a redirect is "never a name": a public client with the profile `native` may register an `http` redirect on the name `localhost`, in every environment. Everything else there stands.
 
+> **Amended 2027-01-01 by [0118](/decisions/0118-a-boundary-has-its-name-in-the-data-and-the-local-name-dev-on-a-board/).** On a board the instance of a unit is the boundary's local name, `dev`. A guard gives the programs the boundary's own name, and each of them checks it. A second boundary on one host is refused.
+
 ## Context
 
 Earlier designs listed "deployment shapes": local, single node, cluster, a single virtual machine, a serverless function and Kubernetes. A shape mixed three things: the runtime kind, the number of nodes, and the outside services a deployment needs. Each new platform added shapes, and a name such as "board + cluster" hid which part differed.

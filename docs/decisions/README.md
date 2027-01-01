@@ -114,6 +114,9 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0112](0112-a-stolen-board-is-withdrawn-by-one-declaration-and-only-the-keyplan-deletes-its-wraps.md) | A stolen board is withdrawn by one declaration, and only the KeyPlan deletes its wraps | core | Accepted |
 | [0115](0115-every-data-key-that-seals-gets-new-generations-and-an-operator-retires-the-old-ones.md) | Every data key that seals gets new generations, and an operator retires the old ones | core | Accepted |
 | [0113](0113-rights-of-a-cloudflare-token-come-from-the-configuration.md) | The rights of a Cloudflare API token come from the configuration, and one issuing token per account makes it | add-on | Accepted |
+| [0116](0116-a-passkey-is-added-only-in-a-window-that-root-on-a-node-opens.md) | A passkey is added only in a short window that root on a node opens, and works after root confirms it | core | Accepted |
+| [0117](0117-programs-on-the-own-network-reach-the-token-endpoint-through-a-forwarder-on-each-board.md) | Programs on the installation's own network reach the token endpoint through a forwarder on each board, on a third socket | core | Accepted |
+| [0118](0118-a-boundary-has-its-name-in-the-data-and-the-local-name-dev-on-a-board.md) | A boundary has its name in the data and the local name `dev` on a board | core | Accepted |
 
 ### Customers and the group's identity provider
 

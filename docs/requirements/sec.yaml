@@ -810,3 +810,55 @@ requirements:
     tests: [actors/entry/tests/edge.rs]
     verification:
       - {kind: integration-test, ref: "thirty refusals of a kind make ten records and one with the number twenty, at the end of the window and at the stop of the process"}
+  - id: REQ-SEC-062
+    area: SEC
+    statement: "entry MUST serve on the home forwarder's socket only POST /token with the grants token exchange, refresh and authorization code, GET /jwks and GET /credentials/<target>, and only to that forwarder's user."
+    rationale: "The forwarder is the part in front that is most likely to be taken over, so what it can ask for is a closed list that sluis holds (ADR 0117)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    features: [design]
+    verification:
+      - {kind: integration-test, ref: "every other route, method and grant of entry is refused on that socket, also with other case and with dot segments; a caller with another user is refused"}
+  - id: REQ-SEC-063
+    area: SEC
+    statement: "The home forwarder MUST NOT be able to connect anywhere but to its socket of entry."
+    rationale: "A forwarder that is taken over must not reach the store, another actor or another host (ADR 0117)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    features: [design]
+    verification:
+      - {kind: integration-test, ref: "as the forwarder's user on a board, connections to the store, to every other actor's socket and port, to loopback, to another board and to the internet are refused"}
+  - id: REQ-SEC-064
+    area: SEC
+    statement: "entry MUST bound the home forwarder's socket by source address and in total, refuse a request without the caller's address, and take the address only from what the forwarder wrote."
+    rationale: "Pods reach the board under few node addresses, and the card signs few a second (ADR 0117)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    features: [design]
+    verification:
+      - {kind: integration-test, ref: "past each bound: 429 and no code or refresh token spent; a request without an address is refused; an address the caller wrote is not charged; a flood here leaves the other sockets served"}
+  - id: REQ-SEC-065
+    area: SEC
+    statement: "session and exchange MUST bound the token signings that calls from the home forwarder's socket have started or wait for on a board, and refuse a call past the bound before a code or a refresh token is spent."
+    rationale: "The card signs few a second, and a call costs it something only when it leads to a signing of its own (ADR 0117)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    features: [design]
+    verification:
+      - {kind: integration-test, ref: "with a signer at the speed of a card, two pages of twenty parallel refreshes each, from one address, are all answered; past the bound a call gets 429 and its refresh token stays good"}

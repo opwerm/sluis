@@ -5,6 +5,8 @@
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
 
+> **Amended 2027-01-01.** The check runs `policy`'s own build of the rules too: the CLI asks the store executable for what store@ would serve `policy` and gives it to the `policy` executable beside it. The reason of the decision holds: the CLI copies no rule, each rule has one implementation, and the check does not pass a set whose rules `policy` would refuse, where it has that executable.
+
 ## Context
 
 sluis v2 is written in two languages. `policy` is Rust because Cedar's engine is a Rust crate ([0007](/decisions/0007-policy-and-sealed-grants/)). Two toolchains, a Rust kit for Connect over Unix sockets, schema validation and the conformance suite are a cost already paid, so moving one more component to Rust costs that component's code, not a second toolchain.

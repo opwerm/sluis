@@ -5,6 +5,8 @@
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
 
+> **Amended 2027-01-01 by [0116](/decisions/0116-a-passkey-is-added-only-in-a-window-that-root-on-a-node-opens/).** Under "Passkeys": unless `SignInMethods` says `registration: open`, a passkey is added only in a short window that root on a node opened for that person, and it does not sign in until root confirms it. The fresh sign-in at the upstream and the two policy decisions stay.
+
 ## Context
 
 v1 was one installation with one token issuer and one signing key set. Every relying party, in every environment, trusted the same key, so a compromised signer or a policy bug could mint a token for production as easily as for development.
