@@ -70,6 +70,21 @@ The hosts and the account are never in the repository: `SLUIS_BOARDS` and the SS
 
 **SSH.** The scripts take extra ssh arguments from `SLUIS_BOARD_SSH_OPTIONS`. `boards-unlock`, which sends the card's PIN through the session, refuses `StrictHostKeyChecking=no`, `UserKnownHostsFile=/dev/null` and a `-t`, and forces `StrictHostKeyChecking=yes`, so nothing can make the PIN connection trust a key it has not been shown. The board's host key must therefore be known before the first unlock.
 
+### The order of an update
+
+**The audit writer of a node starts on its new version before key@ does.** An update may bring a record that an older writer refuses: a [repair](/reference/signed-config/#a-kept-audit-fact-that-grew-too-old) of key@ is one.
+
+- **`boards-deploy` keeps this order.** It stops every unit of the board, replaces the executables and starts them again.
+- **An upgrade of the packages does not.** `sluis-audit-writer` depends on `sluis-key`, so the scripts of `sluis-key` run first and restart key@ while the writer that runs is still the old one. Stop the writer over the upgrade, on each node, for each boundary:
+
+  ```sh
+  sudo systemctl stop sluis-writer@dev.service
+  sudo apt upgrade 'sluis*'   # dnf upgrade 'sluis*'
+  sudo systemctl start sluis-writer@dev.service
+  ```
+
+  The upgrade restarts only what runs, so it leaves the writer stopped. Records wait in the writer's spool meanwhile.
+
 ### What a board needs before the first deploy
 
 The deploy installs no package of the card path; `boards-rqlite` is the only recipe that installs one. The scripts need `tar` and `nft` on the board and `jq` on the workstation, and the board image carries the card service. `boards-deploy` refuses a board without them before it sends anything, naming the fix ([runtime dependency matrix](/distribution/dependencies/)). Leave `nftables.service` disabled: its stock configuration begins with `flush ruleset`.
