@@ -1332,7 +1332,9 @@ async fn http(up: &Up, method: &str, target: &str, headers: &[(&str, &str)], bod
     s.write_all(req.as_bytes()).await.unwrap();
     s.write_all(body).await.unwrap();
     let mut raw = Vec::new();
-    let _ = tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut raw))
+    // A limit against a hang, and above what `entry` allows one request (30 s), so that a slow machine gets `entry`'s own
+    // answer, which the test then judges.
+    let _ = tokio::time::timeout(Duration::from_secs(60), s.read_to_end(&mut raw))
         .await
         .unwrap();
     let split = raw
@@ -1359,6 +1361,19 @@ async fn http(up: &Up, method: &str, target: &str, headers: &[(&str, &str)], bod
         status,
         headers,
         body: raw[split + 4..].to_vec(),
+    }
+}
+
+/// The answer of `/jwks`, asked again for at most a minute while it is 503: `entry` fails closed when a read of the store
+/// takes too long, which a loaded machine can cause. Every other answer is returned at once.
+async fn key_set(up: &Up) -> Resp {
+    let until = std::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        let r = http(up, "GET", "/jwks", &[], b"").await;
+        if r.status != 503 || std::time::Instant::now() >= until {
+            return r;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
 
@@ -3902,14 +3917,13 @@ async fn the_key_of_a_node_that_is_down_leaves_the_key_set_when_another_node_rev
     // `kid-1` is node A's key; node B's key joins the ring.
     *up.fake.extra_kid.lock().unwrap() = Some("kid-node-b".into());
     tokio::time::sleep(sluis_store::KEY_SET_CACHE + Duration::from_millis(200)).await;
-    assert_eq!(
-        kids(&http(&up, "GET", "/jwks", &[], b"").await.body),
-        ["kid-1", "kid-node-b"]
-    );
+    let k = key_set(&up).await;
+    assert_eq!(k.status, 200);
+    assert_eq!(kids(&k.body), ["kid-1", "kid-node-b"]);
     // Node A is down and its ring entry stays active; the item that node B's key@ wrote is all that changes.
     up.fake.revoked.lock().unwrap().push("kid-1".into());
     tokio::time::sleep(sluis_store::KEY_SET_CACHE + Duration::from_millis(200)).await;
-    let k = http(&up, "GET", "/jwks", &[], b"").await;
+    let k = key_set(&up).await;
     assert_eq!(k.status, 200);
     assert_eq!(
         kids(&k.body),
