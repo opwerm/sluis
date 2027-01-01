@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
+atoom-common.workspace = true
 atoom-store-rqlite.workspace = true
 clap = { version = "4", features = ["derive", "string"] }
 sluis-kit = { path = "../../../kits/rust/sluis-kit" }
@@ -24,7 +25,6 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "signal", "time",
 tracing = "0.1"
 
 [dev-dependencies]
-atoom-common.workspace = true
 atoom-store.workspace = true
 atoom-store-conformance.workspace = true
 atoom-store-memory.workspace = true

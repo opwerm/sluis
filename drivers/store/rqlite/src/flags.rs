@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use atoom_store_rqlite::config::{Settings, parse_duration};
+use atoom_store_rqlite::export::DEFAULT_MAX_DURATION;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 
 /// Adds the driver's flags to the command line. They are global, so they may stand before or after the subcommand.
@@ -74,8 +75,14 @@ pub fn settings(m: &ArgMatches) -> anyhow::Result<Settings> {
     let get = |name: &str| m.get_one::<String>(name);
     let url = get("rqlite-url").context("--rqlite-url is required")?;
     let ns = get("namespace").context("--namespace is required")?;
+    // The one rule for a secret in a file: one line end is cut, and what is left is one line.
     let auth = get("basic-auth-file")
-        .map(|path| std::fs::read_to_string(path).context("--basic-auth-file: cannot be read"))
+        .map(|path| {
+            atoom_common::secretfile::read(path)
+                .map_err(anyhow::Error::from)
+                .and_then(|s| String::from_utf8(s).map_err(|_| anyhow::anyhow!("not text")))
+                .context("--basic-auth-file")
+        })
         .transpose()?;
     let duration = |name: &str| -> anyhow::Result<Duration> {
         parse_duration(get(name).map_or("", String::as_str)).with_context(|| format!("--{name}"))
@@ -90,7 +97,12 @@ pub fn settings(m: &ArgMatches) -> anyhow::Result<Settings> {
     settings.driver = settings
         .driver
         .with_allow_restore(m.get_flag("allow-restore"))
-        .with_export_max_duration(duration("export-max-duration")?);
+        .with_export_max_duration(
+            // 0 means the default, as for the other durations.
+            Some(duration("export-max-duration")?)
+                .filter(|d| !d.is_zero())
+                .unwrap_or(DEFAULT_MAX_DURATION),
+        );
     Ok(settings)
 }
 
@@ -144,7 +156,7 @@ mod tests {
         for (flag, value) in [
             ("--sweep-interval", "soon"),
             ("--changelog-retention", "169h"),
-            ("--export-max-duration", "0s"),
+            ("--export-max-duration", "never"),
             ("--basic-auth-file", "/nonexistent/secret-name"),
         ] {
             let mut args = NEEDED.to_vec();
@@ -152,6 +164,39 @@ mod tests {
             let e = of(&args);
             assert!(e.starts_with(flag), "{e}");
             assert!(!e.contains(value), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_zero_duration_is_the_default() {
+        let s = read(&[
+            "--sweep-interval",
+            "0",
+            "--changelog-retention",
+            "0s",
+            "--export-max-duration",
+            "0",
+        ])
+        .unwrap();
+        assert_eq!(s.sweep_interval, Duration::from_secs(30));
+        assert_eq!(s.retention, Duration::from_secs(3600));
+    }
+
+    #[test]
+    fn the_credential_file_is_one_line_and_one_line_end_is_cut() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("auth");
+        let with = |content: &str| {
+            std::fs::write(&path, content).unwrap();
+            read(&["--basic-auth-file", path.to_str().unwrap()])
+        };
+        for good in ["user:password", "user:password\n", "user:password\r\n"] {
+            assert!(with(good).is_ok(), "{good:?}");
+        }
+        for bad in ["", "\n", "user:password\n\n", "user:\nword\n"] {
+            let e = format!("{:#}", with(bad).err().expect("refused"));
+            assert!(e.starts_with("--basic-auth-file: "), "{e}");
+            assert!(!e.contains("password"), "{e}");
         }
     }
 }

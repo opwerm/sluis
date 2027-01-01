@@ -915,7 +915,7 @@ fn the_unit_flags_are_the_flags_of_the_binary() {
 #[test]
 fn serve_refuses_a_changelog_retention_above_seven_days_before_it_listens() {
     let run = tempfile::tempdir().unwrap();
-    for retention in ["169h", "8d", "0s"] {
+    for retention in ["169h", "8d"] {
         let sock = run.path().join("r.sock");
         let out = Command::new(env!("CARGO_BIN_EXE_rqlite"))
             .args(["serve", "--socket"])
