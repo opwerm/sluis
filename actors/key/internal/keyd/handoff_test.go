@@ -15,6 +15,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -508,11 +509,23 @@ func TestInstallStoresTheChainForTheKeyAndNothingElse(t *testing.T) {
 		})}, reasonProfile, "chain[0].basic constraints"},
 		"path length 1":                 {[][]byte{span(func(c *x509.Certificate) { ca(c, 1, x509.KeyUsageCertSign, true) })}, reasonProfile, "chain[0].basic constraints"},
 		"no keyCertSign":                {[][]byte{span(func(c *x509.Certificate) { ca(c, 0, x509.KeyUsageCRLSign, true) })}, reasonProfile, "chain[0].key usage"},
-		"name constraints not critical": {[][]byte{span(func(c *x509.Certificate) { ca(c, 0, x509.KeyUsageCertSign, false) })}, reasonProfile, "chain[0].name constraints"},
+		"name constraints not critical": {[][]byte{span(func(c *x509.Certificate) { ca(c, 0, x509.KeyUsageCertSign, false) })}, reasonProfile, "chain[0].name constraints: no critical permitted DNS name"},
 		"no name constraints": {[][]byte{span(func(c *x509.Certificate) {
 			ca(c, 0, x509.KeyUsageCertSign, false)
 			c.PermittedDNSDomains = nil
-		})}, reasonProfile, "chain[0].name constraints"},
+		})}, reasonProfile, "chain[0].name constraints: no critical permitted DNS name"},
+		"a URI limit": {[][]byte{span(func(c *x509.Certificate) {
+			ca(c, 0, x509.KeyUsageCertSign, true)
+			c.PermittedURIDomains = []string{"example.org"}
+		})}, reasonProfile, "chain[0].name constraints: a URI limit is not taken"},
+		"a permitted IP range": {[][]byte{span(func(c *x509.Certificate) {
+			ca(c, 0, x509.KeyUsageCertSign, true)
+			c.PermittedIPRanges = []*net.IPNet{{IP: net.IPv4(192, 0, 2, 0).To4(), Mask: net.CIDRMask(24, 32)}}
+		})}, reasonProfile, "chain[0].name constraints: a permitted IP range is not taken"},
+		"no permitted DNS name": {[][]byte{span(func(c *x509.Certificate) {
+			ca(c, 0, x509.KeyUsageCertSign, true)
+			c.PermittedDNSDomains, c.PermittedEmailAddresses = nil, []string{"example.org"}
+		})}, reasonProfile, "chain[0].name constraints: no critical permitted DNS name"},
 		"a critical extension nobody asked for": {[][]byte{span(func(c *x509.Certificate) {
 			c.ExtraExtensions = append(slices.Clone(c.ExtraExtensions), pkix.Extension{Id: []int{1, 3, 6, 1, 4, 1, 99999, 1}, Critical: true, Value: []byte{5, 0}})
 		})}, reasonProfile, "chain[0].critical extension"},

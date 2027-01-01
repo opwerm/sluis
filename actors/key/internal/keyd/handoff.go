@@ -256,7 +256,8 @@ func sameChain(a, b [][]byte) bool {
 var criticalOK = map[string]bool{"2.5.29.19": true, "2.5.29.15": true, "2.5.29.30": true}
 
 // checkIntermediate checks the leaf of an installed chain for what an intermediate of the hand-off is, without an anchor:
-// a CA with path length 0 and keyCertSign, critical name constraints with a permitted subtree, and no critical extension
+// a CA with path length 0 and keyCertSign, critical name constraints that permit a DNS name and no URI and no IP range
+// (ADR 0023: common programs refuse good certificates under those), and no critical extension
 // that the request did not ask for. It returns the place that fails, or "".
 func checkIntermediate(c *x509.Certificate) string {
 	switch {
@@ -264,8 +265,12 @@ func checkIntermediate(c *x509.Certificate) string {
 		return "basic constraints"
 	case c.KeyUsage&x509.KeyUsageCertSign == 0:
 		return "key usage"
-	case !c.PermittedDNSDomainsCritical || len(c.PermittedDNSDomains)+len(c.PermittedURIDomains)+len(c.PermittedIPRanges)+len(c.PermittedEmailAddresses) == 0:
-		return "name constraints"
+	case !c.PermittedDNSDomainsCritical || len(c.PermittedDNSDomains) == 0:
+		return "name constraints: no critical permitted DNS name"
+	case len(c.PermittedURIDomains) != 0:
+		return "name constraints: a URI limit is not taken"
+	case len(c.PermittedIPRanges) != 0:
+		return "name constraints: a permitted IP range is not taken"
 	}
 	for _, e := range c.Extensions {
 		if e.Critical && !criticalOK[e.Id.String()] {
