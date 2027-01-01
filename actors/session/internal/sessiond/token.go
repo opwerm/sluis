@@ -28,6 +28,7 @@ const maxCredential = 512
 // 6) and the device_code grant (RFC 8628 section 3.4). Every other grant type is refused as unsupported; the token exchange
 // is exchange's.
 func (s *Service) Token(ctx context.Context, req *connect.Request[sessionv2alpha1.TokenRequest]) (*connect.Response[typev2alpha1.HttpReply], error) {
+	ctx = withOutside(ctx, req.Msg.GetOutside())
 	switch req.Msg.GetGrantType() {
 	case "authorization_code":
 		return s.codeGrant(ctx, req.Msg)
@@ -369,6 +370,10 @@ func (s *Service) issue(ctx context.Context, tc *tokenCtx, a redemption) (*conne
 	ends := a.item.GetAuthenticatedAt().AsTime().Add(tc.life.SessionAbsolute)
 	if !tc.now.Before(ends) {
 		return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil
+	}
+	// Before anything is spent: a refusal here leaves the code good for the same request a moment later.
+	if a.began == nil && !s.admitSigning(fromOutside(ctx), tc.client, a.item.GetScope()) {
+		return s.refuse(ctx, tc, person, &v, reasonSigningRate, errSigningRate()), nil
 	}
 	sid, err := randomID()
 	if err != nil {

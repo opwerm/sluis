@@ -191,6 +191,11 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 		return done, err
 	}
 
+	// Before the token is rotated: a refusal here leaves it good for the same request a moment later.
+	if !isAgent(tc.client) && !s.admitSigning(fromOutside(ctx), tc.client, terms.scope) {
+		return s.refuse(ctx, tc, person, &v, reasonSigningRate, errSigningRate()), nil
+	}
+
 	if !replay {
 		// The chain does not grow: the hash and the generation move on, and nothing is kept of the token that was replaced.
 		rotated := proto.Clone(chain).(*sessionv2alpha1.SessionChain)

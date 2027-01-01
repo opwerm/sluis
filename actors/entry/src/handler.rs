@@ -38,7 +38,7 @@ use crate::console;
 use crate::discovery::Source;
 use crate::kv;
 use crate::limit::{
-    Limit, Limiter, Sources, client_of, client_of_assertion, counting, forwarded_ip,
+    Class, Limit, Limiter, Sources, client_of, client_of_assertion, counting, forwarded_ip,
     take_edge_address,
 };
 use crate::params::{Bad, FORM_MAX, Params, QUERY_MAX};
@@ -489,9 +489,16 @@ fn outside_bounds(
     // A request of a method that the route does not serve goes nowhere, and takes nothing of what all share.
     method_ok(method, route)?;
     let direct = matches!(route, Route::Callback | Route::Revoke | Route::Userinfo);
+    let class = match route {
+        Route::Token => Class::Token,
+        Route::Authorize | Route::Callback | Route::PasskeysSignin | Route::AgentConsent => {
+            Class::SignIn
+        }
+        _ => Class::Other,
+    };
     state
         .sources
-        .admit_call(headers, direct)
+        .admit_call(headers, class, direct)
         .map_err(|reason| Refuse::new(429, reason))
 }
 
@@ -1683,6 +1690,7 @@ async fn token(
                 client_id: p.get("client_id"),
                 client_secret: p.get("client_secret"),
                 authorization: authorization(headers)?,
+                outside: socket == Socket::Outside,
                 ..TokenRequest::default()
             };
             let reply = state
@@ -1706,6 +1714,7 @@ async fn token(
                 client_id: p.get("client_id"),
                 client_secret: p.get("client_secret"),
                 authorization: authorization(headers)?,
+                outside: socket == Socket::Outside,
                 ..TokenRequest::default()
             };
             let reply = state
@@ -1727,6 +1736,7 @@ async fn token(
                 client_id: p.get("client_id"),
                 client_secret: p.get("client_secret"),
                 authorization: authorization(headers)?,
+                outside: socket == Socket::Outside,
                 ..TokenRequest::default()
             };
             let reply = state

@@ -603,15 +603,49 @@ const DIRECT_WIDE_RATE: Rate = Rate {
     limit: 240,
     window: Duration::from_secs(60),
 };
-/// What everything that the socket passes on to an actor may be, whoever sends it: two calls a second, and twenty at once. A
-/// call at `/token` can make two signatures, so this stays below what signs the tokens of a node and leaves the larger part
-/// to the forwarder's socket.
-const TOTAL_RATE: Rate = Rate {
-    limit: 20,
-    window: Duration::from_secs(10),
-};
+/// The kinds of call that go on to an actor. Each has its own total, so that one kind leaves the others their calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Class {
+    /// `/token`, where tokens are signed.
+    Token,
+    /// The pages of a sign-in: `/authorize`, `/callback`, the passkey sign-in and the consent of an agent.
+    SignIn,
+    /// Every other route that calls an actor.
+    Other,
+}
+
+const CLASSES: usize = 3;
+
+impl Class {
+    /// What all sources together may send of this kind. `/token` takes two calls a second: a call can make two signatures,
+    /// so this stays below what signs the tokens of a node and leaves the larger part to the forwarder's socket.
+    fn total(self) -> Rate {
+        let (limit, secs) = match self {
+            Self::Token => (20, 10),
+            Self::SignIn => (20, 20),
+            Self::Other => (10, 10),
+        };
+        Rate {
+            limit,
+            window: Duration::from_secs(secs),
+        }
+    }
+
+    /// What one source may take of that total, half of it, so that one source never uses all of it: an IPv4 address, or for
+    /// IPv6 the whole /48.
+    fn share(self) -> Rate {
+        let total = self.total();
+        Rate {
+            limit: total.limit / 2,
+            ..total
+        }
+    }
+}
+
 /// The requests of one source that are open at once.
 const OPEN_MAX: u32 = 16;
+/// The same for the sources of one IPv6 /48 together.
+const OPEN_WIDE_MAX: u32 = 32;
 /// The most sources that are counted at once.
 const SOURCES_MAX: usize = 4096;
 
@@ -627,8 +661,10 @@ struct Held {
     every_wide: Buckets,
     direct: Buckets,
     direct_wide: Buckets,
-    total: Option<Level>,
+    share: [Buckets; CLASSES],
+    total: [Option<Level>; CLASSES],
     open: HashMap<Vec<u8>, u32>,
+    open_wide: HashMap<Vec<u8>, u32>,
 }
 
 /// One open request of a source, until it is dropped.
@@ -639,13 +675,20 @@ pub(crate) struct Open<'a> {
 
 impl Drop for Open<'_> {
     fn drop(&mut self) {
-        if let Ok(mut held) = self.sources.0.lock()
-            && let Some(n) = held.open.get_mut(&self.source)
-        {
-            *n = n.saturating_sub(1);
-            if *n == 0 {
-                held.open.remove(&self.source);
+        if let Ok(mut held) = self.sources.0.lock() {
+            leave(&mut held.open, &self.source);
+            if let Some(w) = wide_of(&self.source) {
+                leave(&mut held.open_wide, w);
             }
+        }
+    }
+}
+
+fn leave(open: &mut HashMap<Vec<u8>, u32>, key: &[u8]) {
+    if let Some(n) = open.get_mut(key) {
+        *n = n.saturating_sub(1);
+        if *n == 0 {
+            open.remove(key);
         }
     }
 }
@@ -657,30 +700,57 @@ impl Sources {
     }
 
     /// Counts a call that is to go on to an actor: for a `direct` route, one that has no limit of its own, against its source
-    /// first; then against what all sources share. The error is the reason for the audit record.
-    pub(crate) fn admit_call(&self, headers: &HeaderMap, direct: bool) -> Result<(), &'static str> {
-        self.call_at(forwarded_address(headers).as_deref(), direct, now_ms())
+    /// first; then against the source's share of the total of its class, and against that total. The error is the reason for
+    /// the audit record.
+    pub(crate) fn admit_call(
+        &self,
+        headers: &HeaderMap,
+        class: Class,
+        direct: bool,
+    ) -> Result<(), &'static str> {
+        self.call_at(
+            forwarded_address(headers).as_deref(),
+            class,
+            direct,
+            now_ms(),
+        )
     }
 
-    fn call_at(&self, source: Option<&[u8]>, direct: bool, now: i64) -> Result<(), &'static str> {
+    fn call_at(
+        &self,
+        source: Option<&[u8]>,
+        class: Class,
+        direct: bool,
+        now: i64,
+    ) -> Result<(), &'static str> {
         if direct && source.is_some_and(|s| !self.direct_at(s, now)) {
             return Err("rate_outside_route_address");
         }
-        if !self.total_at(now) {
+        if source.is_some_and(|s| !self.share_at(s, class, now)) {
+            return Err("rate_outside_share");
+        }
+        if !self.total_at(class, now) {
             return Err("rate_outside_total");
         }
         Ok(())
     }
 
-    /// Takes a place for a request of the source that the headers name; `None` while it holds [`OPEN_MAX`].
+    /// Takes a place for a request of the source that the headers name; `None` while it holds [`OPEN_MAX`], or its IPv6 /48
+    /// holds [`OPEN_WIDE_MAX`].
     pub(crate) fn open(&self, headers: &HeaderMap) -> Option<Open<'_>> {
         let source = forwarded_address(headers)?;
         let mut held = self.0.lock().ok()?;
-        let n = held.open.entry(source.clone()).or_insert(0);
-        if *n >= OPEN_MAX {
+        if held.open.get(&source).is_some_and(|n| *n >= OPEN_MAX) {
             return None;
         }
-        *n += 1;
+        if let Some(w) = wide_of(&source) {
+            let n = held.open_wide.entry(w.to_vec()).or_insert(0);
+            if *n >= OPEN_WIDE_MAX {
+                return None;
+            }
+            *n += 1;
+        }
+        *held.open.entry(source.clone()).or_insert(0) += 1;
         Some(Open {
             sources: self,
             source,
@@ -704,13 +774,21 @@ impl Sources {
                 .is_none_or(|w| count(&mut held.direct_wide, w, DIRECT_WIDE_RATE, now))
     }
 
-    fn total_at(&self, now: i64) -> bool {
+    fn share_at(&self, source: &[u8], class: Class, now: i64) -> bool {
         let Ok(mut held) = self.0.lock() else {
             return true;
         };
-        match take(held.total, TOTAL_RATE, now) {
+        let key = wide_of(source).unwrap_or(source);
+        count(&mut held.share[class as usize], key, class.share(), now)
+    }
+
+    fn total_at(&self, class: Class, now: i64) -> bool {
+        let Ok(mut held) = self.0.lock() else {
+            return true;
+        };
+        match take(held.total[class as usize], class.total(), now) {
             Some(next) => {
-                held.total = Some(next);
+                held.total[class as usize] = Some(next);
                 true
             }
             None => false,
@@ -1029,31 +1107,61 @@ mod tests {
     }
 
     #[test]
-    fn what_goes_on_to_an_actor_has_one_count_and_a_source_has_its_open_requests() {
+    fn what_goes_on_to_an_actor_has_a_total_by_class_and_a_share_by_source() {
         let sources = Sources::default();
-        assert!((0..20).all(|_| sources.total_at(1_000)));
-        assert!(!sources.total_at(1_000));
-        // Half a second fills one call again.
-        assert!(sources.total_at(1_500));
-        assert!(!sources.total_at(1_500));
+        let token = Class::Token;
+        assert!((0..20).all(|_| sources.total_at(token, 1_000)));
+        assert!(!sources.total_at(token, 1_000));
+        // The other classes have their own.
+        assert!((0..20).all(|_| sources.total_at(Class::SignIn, 1_000)));
+        assert!(!sources.total_at(Class::SignIn, 1_000));
+        assert!((0..10).all(|_| sources.total_at(Class::Other, 1_000)));
+        assert!(!sources.total_at(Class::Other, 1_000));
+        // Half a second fills one call at /token again, and one second a page of a sign-in.
+        assert!(sources.total_at(token, 1_500));
+        assert!(!sources.total_at(Class::SignIn, 1_500));
+        assert!(sources.total_at(Class::SignIn, 2_000));
 
-        // Two calls a second stay within the total; the source meets the limit of the routes that have none of their own.
+        // One source takes half of a class at once; another source finds the rest.
         let sources = Sources::default();
-        let of = forwarded_address(&headers(&["203.0.113.9"])).unwrap();
-        let refused = (0..200)
-            .map(|i| (i, sources.call_at(Some(&of), true, i * 500)))
-            .find(|(_, r)| r.is_err());
-        let (at, why) = refused.unwrap();
-        assert!((100..140).contains(&at), "{at}");
-        assert_eq!(why, Err("rate_outside_route_address"));
-        assert_eq!(sources.call_at(Some(&of), false, at * 500), Ok(()));
+        let of = |s: &str| forwarded_address(&headers(&[s])).unwrap();
+        let (a, b, c) = (of("203.0.113.9"), of("203.0.113.10"), of("203.0.113.11"));
+        let call = |s: &[u8], class, now| sources.call_at(Some(s), class, false, now);
+        assert!((0..10).all(|_| call(&a, token, 0).is_ok()));
+        assert_eq!(call(&a, token, 0), Err("rate_outside_share"));
+        assert!((0..10).all(|_| call(&b, token, 0).is_ok()));
+        assert_eq!(call(&c, token, 0), Err("rate_outside_total"));
+        assert!((0..10).all(|_| call(&a, Class::SignIn, 0).is_ok()));
+        assert_eq!(call(&a, Class::SignIn, 0), Err("rate_outside_share"));
+        assert!((0..5).all(|_| call(&a, Class::Other, 0).is_ok()));
+        assert_eq!(call(&a, Class::Other, 0), Err("rate_outside_share"));
+        // A second fills one call of a share at /token again.
+        assert_eq!(call(&a, token, 1_000), Ok(()));
+
+        // The networks of one IPv6 /48 have one share.
         let sources = Sources::default();
-        assert!((0..20).all(|_| sources.call_at(Some(&of), false, 0).is_ok()));
+        let of = |n: u32| forwarded_address(&headers(&[&format!("2001:db8:1:{n:x}::1")])).unwrap();
+        assert!((0..10).all(|n| sources.call_at(Some(&of(n)), token, false, 0).is_ok()));
         assert_eq!(
-            sources.call_at(Some(&of), false, 0),
-            Err("rate_outside_total")
+            sources.call_at(Some(&of(10)), token, false, 0),
+            Err("rate_outside_share")
         );
 
+        // The routes with no limit of their own are counted first, also when the share refuses.
+        let sources = Sources::default();
+        let a = forwarded_address(&headers(&["203.0.113.9"])).unwrap();
+        assert!(
+            (0..60).all(|_| sources.call_at(Some(&a), Class::Other, true, 0)
+                != Err("rate_outside_route_address"))
+        );
+        assert_eq!(
+            sources.call_at(Some(&a), Class::Other, true, 0),
+            Err("rate_outside_route_address")
+        );
+    }
+
+    #[test]
+    fn a_source_and_its_48_have_their_open_requests() {
         let sources = Sources::default();
         let first = headers(&["203.0.113.9"]);
         let mut open: Vec<_> = (0..16).map(|_| sources.open(&first).unwrap()).collect();
@@ -1061,6 +1169,15 @@ mod tests {
         assert!(sources.open(&headers(&["203.0.113.10"])).is_some());
         open.pop();
         assert!(sources.open(&first).is_some());
+
+        let of = |n: u32| headers(&[&format!("2001:db8:1:{n:x}::1")]);
+        let mut wide: Vec<_> = (0..32)
+            .map(|i| sources.open(&of(i / 16)).unwrap())
+            .collect();
+        assert!(sources.open(&of(2)).is_none());
+        assert!(sources.open(&headers(&["2001:db8:2::1"])).is_some());
+        wide.pop();
+        assert!(sources.open(&of(2)).is_some());
     }
 
     #[test]

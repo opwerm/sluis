@@ -71,8 +71,10 @@ type Service struct {
 
 	// auth checks the secret of a confidential client at the token endpoint, and assertions the signed assertion of a
 	// client that declares keys (kits/go/clientauth).
-	auth       *clientauth.Authenticator
-	assertions *clientauth.Assertions
+	auth *clientauth.Authenticator
+	// outsideRS256 bounds the grants from outside that sign with RS256 (signrate.go).
+	outsideRS256 rs256Bucket
+	assertions   *clientauth.Assertions
 
 	codes   *store.Client[*sessionv2alpha1.AuthCode]
 	chains  *store.Client[*sessionv2alpha1.SessionChain]
