@@ -198,6 +198,10 @@ check-public:
 check-messages:
     tools/checks/public-messages.mjs
 
+# The download commands of the trial's page name the newest version of CHANGELOG.md.
+check-trial-version:
+    tools/checks/trial-version.mjs
+
 # YAML files use .yaml, except the names a tool requires (.github/ISSUE_TEMPLATE/config.yml, .yarnrc.yml).
 check-yaml-ext:
     tools/checks/yaml-ext.mjs
@@ -328,7 +332,7 @@ check-selftest: site-install
     tools/checks/selftest.mjs
 
 # Every repository rule.
-check-rules: check-selftest check-decisions check-requirements check-actors check-registries check-glossary-page check-shared-terms check-audit-fixture check-kinds-page check-rules-page check-keys-page check-terms check-examples check-installations check-public check-yaml-ext check-devbox-envs check-conflict-markers check-mdx-pages check-agent-links atoom-check
+check-rules: check-selftest check-decisions check-requirements check-actors check-registries check-glossary-page check-shared-terms check-audit-fixture check-kinds-page check-rules-page check-keys-page check-terms check-examples check-installations check-public check-yaml-ext check-devbox-envs check-conflict-markers check-mdx-pages check-agent-links check-trial-version atoom-check
 
 # Everything a pull request must pass.
 check: check-rules site-check site-workers console-check
