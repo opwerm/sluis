@@ -603,3 +603,26 @@ async fn an_older_policy_that_states_no_expiry_loops_at_a_poll_of_30_so_the_boun
         "{decisions} decisions, busy at the end: {busy}"
     );
 }
+
+/// A repair names the message that it stands for in `unmapped.sluis.original_id`: it is indexed like any record and read
+/// back with it.
+///
+/// verifies: REQ-AUDIT-016
+#[tokio::test]
+async fn a_repair_is_indexed_and_read_back_with_its_original_id() {
+    const ORIGINAL: &str = "018f0000-0000-7000-8000-000000000001";
+    let mut env = Env::new().await;
+    let mut repair = common::Rec::new(1, "acme", "key.revoke");
+    repair.original_id = Some(ORIGINAL.into());
+    env.log.append_records(std::slice::from_ref(&repair));
+
+    let r = round(&env).await;
+    assert_eq!((r.transient, r.halted), (0, 0), "{r:?}");
+    let rows = env.search(&["*"], "").await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        value(&rows[0])["unmapped"]["sluis"]["original_id"],
+        ORIGINAL
+    );
+    assert_eq!(rows[0].entry, repair.bytes());
+}

@@ -65,6 +65,8 @@ const (
 	StatusFailure   = emitter.StatusFailure
 	DecisionAllowed = emitter.DecisionAllowed
 	DecisionDenied  = emitter.DecisionDenied
+	// OccurredAtMaxAge is how old the id of a message that SendMessage sends may be.
+	OccurredAtMaxAge = emitter.OccurredAtMaxAge
 )
 
 var (
@@ -74,10 +76,16 @@ var (
 	CheckPolicy = emitter.CheckPolicy
 	// MaxCost is audit's emitter.MaxCost.
 	MaxCost = emitter.MaxCost
+	// NewUUIDv7 is audit's emitter.NewUUIDv7.
+	NewUUIDv7 = emitter.NewUUIDv7
 	// NewTable is audit's emitter.NewTable.
 	NewTable = emitter.NewTable
+	// ParseJSON is audit's emitter.ParseJSON.
+	ParseJSON = emitter.ParseJSON
 	// ParseSchemas is audit's emitter.ParseSchemas.
 	ParseSchemas = emitter.ParseSchemas
+	// ParseUUIDv7 is audit's emitter.ParseUUIDv7.
+	ParseUUIDv7 = emitter.ParseUUIDv7
 	// SourceName is audit's emitter.SourceName.
 	SourceName = emitter.SourceName
 	// ValidRelease is audit's emitter.ValidRelease.

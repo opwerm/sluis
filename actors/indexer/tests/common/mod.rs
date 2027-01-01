@@ -280,6 +280,8 @@ pub struct Rec {
     pub routed: Option<String>,
     /// A time the envelope states that the record does not.
     pub envelope_time: Option<i64>,
+    /// Set on a repair: the id of the message that the record stands for.
+    pub original_id: Option<String>,
     pub boundary: String,
 }
 
@@ -294,6 +296,7 @@ impl Rec {
             trace: format!("trace-{n}"),
             routed: None,
             envelope_time: None,
+            original_id: None,
             boundary: BOUNDARY.into(),
         }
     }
@@ -314,6 +317,10 @@ impl Rec {
             "actor": {"user": {"uid": "signer@dev", "type_id": 3}},
             "metadata": md,
         });
+        let mut v = v;
+        if let Some(original) = &self.original_id {
+            v["unmapped"] = json!({ PROJECT: {"original_id": original} });
+        }
         serde_json::to_vec(&v).unwrap()
     }
 

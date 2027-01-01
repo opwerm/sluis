@@ -1067,3 +1067,24 @@ async fn a_record_under_a_third_generation_names_the_newest_one_of_the_archive()
         assert!(said.contains(part), "{part}: {said}");
     }
 }
+
+/// A repair of a revocation (`original_id` beside the members of the fact) revokes in a restore as the fact itself would.
+///
+/// verifies: REQ-BACKUP-064
+#[tokio::test]
+async fn a_repaired_revocation_in_the_log_revokes() {
+    let (lost, archive, _) = lost();
+    let kid = thumbprint();
+    let signer = Signer::new();
+    let mut members = revoke(&kid);
+    members["original_id"] = json!("018f0000-0000-7000-8000-000000000001");
+    let records = [completed(&archive), record("-", "key.revoke", members)];
+    let made = make(&lost, &archive, &Copy::new(&signer, &records).logs(&signer)).unwrap();
+    let label = thumbprint_label(&kid).unwrap();
+    let address = format!("{BOUNDARY}/-/key-revocation/kid/{label}");
+    assert!(
+        made.input.add.iter().any(|a| a.address == address),
+        "{:?}",
+        made.input.add
+    );
+}
