@@ -882,7 +882,7 @@ requirements:
       - {kind: integration-test, ref: "a source with sixteen requests whose bodies do not come is refused and another source is served"}
   - id: REQ-SEC-061
     area: SEC
-    statement: "The session actor MUST bound the grants from the edge connector's socket whose ID token is signed with RS256, before it spends a code or rotates a refresh token."
+    statement: "The sign-in actor MUST bound the grants from the edge connector's socket whose ID token is signed with RS256, before it spends a code or rotates a refresh token."
     rationale: "One key signs RS256 for both sockets and signs few a second; a refusal that spends nothing costs the caller only a retry, and sign-in at home keeps its signatures (ADR 0006, ADR 0061)."
     level: MUST
     source: design-decision
