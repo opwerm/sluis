@@ -13,7 +13,7 @@ import (
 
 // The tests of go-test-part.sh, which divides the tests of the main Go module into the two parts that light.yaml runs as
 // two jobs. A stand-in for go answers `go list` and writes down each `go test` it is asked for, so what is held here is
-// what the script really runs.
+// what the script really runs. A part runs two of them side by side, so each writes a file of its own.
 
 const (
 	testFlags = "test -race -count=1 -v -tags sluis_test "
@@ -35,7 +35,7 @@ func runPart(t *testing.T, part string, packages []string, failing string) ([]in
 case "$*" in
     'list -m') echo ` + module + ` ;;
     'list -tags sluis_test ./...') cat "$STUB/list" ;;
-    test\ *) echo "$*" >>"$STUB/calls"; [ -z "$FAILING" ] || case "$*" in *"$FAILING"*) exit 1 ;; esac ;;
+    test\ *) echo "$*" >"$STUB/call.$$"; [ -z "$FAILING" ] || case "$*" in *"$FAILING"*) exit 1 ;; esac ;;
     *) echo "go $*: not a command the stand-in knows" >&2; exit 2 ;;
 esac
 `
@@ -48,15 +48,23 @@ esac
 	c := exec.Command("bash", "go-test-part.sh", part) //nolint:gosec // the script of this directory
 	c.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "STUB="+dir, "FAILING="+failing)
 	out, runErr := c.CombinedOutput()
-	b, err := os.ReadFile(filepath.Join(dir, "calls")) //nolint:gosec // a test file
+	files, err := filepath.Glob(filepath.Join(dir, "call.*"))
 	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
 		if runErr != nil {
 			return nil, runErr
 		}
 		t.Fatalf("part %s ran no go test: %s", part, out)
 	}
 	var calls []invocation
-	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+	for _, file := range files {
+		b, err := os.ReadFile(file) //nolint:gosec // a test file
+		if err != nil {
+			t.Fatal(err)
+		}
+		line := strings.TrimSpace(string(b))
 		args, ok := strings.CutPrefix(line, testFlags)
 		if !ok {
 			t.Fatalf("part %s ran `go %s`, want the flags `%s`", part, line, testFlags)
