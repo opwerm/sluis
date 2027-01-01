@@ -120,6 +120,7 @@ func newAgeEnv(t *testing.T, offset time.Duration) *ageEnv {
 	t.Helper()
 	a := &ageEnv{e: newTestEnv(t, "development"), tr: &heldTransport{t: t}, offset: &atomic.Int64{}}
 	a.offset.Store(int64(offset))
+	a.e.clock.t.Store(time.Now().Add(offset).UnixNano())
 	em, err := audit.New(audit.Config{
 		Actor: "key", Boundary: testBoundary, Release: "0.0.0-test", Transport: a.tr,
 		Now: func() time.Time { return time.Now().Add(time.Duration(a.offset.Load())) },
@@ -130,6 +131,13 @@ func newAgeEnv(t *testing.T, offset time.Duration) *ageEnv {
 	a.au = &lostAuditor{em}
 	a.n = a.e.startedNode(nodeOpts{audit: a.au})
 	return a
+}
+
+// set moves the clock of the node, which its emitter reads too, and says whether it is synchronised.
+func (a *ageEnv) set(offset time.Duration, synced bool) {
+	a.offset.Store(int64(offset))
+	a.e.clock.t.Store(time.Now().Add(offset).UnixNano())
+	a.n.unsynced.Store(!synced)
 }
 
 // restart stops the node and starts one on what it left.
@@ -195,7 +203,7 @@ func TestAKeptFactTooOldToBeSentIsMadeAgainAsARepair(t *testing.T) {
 	a.declare(t, kidOf(0), false)
 	_, was := a.kept(t)
 
-	a.offset.Store(0)
+	a.set(0, true)
 	a.declare(t, kidOf(0), false) // delivered again while the transport is down: the repair is made and kept
 	_, repair := a.kept(t)
 	checkRepair(t, repair, was, was.id)
@@ -233,7 +241,7 @@ func TestARepairIsKeptBeforeItIsSent(t *testing.T) {
 		}
 	}
 	a.tr.mu.Unlock()
-	a.offset.Store(0)
+	a.set(0, true)
 	mustReload(t, a.n) // written, and not taken
 	_, repair := a.kept(t)
 	checkRepair(t, repair, was, was.id)
@@ -272,10 +280,10 @@ func TestARepairKeepsTheFirstOriginalID(t *testing.T) {
 		t.Fatalf("with the clock still behind the file holds %s, want %s", same.id, was.id)
 	}
 
-	a.offset.Store(int64(-14 * days)) // corrected in part, and still old against the first message
+	a.set(-14*days, true) // corrected in part, and still old against the first message
 	mustReload(t, a.n)
 	_, first := a.kept(t)
-	a.offset.Store(0)
+	a.set(0, true)
 	mustReload(t, a.n)
 	_, second := a.kept(t)
 	if first.id == was.id || second.id == first.id {
@@ -324,7 +332,7 @@ func TestAFileOfAnEarlierReleaseIsSentOrMadeAgain(t *testing.T) {
 		broken := kept
 		broken.ID, broken.Record = audit.NewUUIDv7(time.Now().Add(-20*days)), []byte("not a record")
 		a.n.stop()
-		a.offset.Store(0)
+		a.set(0, true)
 		a.tr.set(false)
 		text := unsentHeader + "\n" + oldLine(t, broken) + oldLine(t, kept)
 		if err := os.WriteFile(a.file(), []byte(text), 0o600); err != nil {
@@ -388,5 +396,134 @@ func TestAFactReadBackFromItsRecordSaysTheSame(t *testing.T) {
 	}
 	if _, again := prepare(back); again.status != was.status || !reflect.DeepEqual(again.members, was.members) {
 		t.Errorf("read back it says %d %v, it said %d %v", again.status, again.members, was.status, was.members)
+	}
+}
+
+// A clock that jumped ahead and is not synchronised changes no kept fact: it goes out as it was made once the clock is right.
+//
+// verifies: REQ-KEYS-360
+func TestAClockThatJumpedAheadLeavesAKeptFactAsItIs(t *testing.T) {
+	t.Parallel()
+	a := newAgeEnv(t, 0)
+	a.tr.set(true)
+	a.declare(t, kidOf(0), false)
+	kept, was := a.kept(t)
+
+	a.set(20*days, false)
+	mustReload(t, a.n)
+	if now := a.line(t); now.ID != kept.ID || string(now.Record) != string(kept.Record) {
+		t.Fatalf("the file holds %s, want the fact as it was, %s", now.ID, kept.ID)
+	}
+	a.set(0, true)
+	a.tr.set(false)
+	mustReload(t, a.n)
+	if got := a.tr.facts(); len(got) != 1 || got[0].id != was.id || got[0].original() != "" {
+		t.Fatalf("the transport took %v, want %s as it was made", got, was.id)
+	}
+}
+
+// A repair that was made while a synchronised clock was ahead is made again when the clock is back, with the same original id.
+//
+// verifies: REQ-KEYS-360
+func TestARepairDatedAheadIsMadeAgain(t *testing.T) {
+	t.Parallel()
+	a := newAgeEnv(t, 0)
+	a.tr.set(true)
+	a.declare(t, kidOf(0), false)
+	_, was := a.kept(t)
+	a.set(20*days, true)
+	mustReload(t, a.n)
+	_, ahead := a.kept(t)
+	if ahead.id == was.id || ahead.original() != was.id {
+		t.Fatalf("repair %s with original_id %q, want one of %s", ahead.id, ahead.original(), was.id)
+	}
+
+	a.set(0, true)
+	a.tr.set(false)
+	mustReload(t, a.n)
+	got := a.tr.facts()
+	if len(got) != 1 || got[0].id == ahead.id {
+		t.Fatalf("the transport took %v, want one fact made again", got)
+	}
+	checkRepair(t, got[0], was, was.id)
+}
+
+// A fact that was made while the clock was ahead is made again once it is right. Its id is not earlier than the new one, so
+// the repair cannot name it.
+//
+// verifies: REQ-KEYS-360
+func TestAFactDatedAheadIsMadeAgain(t *testing.T) {
+	t.Parallel()
+	a := newAgeEnv(t, 20*days)
+	a.tr.set(true)
+	a.declare(t, kidOf(0), false)
+	_, was := a.kept(t)
+
+	a.set(0, true)
+	a.tr.set(false)
+	mustReload(t, a.n)
+	got := a.tr.facts()
+	if len(got) != 1 || got[0].id == was.id || got[0].original() != "" || !reflect.DeepEqual(got[0].content(), was.content()) {
+		t.Fatalf("the transport took %v, want the fact made again with no original_id", got)
+	}
+	if age := time.Since(time.UnixMilli(got[0].time)); age < -time.Minute || age > time.Minute {
+		t.Errorf("the fact is dated %v ago, want now", age)
+	}
+}
+
+// Without a synchronised clock a fact that is too old stays as it is, with an alert, and is made again once the clock is.
+//
+// verifies: REQ-KEYS-360
+func TestNoRepairWithoutASynchronisedClock(t *testing.T) {
+	log := captureLog(t)
+	a := newAgeEnv(t, -14*days)
+	a.tr.set(true)
+	a.declare(t, kidOf(0), false)
+	kept, was := a.kept(t)
+
+	a.set(0, false)
+	a.tr.set(false)
+	mustReload(t, a.n)
+	a.declare(t, kidOf(0), false)
+	if now := a.line(t); now.ID != kept.ID || len(a.tr.facts()) != 0 {
+		t.Fatalf("the file holds %s and the transport took %v, want the fact kept", now.ID, a.tr.facts())
+	}
+	if !strings.Contains(log.String(), "alert=audit-fact-unsent") {
+		t.Error("the log has no alert")
+	}
+	a.set(0, true)
+	mustReload(t, a.n)
+	got := a.tr.facts()
+	if len(got) != 1 {
+		t.Fatalf("the transport took %v, want the repair", got)
+	}
+	checkRepair(t, got[0], was, was.id)
+}
+
+// A record whose keys are not the ones of its line is not sent: the line stays, with an alert.
+//
+// verifies: REQ-KEYS-360
+func TestARecordThatIsNotTheOneOfItsLineStays(t *testing.T) {
+	log := captureLog(t)
+	a := newAgeEnv(t, 0)
+	a.tr.set(true)
+	a.declare(t, kidOf(0), false)
+	kept, _ := a.kept(t)
+	a.n.stop()
+	kept.Record = []byte(strings.ReplaceAll(string(kept.Record), kidOf(0), kidOf(5)))
+	if err := os.WriteFile(a.file(), []byte(unsentHeader+"\n"+oldLine(t, kept)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.tr.set(false)
+	a.restart()
+	mustReload(t, a.n)
+	if got := a.tr.facts(); len(got) != 0 {
+		t.Fatalf("the transport took %v", got)
+	}
+	if left := a.line(t); left.ID != kept.ID || string(left.Record) != string(kept.Record) {
+		t.Errorf("the file holds %s, want the line as it was", left.ID)
+	}
+	if !strings.Contains(log.String(), "alert=audit-fact-unsent") {
+		t.Error("the log has no alert")
 	}
 }
