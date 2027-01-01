@@ -111,6 +111,7 @@ Put `store-token.yaml` at `/etc/envoy/store-token.yaml`, and mount the token at 
 
 ## Limits
 
+- **With Envoy's own OpenID Connect sign-in** (its `oauth2` filter, which this file does not use), a page address of up to 652 bytes works: Envoy puts it into `state`, and sluis takes a `state` of up to 1024 characters.
 - **There is no right per tool.** One scope opens the whole server. The tool name in the log is what the caller wrote, and no rule may depend on it: servers read JSON in different ways. In a test, one stock server ignored `Name` and `Method` written with a capital letter, and another refused them.
 - **One endpoint** in the file. A second one needs its own provider, routes and rules.
 - **The server behind has to answer within 60 seconds** with its response headers. A stream may then go on.
