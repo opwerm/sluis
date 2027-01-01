@@ -112,7 +112,8 @@ sluis v2 uses three other products, each with a repository and records of its ow
 | [Security](/security/threat-model/) | The threat model and break-glass recovery. |
 | [Runtimes](/runtimes/) | Where sluis runs: one workstation and your own boards today; AWS Lambda and Kubernetes are planned. |
 | [Reference](/reference/) | The specifications the core is built against. |
-| [Local installation](/runtimes/local/) | A step-by-step install on a single node. |
+| [Try sluis](/runtimes/trial/) | Start it on one Linux computer with one command. |
+| [Local installation](/runtimes/local/) | The same from a checkout, for developing sluis. |
 | [Distribution](/distribution/packages/) | Packages, platforms and release signing. |
 | [Standards](/standards/) | The specifications sluis follows and how conformance is proved. |
 | [Decisions](/decisions/), [Roadmap](/roadmap/), [Project status](/status/) | The reasoning, the order of delivery and where the work stands. |

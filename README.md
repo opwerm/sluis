@@ -25,6 +25,7 @@ sluis is one of a set of projects for a small cloud of your own; [atoom.id/toget
 ## Read more
 
 - Documentation: https://sluis.id (start at the [overview](https://sluis.id/overview/)).
+- Try it on one Linux computer with one command: [Try sluis](https://sluis.id/runtimes/trial/).
 - The order of the work: the [roadmap](https://sluis.id/roadmap/).
 - Working on sluis: [CONTRIBUTING.md](CONTRIBUTING.md), [GOVERNANCE.md](GOVERNANCE.md) and [SECURITY.md](SECURITY.md). Report a vulnerability as SECURITY.md says, never in an issue.
 - Root custody lives in the sister project [ritueel](https://ritueel.id).
