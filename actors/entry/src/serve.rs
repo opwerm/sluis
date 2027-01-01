@@ -12,7 +12,7 @@ use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use hyper_util::server::conn::auto::Builder as AutoBuilder;
 use hyper_util::server::graceful::GracefulShutdown;
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 
 use crate::audit::Auditor;
 use crate::bundle::Bundle;
@@ -83,7 +83,7 @@ pub struct Config {
     /// The directory of the console's pages: for [`Front::Console`], and for no other front.
     pub bundle: Option<PathBuf>,
     /// The socket of the edge connector, `<boundary>-outside.sock` beside [`Config::socket`] and with its mode: made when this
-    /// is set and the `Boundary` declares `edge: cloudflare`. For [`Front::Identity`] alone.
+    /// is set, while the `Boundary` declares `edge: cloudflare` for development. For [`Front::Identity`] alone.
     pub outside: Option<Outside>,
     /// The release, for the audit record (`sluis_version`).
     pub release: String,
@@ -94,12 +94,30 @@ pub struct Config {
 pub struct Outside {
     /// The group of the socket file, the connector's, as [`Config::socket_gid`] is the forwarder's.
     pub socket_gid: Option<u32>,
+    /// How long `entry` waits before it tries again to make the socket.
+    pub retry: Duration,
+    /// How long `entry` waits between two readings of the `Boundary`, with the socket open or closed.
+    pub recheck: Duration,
+}
+
+impl Outside {
+    /// The socket for the connector's group, at the pace of a running installation.
+    #[must_use]
+    pub fn new(socket_gid: Option<u32>) -> Self {
+        Self {
+            socket_gid,
+            retry: OUTSIDE_RETRY,
+            recheck: OUTSIDE_RECHECK,
+        }
+    }
 }
 
 /// How long `entry` waits before it asks store@ again which edge the boundary declares.
 const EDGE_RETRY: Duration = Duration::from_secs(1);
 /// How long `entry` waits before it tries again to make the socket of the edge connector.
 const OUTSIDE_RETRY: Duration = Duration::from_secs(30);
+/// How often `entry` reads the `Boundary` again, to close or to open the socket of the edge connector.
+const OUTSIDE_RECHECK: Duration = Duration::from_secs(60);
 /// How long a socket rests after an accept that failed, so that a failure that lasts does not spin.
 const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 /// The least time between two lines in the log about failed accepts of one socket.
@@ -269,19 +287,23 @@ async fn serve_inner(
     let listener = listen(&cfg.socket, cfg.socket_mode, cfg.socket_gid)?;
     tracing::info!(actor = "entry", boundary = %cfg.boundary, "listening");
     // The socket of the edge connector waits for the Boundary, which store@ may not serve yet; the first socket does not
-    // wait for it. Until the answer there is no second socket, so nothing is served that should not be.
+    // wait for it. Until the answer there is no second socket, so nothing is served that should not be. A task of its own
+    // in this loop opens it and closes it as the Boundary says.
     let outside_path = cfg
         .socket
         .with_file_name(format!("{}-outside.sock", cfg.boundary));
-    let made = outside_socket(
-        Arc::clone(&state),
-        outside_path.clone(),
-        cfg.socket_mode,
-        cfg.outside.and_then(|o| o.socket_gid),
-    );
-    tokio::pin!(made);
-    let mut making = cfg.outside.is_some();
-    let mut outside: Option<UnixListener> = None;
+    let (door, mut doors) = watch::channel(None::<Arc<Door>>);
+    let mode = cfg.socket_mode;
+    let keeper = {
+        let (state, path) = (Arc::clone(&state), outside_path.clone());
+        async move {
+            match cfg.outside {
+                Some(o) => keep_outside(&state, &path, mode, o, &door).await,
+                None => std::future::pending().await,
+            }
+        }
+    };
+    tokio::pin!(keeper);
     let slots = Arc::new(Semaphore::new(outside_cap()));
     let (mut home_failed, mut outside_failed) = (AcceptLog::default(), AcceptLog::default());
 
@@ -290,28 +312,27 @@ async fn serve_inner(
     // The first tick comes after a whole window: one that came at once would begin the count anew behind the first requests.
     let mut windows = tokio::time::interval_at(tokio::time::Instant::now() + window, window);
     loop {
+        let open = doors.borrow_and_update().clone();
         tokio::select! {
             () = &mut shutdown => break,
             _ = windows.tick() => {
                 let state = Arc::clone(&state);
                 tokio::spawn(async move { state.end_refusals(window).await });
             }
-            l = &mut made, if making => {
-                making = false;
-                outside = Some(l);
-                tracing::info!(actor = "entry", boundary = %cfg.boundary, "listening for the edge connector");
-            }
+            () = &mut keeper => {}
+            // The socket was opened or closed: the next turn of the loop takes it as it is now.
+            Ok(()) = doors.changed() => {}
             stream = accept_next(&listener, "forwarder", &mut home_failed) => {
                 accept(stream, Socket::Forwarder, None, &state, &peers, &graceful);
             }
-            (stream, slot) = accept_outside(outside.as_ref(), &slots, &mut outside_failed) => {
-                accept(stream, Socket::Outside, Some(slot), &state, &peers, &graceful);
+            (stream, held) = accept_outside(open.as_deref(), &slots, &mut outside_failed) => {
+                accept(stream, Socket::Outside, Some(held), &state, &peers, &graceful);
             }
         }
     }
     drop(listener);
     let _ = std::fs::remove_file(&cfg.socket);
-    if outside.take().is_some() {
+    if doors.borrow().is_some() {
         let _ = std::fs::remove_file(&outside_path);
     }
     if tokio::time::timeout(GRACE, graceful.shutdown())
@@ -330,43 +351,91 @@ async fn serve_inner(
     Ok(())
 }
 
-/// The socket of the edge connector, once the boundary declares `edge: cloudflare` and is for development; for any other
-/// boundary this never answers. store@ is asked until it answers, and once: a change of the field takes effect at the next start. A socket that
-/// cannot be made is logged and tried again; the forwarder's socket is served meanwhile.
-async fn outside_socket(
-    state: Arc<State>,
-    path: PathBuf,
+/// The open socket of the edge connector, and what tells its connections that it is closed.
+struct Door {
+    listener: UnixListener,
+    closed: watch::Sender<bool>,
+}
+
+/// What a connection of the edge connector holds: its place, and the word that its socket is closed.
+type Held = (OwnedSemaphorePermit, watch::Receiver<bool>);
+
+/// Opens the socket of the edge connector while the boundary declares `edge: cloudflare` and is for development, closes it
+/// when it says otherwise, and opens it again when it says so again; never returns. The `Boundary` is read before each try
+/// to make the socket, and every [`Outside::recheck`] afterwards. While it cannot be read, a socket that is closed stays
+/// closed and one that is open stays open.
+async fn keep_outside(
+    state: &State,
+    path: &Path,
     mode: u32,
-    gid: Option<u32>,
-) -> UnixListener {
+    outside: Outside,
+    door: &watch::Sender<Option<Arc<Door>>>,
+) {
     loop {
-        match state.outside_door().await {
-            Ok(OutsideDoor::Open) => break,
-            Ok(OutsideDoor::NotDeclared) => return std::future::pending().await,
-            Ok(OutsideDoor::NotForDevelopment) => {
-                tracing::warn!(
-                    actor = "entry",
-                    "no socket for the edge connector: it serves development installations for now (REQ-DEPLOY-047)"
-                );
-                return std::future::pending().await;
+        let (mut refused, mut unread) = (false, false);
+        let listener = loop {
+            match state.outside_door().await {
+                Ok(OutsideDoor::Open) => match listen(path, mode, outside.socket_gid) {
+                    Ok(l) => break l,
+                    Err(e) => {
+                        tracing::error!(
+                            error = format!("{e:#}"),
+                            "the socket of the edge connector cannot be made; the edge connector is not served"
+                        );
+                        tokio::time::sleep(outside.retry).await;
+                    }
+                },
+                Ok(OutsideDoor::NotDeclared) => tokio::time::sleep(outside.recheck).await,
+                Ok(OutsideDoor::NotForDevelopment) => {
+                    if !std::mem::replace(&mut refused, true) {
+                        tracing::warn!(
+                            actor = "entry",
+                            "no socket for the edge connector: it serves development installations for now (REQ-DEPLOY-047)"
+                        );
+                    }
+                    tokio::time::sleep(outside.recheck).await;
+                }
+                Err(_) => {
+                    if !std::mem::replace(&mut unread, true) {
+                        tracing::warn!(
+                            "the Boundary cannot be read yet: no socket for the edge connector"
+                        );
+                    }
+                    tokio::time::sleep(EDGE_RETRY.min(outside.retry)).await;
+                }
             }
-            Err(_) => {
-                tracing::warn!("the Boundary cannot be read yet: no socket for the edge connector");
-                tokio::time::sleep(EDGE_RETRY).await;
+        };
+        let open = Arc::new(Door {
+            listener,
+            closed: watch::Sender::new(false),
+        });
+        door.send_replace(Some(Arc::clone(&open)));
+        tracing::info!(actor = "entry", "listening for the edge connector");
+
+        let mut unread = false;
+        loop {
+            tokio::time::sleep(outside.recheck).await;
+            match state.outside_door().await {
+                Ok(OutsideDoor::Open) => unread = false,
+                Ok(OutsideDoor::NotDeclared | OutsideDoor::NotForDevelopment) => break,
+                Err(_) => {
+                    if !std::mem::replace(&mut unread, true) {
+                        tracing::warn!(
+                            "the Boundary cannot be read: the socket of the edge connector stays open"
+                        );
+                    }
+                }
             }
         }
-    }
-    loop {
-        match listen(&path, mode, gid) {
-            Ok(l) => return l,
-            Err(e) => {
-                tracing::error!(
-                    error = format!("{e:#}"),
-                    "the socket of the edge connector cannot be made; the edge connector is not served"
-                );
-                tokio::time::sleep(OUTSIDE_RETRY).await;
-            }
+        open.closed.send_replace(true);
+        door.send_replace(None);
+        if let Err(e) = std::fs::remove_file(path) {
+            tracing::warn!(error = %e, "the file of the closed socket is not removed");
         }
+        tracing::warn!(
+            actor = "entry",
+            "the Boundary changed: the socket of the edge connector is closed"
+        );
     }
 }
 
@@ -407,26 +476,27 @@ async fn accept_next(listener: &UnixListener, socket: &str, log: &mut AcceptLog)
     }
 }
 
-/// The next connection of the edge connector, once one of its places is free; with no listener, none ever. A connection that
+/// The next connection of the edge connector, once one of its places is free; with no socket, none ever. A connection that
 /// waits for a place waits in the kernel and holds no file of the process.
 async fn accept_outside(
-    listener: Option<&UnixListener>,
+    door: Option<&Door>,
     slots: &Arc<Semaphore>,
     log: &mut AcceptLog,
-) -> (UnixStream, OwnedSemaphorePermit) {
-    let Some(listener) = listener else {
+) -> (UnixStream, Held) {
+    let Some(door) = door else {
         return std::future::pending().await;
     };
     let Ok(slot) = Arc::clone(slots).acquire_owned().await else {
         return std::future::pending().await;
     };
-    (accept_next(listener, "edge-connector", log).await, slot)
+    let stream = accept_next(&door.listener, "edge-connector", log).await;
+    (stream, (slot, door.closed.subscribe()))
 }
 
 fn accept(
     stream: UnixStream,
     socket: Socket,
-    slot: Option<OwnedSemaphorePermit>,
+    held: Option<Held>,
     state: &Arc<State>,
     peers: &Peers,
     graceful: &GracefulShutdown,
@@ -475,14 +545,21 @@ fn accept(
         .into_owned();
     let conn = graceful.watch(conn);
     tokio::spawn(async move {
-        let served = match slot {
-            Some(_) => tokio::time::timeout(OUTSIDE_LIFE, conn).await,
-            None => Ok(conn.await),
+        let Some((slot, mut closed)) = held else {
+            if let Err(e) = conn.await {
+                tracing::debug!(error = %e, "connection ended with an error");
+            }
+            return;
         };
-        match served {
-            Ok(Err(e)) => tracing::debug!(error = %e, "connection ended with an error"),
-            Err(_) => tracing::debug!("a connection of the edge connector reached its end of life"),
-            Ok(Ok(())) => {}
+        // The connection of the edge connector ends with its socket: it is dropped, whatever it was doing.
+        tokio::select! {
+            served = tokio::time::timeout(OUTSIDE_LIFE, conn) => match served {
+                Ok(Err(e)) => tracing::debug!(error = %e, "connection ended with an error"),
+                Err(_) => tracing::debug!("a connection of the edge connector reached its end of life"),
+                Ok(Ok(())) => {}
+            },
+            // A `Door` that is gone without this word is the end of the process, which waits for the request.
+            Ok(()) = async { closed.wait_for(|c| *c).await.map(drop) } => {}
         }
         drop(slot);
     });
