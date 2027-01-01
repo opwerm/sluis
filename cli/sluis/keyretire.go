@@ -511,8 +511,11 @@ func (a *app) retire(ctx context.Context, socket string, k *keySelector, o *reti
 		return nil
 	}
 	out.Retired, out.NodesBehind = true, r.Msg.GetNodesBehind()
-	res.Text = fmt.Sprintf("%s: generation %d is retired, %d items deleted.\nA restore from an archive that is older than this brings it back. Before you retire it again,\nmove its values again, until a run moves nothing.",
+	res.Text = fmt.Sprintf("%s: generation %d is retired, %d items deleted.\nA restore from an archive that is older than this brings it back: retire it again then.",
 		name, generation, out.ItemsDeleted)
+	if list.GetNeedsValuesMoved() {
+		res.Text += "\nBefore you retire it again after such a restore, move its values again, until a run moves nothing."
+	}
 	if len(out.NodesBehind) > 0 {
 		res.Text += "\nBehind when it was retired: " + strings.Join(out.NodesBehind, ", ") + ". " + howToCatchUp + "."
 	}
