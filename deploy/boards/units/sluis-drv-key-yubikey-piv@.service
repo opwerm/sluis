@@ -4,7 +4,7 @@
 Description=sluis driver key-yubikey-piv (%i)
 Documentation=https://sluis.id/runtimes/bare-metal/
 Requires=pcscd.socket
-After=pcscd.socket
+After=pcscd.socket systemd-resolved.service
 StartLimitIntervalSec=0
 
 [Service]
@@ -60,5 +60,6 @@ PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX
 IPAddressDeny=any
 SocketBindDeny=any
+InaccessiblePaths=-/run/systemd/resolve -/run/dbus -/run/nscd
 ReadWritePaths=/run/sluis/key/%i/driver
 ReadOnlyPaths=/etc/sluis/config/%i

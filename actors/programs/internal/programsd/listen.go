@@ -3,8 +3,9 @@ package programsd
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"log/slog"
+	"net"
+	"net/http"
 	"time"
 
 	"atoom.id/socket"
@@ -37,8 +38,11 @@ const (
 
 // Listen is where the actor listens, and with which certificate. The files are read again while it runs.
 type Listen struct {
-	Address           string // host:port
+	Address           string // an IP address and a port
 	CertFile, KeyFile string // PEM
+	// OpenPort makes the actor open the address itself, in place of the port that systemd hands over. It then has a network of
+	// its own. It is for tests, and no unit sets it.
+	OpenPort bool
 }
 
 // Missing says that a part is not given.
@@ -50,24 +54,44 @@ func (l Listen) certificateOK(now time.Time) bool {
 	return err == nil && pair.Leaf != nil && !now.Before(pair.Leaf.NotBefore) && !now.After(pair.Leaf.NotAfter)
 }
 
-// listen opens the port. It is the one place that knows how: when atoom's listener takes a port that systemd opened, only this
-// function changes, and mayListen goes.
+// listen makes the TLS listener over an open port (open), which it bounds. After an error the port is still open.
 //
 // The listener admits every caller with a good token. What it refuses is permission_denied, which stops a program for good, and
-// here nobody knows yet whether the configuration is loaded: rights are decided in the handler alone.
-func listen(l Listen, auth socket.Authenticator, lines *rpc.Limiter) (*socket.Bound, error) {
-	if l.Missing() {
-		return nil, errors.New("programs needs an address, a certificate and its key")
+// here nobody knows yet whether the configuration is loaded: rights are decided in the handler alone. Its rule for callers is where
+// a connection becomes one with an accepted token, and takes a place.
+func listen(l Listen, port net.Listener, auth socket.Authenticator, lines *rpc.Limiter) (*bound, error) {
+	open := newConnections()
+	conf := tlsConfig(l, auth, lines)
+	conf.Listener = &bounded{Listener: port, open: open}
+	conf.Allow = socket.AllowCaller(func(c socket.Caller, _ string) string {
+		if over := open.accept(c.Remote); over != "" {
+			full(lines, over, c.Remote)
+		}
+		return ""
+	})
+	b, err := socket.ListenTLS(conf)
+	if err != nil {
+		return nil, err
 	}
-	return socket.ListenTLS(tlsConfig(l, auth, lines))
+	return &bound{Bound: b, open: open}, nil
 }
 
-// tlsConfig is the configuration of the port.
+// bound is the listener of the port with its connections.
+type bound struct {
+	*socket.Bound
+	open *connections
+}
+
+// Serve serves h to the connections that have a place.
+func (b *bound) Serve(ctx context.Context, path string, h http.Handler) error {
+	return b.Bound.Serve(ctx, path, b.open.placedOnly(h))
+}
+
+// tlsConfig is the configuration of the port, without the port itself and the rule for callers, which listen sets.
 func tlsConfig(l Listen, auth socket.Authenticator, lines *rpc.Limiter) socket.TLSConfig {
 	return socket.TLSConfig{
-		Listen: l.Address, CertFile: l.CertFile, KeyFile: l.KeyFile,
+		CertFile: l.CertFile, KeyFile: l.KeyFile,
 		Authenticator:   auth,
-		Allow:           socket.AllowCaller(func(socket.Caller, string) string { return "" }),
 		DefaultDeadline: defaultDeadline,
 		ReadMaxBytes:    maxMessage,
 

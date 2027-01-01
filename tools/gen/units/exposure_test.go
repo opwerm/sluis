@@ -78,12 +78,29 @@ var exposureExceptions = map[string]struct {
 	"sluis-indexer@.service":                  {15, "has the egress classes of a remote blob and search engine"},
 	"sluis-key@.service":                      {17, "has the egress class of a cloud key service, and reads the state of the kernel clock (adjtimex)"},
 	CardKeyUnitFile:                           {17, "is sluis-key@.service with the card driver"},
-	"sluis-programs@.service":                 {15, "binds its own TCP port until systemd hands the port over (ADR 0110)"},
 	"sluis-reader@.service":                   {15, "has the egress classes of a remote blob and search engine"},
 	"sluis-session@.service":                  {15, "fetches the documents of clients"},
 	"sluis-store@.service":                    {15, "has the egress classes of its engines"},
 	"sluis-witness@.service":                  {15, "has the egress class of a remote blob"},
 	"sluis-writer@.service":                   {17, "has the egress classes of a remote blob and transport, and reads the state of the kernel clock (adjtimex)"},
+}
+
+// hostRun are the units without a network that still see the /run of the host, each with the reason. The way out through the resolver
+// of the host and D-Bus is shut there path by path; everywhere else /run is empty but for /run/sluis.
+var hostRun = map[string]string{
+	"sluis-drv-key-yubikey-piv@.service": "reaches the card service in /run/pcscd, which can be removed and made again while the driver runs",
+}
+
+// runOf is what a unit has of /run: the lines, and no other line that could open more of it. Both ways out are Unix sockets, so
+// PrivateNetwork= does not shut them. A unit with a network needs the resolver.
+func runOf(name string) map[string]string {
+	if _, network := exposureExceptions[name]; network {
+		return map[string]string{"InaccessiblePaths": "-/run/dbus -/run/nscd"}
+	}
+	if _, host := hostRun[name]; host {
+		return map[string]string{"InaccessiblePaths": "-/run/systemd/resolve -/run/dbus -/run/nscd"}
+	}
+	return map[string]string{"TemporaryFileSystem": "/run:ro", "BindReadOnlyPaths": "/run/sluis"}
 }
 
 func exposureLimit(name string) int {
@@ -147,6 +164,14 @@ func baselineFaults(name, body string) []string {
 		want("RestrictAddressFamilies", "AF_UNIX")
 		want("IPAddressDeny", "any")
 	}
+	run := runOf(name)
+	for _, key := range []string{"TemporaryFileSystem", "BindReadOnlyPaths", "BindPaths", "InaccessiblePaths"} {
+		if value, ok := run[key]; ok {
+			want(key, value)
+		} else if got := d[key]; len(got) != 0 {
+			faults = append(faults, fmt.Sprintf("%s: %s= is %q, want no such line", name, key, got))
+		}
+	}
 	if got := d["MemoryMax"]; len(got) != 1 || !memoryLimit.MatchString(got[0]) {
 		faults = append(faults, fmt.Sprintf("%s: MemoryMax= is %q, want one number of MiB", name, got))
 	}
@@ -159,7 +184,7 @@ func baselineFaults(name, body string) []string {
 // Every service keeps every line of the baseline, the card variant of key@ included, and the only other unit file, the drop-in of the
 // card service's socket, opens the socket to one group and to nobody else. A file of a kind the test does not know fails it.
 //
-// verifies: REQ-DEPLOY-005
+// verifies: REQ-DEPLOY-005, REQ-ISO-124
 func TestEveryUnitKeepsTheBaseline(t *testing.T) {
 	files := generate(t)
 	services := serviceFiles(files)
@@ -176,7 +201,13 @@ func TestEveryUnitKeepsTheBaseline(t *testing.T) {
 			t.Errorf("%s has an exception and is not generated", name)
 		}
 	}
-	known := []string{".service", ".service.card", ".service.s3", ".sysusers", ".tmpfiles", ".tsv", ".env", ".rules"}
+	for name := range hostRun {
+		if _, network := exposureExceptions[name]; network || !slices.Contains(services, name) {
+			t.Errorf("%s has an exception for /run, and it has a network or is not generated", name)
+		}
+	}
+	// The one socket unit is judged by TestSystemdOpensThePortOfPrograms.
+	known := []string{"sluis-programs@.socket", ".service", ".service.card", ".service.s3", ".sysusers", ".tmpfiles", ".tsv", ".env", ".rules"}
 	for name, body := range files {
 		if name == PcscdSocketFile {
 			d := directives(section(body, "Socket"))
@@ -201,6 +232,10 @@ func TestTheBaselineCheckSeesADroppedLine(t *testing.T) {
 		keys := append(slices.Collect(maps.Keys(baseline)), "RestrictAddressFamilies", "MemoryMax", "User")
 		if _, network := exposureExceptions[name]; !network {
 			keys = append(keys, "PrivateNetwork", "IPAddressDeny")
+		}
+		keys = slices.AppendSeq(keys, maps.Keys(runOf(name)))
+		if faults := baselineFaults(name, strings.Replace(body, "\nUMask=", "\nBindPaths=/run/dbus\nUMask=", 1)); len(faults) != 1 {
+			t.Errorf("%s with the D-Bus of the host bound in has the faults %q, want one", name, faults)
 		}
 		for _, key := range keys {
 			line := regexp.MustCompile(`(?m)^` + key + `=.*\n`)

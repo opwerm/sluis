@@ -897,6 +897,52 @@ out=$(status_of)
 sexpect "status: a board without the card driver has no lock, and the CLI is not asked" "$out" '^lock: no card driver' "^${lock_prefix}none$" '^rc=0$'
 [ ! -e "$sc/cli.calls" ] && echo "ok   status: the CLI is not run on a board without the card driver" || { echo "FAIL the CLI was run on a software board"; fail=1; }
 
+# --- remote.sh status: the port of programs ---------------------------------------------------------------------------------------------
+# A board with the addresses 192.0.2.11 and 2001:db8::11. The systemctl says that the port is active, and what $SC/listen and $SC/allow hold.
+ptbin=$work/port-bin
+mkdir -p "$ptbin"
+cp -P "$stbin"/* "$ptbin/"
+cat >"$ptbin/systemctl" <<'F'
+#!/bin/bash
+case "$*" in
+"is-active sluis-programs@dev.socket") cat "$SC/port" ;;
+"show -p Listen --value sluis-programs@dev.socket") cat "$SC/listen" ;;
+"show -p IPAddressAllow --value sluis-programs@dev.socket") cat "$SC/allow" ;;
+is-enabled*) echo static; exit 1 ;;
+esac
+F
+cat >"$ptbin/ip" <<'F'
+#!/bin/bash
+echo '1: lo    inet 127.0.0.1/8 scope host lo'
+echo '2: eth0    inet 192.0.2.11/24 brd 192.0.2.255 scope global eth0'
+echo '2: eth0    inet6 2001:db8::11/64 scope global'
+F
+chmod +x "$ptbin/systemctl" "$ptbin/ip"
+port_status() { # listen, allow, and true or false: whether the board reaches its own port
+	local rc=0
+	settle_reset
+	echo active >"$sc/port"; printf '%s\n' "$1" >"$sc/listen"; printf '%s\n' "$2" >"$sc/allow"
+	env -i PATH="$ptbin" SC="$sc" programs_dial="$(command -v "$3")" "$(command -v bash)" "$here/remote.sh" status "$work/status-stage" 2>&1 || rc=$?
+	echo "rc=$rc"
+}
+out=$(port_status '192.0.2.11:8443 (Stream)' '192.0.2.64/27 198.51.100.7/32' false)
+sexpect "status: the port of programs with its address and hosts is fine" "$out" '^programs: the port is 192.0.2.11:8443, for the hosts 192.0.2.64/27 198.51.100.7/32$' '^rc=0$' '!WRONG'
+out=$(port_status '[2001:db8::11]:8443 (Stream)' '2001:db8:1::/64' false)
+sexpect "status: and on an IPv6 address" "$out" '^rc=0$' '!WRONG'
+out=$(port_status '192.0.2.11:8443 (Stream)' '' false)
+sexpect "status: a port that names no host fails" "$out" 'WRONG: no host is named' '^rc=1$'
+out=$(port_status '192.0.2.1:8443 (Stream)' '192.0.2.64/27' false)
+sexpect "status: an address that no interface has fails, also when it begins like one that the board has" "$out" 'WRONG: no interface of this board has the address 192.0.2.1$' '^rc=1$'
+for a in 127.0.0.0/8 ::1/128 0.0.0.0/0 ::/0 192.0.2.11/32; do
+	out=$(port_status '192.0.2.11:8443 (Stream)' "192.0.2.64/27 $a" false)
+	sexpect "status: the list may not hold $a" "$out" "WRONG: the list has $a" '^rc=1$'
+done
+out=$(port_status '192.0.2.11:8443 (Stream)' '192.0.2.64/27' true)
+sexpect "status: a board that reaches its own port has no packet filter" "$out" 'WRONG: this board reaches its own port' '^rc=1$'
+echo inactive >"$sc/port"
+out=$(env -i PATH="$ptbin" SC="$sc" "$(command -v bash)" "$here/remote.sh" status "$work/status-stage" 2>&1)
+sexpect "status: a board without the port says nothing about it" "$out" '!^programs:'
+
 # --- remote.sh firewall-*: the rqlite firewall on a board, against a fake nft, systemctl, systemd-run and ip -------------------------
 # The fakes keep a board's state in files: what nft has loaded (a copy of the last file it was given), whether the unit is enabled and
 # active, and whether the dead-man timer is armed (with the command it was given). Every call that changes the board is logged in order

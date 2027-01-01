@@ -376,10 +376,11 @@ core=$(SLUIS_BOARDS_STATE=$work/state-core "$here/boards.sh" deploy 2>/dev/null)
 check "the core: no ca is staged where the token certificate is off" bash -c '! grep -q -e "sluis-ca@" -e "files/bin/actors/ca$" <<<"$1" && grep -q "sluis-signer@dev.service" <<<"$1"' _ "$core"
 withcert=$(SLUIS_BOARDS_STATE=$work/state-cert "$here/boards.sh" deploy 2>/dev/null)
 check "the certificate on: ca is staged with its unit" bash -c 'grep -q "sluis-ca@dev.service" <<<"$1" && grep -q "files/bin/actors/ca$" <<<"$1"' _ "$withcert"
-# programs opens a port: it is deployed only when it is asked for, because its unit is skipped on a board that has no file for it.
+# programs has a port: it is deployed only when it is asked for, because its units are skipped on a board that has no file for it.
 check "programs is not staged by itself, and is stopped" bash -c '! grep -q -e "sluis-programs@" -e "files/bin/actors/programs$" <<<"$1"' _ "$core"
 programs=$(SLUIS_BOARDS_PROGRAMS=1 SLUIS_BOARDS_STATE=$work/state-core "$here/boards.sh" deploy 2>/dev/null)
-check "SLUIS_BOARDS_PROGRAMS=1: programs is staged with its unit" bash -c 'grep -q "sluis-programs@dev.service" <<<"$1" && grep -q "files/bin/actors/programs$" <<<"$1"' _ "$programs"
+check "SLUIS_BOARDS_PROGRAMS=1: programs is staged with its unit and its port" bash -c 'grep -q "sluis-programs@dev.service" <<<"$1" && grep -q "sluis-programs@dev.socket" <<<"$1" && grep -q "files/systemd/sluis-programs@.socket$" <<<"$1" && grep -q "files/bin/actors/programs$" <<<"$1"' _ "$programs"
+check "remote: the deploy may install a socket unit, and take it away" grep -q '/etc/systemd/system/sluis-\*@.socket) return 0' "$here/remote.sh"
 # The console is off until it is asked for, and then its front of entry comes with it.
 check "the console is not staged by itself, and neither is its front" bash -c '! grep -q -e "sluis-console@" -e "sluis-entry-console@" -e "files/bin/actors/console$" <<<"$1" && grep -q "sluis-entry@dev.service" <<<"$1"' _ "$core"
 console=$(SLUIS_BOARDS_CONSOLE=1 SLUIS_BOARDS_STATE=$work/state-core "$here/boards.sh" deploy 2>/dev/null)

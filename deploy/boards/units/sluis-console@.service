@@ -50,6 +50,8 @@ PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX
 IPAddressDeny=any
 SocketBindDeny=any
+TemporaryFileSystem=/run:ro
+BindReadOnlyPaths=/run/sluis
 NoExecPaths=-/usr/libexec/sluis/drivers -/run/sluis/console -/tmp -/var/tmp -/dev/shm
 ReadWritePaths=/run/sluis/console
 

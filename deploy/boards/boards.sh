@@ -59,9 +59,9 @@
 #                               boards-unlock runs on the board, is staged whatever the set says, when it was built.
 #   SLUIS_BOARDS_CONSOLE        1 deploys the console and its front of entry too (default: not deployed, and stopped). Each board needs
 #                               the pages (just console-build) in /usr/share/sluis/console first: docs/runtimes/bare-metal.md, "The console".
-#   SLUIS_BOARDS_PROGRAMS       1 deploys programs too, which opens a port (default: not deployed, and stopped). Each board needs
-#                               /etc/sluis/programs-dev.env and a certificate first: docs/runtimes/bare-metal.md, "The port of
-#                               programs".
+#   SLUIS_BOARDS_PROGRAMS       1 deploys programs too, with its port (default: not deployed, and stopped). Each board needs
+#                               /etc/sluis/programs-dev.env, the address in a drop-in of the socket unit and a certificate first:
+#                               docs/runtimes/bare-metal.md, "The port of programs".
 #   SLUIS_BOARDS_CLOUDFLARE     1 deploys adapter-cloudflare too, the add-on that signs keys for R2 (default: not deployed, and
 #                               stopped): docs/runtimes/bare-metal.md, "The adapter for Cloudflare".
 #   SLUIS_BOARDS_SEED           the directory `just boards-prepare` made (default .cache/boards/seed): the plain
@@ -316,8 +316,9 @@ stage() { # dir
 		# the wait for the units would take for a failure. So both are staged only when they are asked for.
 		actors/console) [ "${SLUIS_BOARDS_CONSOLE:-0}" = 1 ] || { printf '%s\n' "$instance" >>"$s/drop.tsv"; continue; } ;;
 		actors/entry) [ "$template" != sluis-entry-console@.service ] || [ "${SLUIS_BOARDS_CONSOLE:-0}" = 1 ] || { printf '%s\n' "$instance" >>"$s/drop.tsv"; continue; } ;;
-		# programs opens a port, and its unit is skipped on a board without /etc/sluis/programs-<boundary>.env (docs/runtimes/bare-metal.md),
-		# where the wait for the units would take it for one that failed. So it is staged only when it is asked for.
+		# programs has a port, and its two units are skipped on a board without /etc/sluis/programs-<boundary>.env
+		# (docs/runtimes/bare-metal.md), where the wait for the units would take them for ones that failed. So they are staged only
+		# when they are asked for.
 		actors/programs) [ "${SLUIS_BOARDS_PROGRAMS:-0}" = 1 ] || { printf '%s\n' "$instance" >>"$s/drop.tsv"; continue; } ;;
 		# An add-on: an installation without Cloudflare has neither the program nor its unit.
 		actors/adapter-cloudflare) [ "${SLUIS_BOARDS_CLOUDFLARE:-0}" = 1 ] || { printf '%s\n' "$instance" >>"$s/drop.tsv"; continue; } ;;
@@ -822,7 +823,7 @@ unlock)
 	esac
 	failed_units=$(board_ssh_n "$b" "systemctl list-units --failed --no-legend --plain 'sluis-*'" | awk '{print $1}') || failed_units=""
 	for u in $failed_units; do
-		[[ "$u" =~ ^sluis-[a-z0-9-]+@$boundary\.service$ ]] || continue
+		[[ "$u" =~ ^sluis-[a-z0-9-]+@$boundary\.(service|socket)$ ]] || continue
 		echo "board $b: unit $u is FAILED (systemd gave up on it): sudo systemctl reset-failed $u && sudo systemctl start $u, or deploy again; a deploy of this version leaves no unit with a start limit" >&2
 		rc=1
 	done

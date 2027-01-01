@@ -36,11 +36,16 @@ func TestWorkUnitsHoldNoCredentialAtRest(t *testing.T) {
 		"PassEnvironment", "StateDirectory", "CacheDirectory", "ConfigurationDirectory",
 		"LogsDirectory", "RuntimeDirectory", "BindPaths", "BindReadOnlyPaths", "TemporaryFileSystem",
 	}
+	// The one thing that is bound in is what every unit without a network has: an empty /run with the directory of the sockets, which
+	// the unit saw before too (REQ-ISO-124).
+	run := map[string]string{"TemporaryFileSystem": "/run:ro", "BindReadOnlyPaths": "/run/sluis"}
 	for _, name := range names {
 		d := directives(files[name])
 		for _, k := range forbidden {
-			if _, ok := d[k]; ok {
-				t.Errorf("%s sets %s", name, k)
+			for _, v := range d[k] {
+				if want, ok := run[k]; !ok || v != want {
+					t.Errorf("%s sets %s=%s", name, k, v)
+				}
 			}
 		}
 		for _, v := range d["EnvironmentFile"] {

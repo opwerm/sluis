@@ -19,8 +19,7 @@ import (
 
 // verifies: REQ-KEYS-327
 //
-// Until the port comes from systemd the actor has a network of its own, so it serves only a boundary for development, and says
-// why it does not start.
+// The actor serves only a boundary for development, and says why it does not start, however the port was opened.
 func TestAnotherBoundaryThanOneForDevelopmentIsNotServed(t *testing.T) {
 	e := newActors(t)
 	for _, environment := range []string{"production", "staging", "Development", "", "development "} {
@@ -28,11 +27,25 @@ func TestAnotherBoundaryThanOneForDevelopmentIsNotServed(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		err := e.server.Run(ctx, e.listen)
 		cancel()
-		if err == nil || !strings.Contains(err.Error(), "development") || !strings.Contains(err.Error(), "until systemd hands the port over") {
+		if err == nil || !strings.Contains(err.Error(), "development") || !strings.Contains(err.Error(), "REQ-DEPLOY-047") {
 			t.Errorf("%q: %v", environment, err)
 		}
-		if bad := e.server.Check(t.Context(), e.listen); !slices.Equal(bad, []string{"boundary.environment"}) {
-			t.Errorf("%q: the check says %v", environment, bad)
+		handed := Listen{Address: "192.0.2.11:8443", CertFile: e.listen.CertFile, KeyFile: e.listen.KeyFile}
+		for _, l := range []Listen{e.listen, handed} {
+			if bad := e.server.Check(t.Context(), l); !slices.Equal(bad, []string{"boundary.environment"}) {
+				t.Errorf("%q: the check of %q says %v", environment, l.Address, bad)
+			}
+		}
+	}
+}
+
+// The check names an address that a port from systemd can never have.
+func TestTheCheckReadsTheAddress(t *testing.T) {
+	e := newActors(t)
+	for _, address := range []string{"keys.example.com:8443", "0.0.0.0:8443", "[::]:8443", ":8443"} {
+		l := Listen{Address: address, CertFile: e.listen.CertFile, KeyFile: e.listen.KeyFile}
+		if bad := e.server.Check(t.Context(), l); !slices.Equal(bad, []string{"listen"}) {
+			t.Errorf("%s: the check says %v", address, bad)
 		}
 	}
 }
@@ -68,18 +81,20 @@ func TestAStartNeedsTheBoundaryAndACertificate(t *testing.T) {
 	for name, change := range map[string]func(string) Listen{
 		"expired": func(dir string) Listen {
 			_, c, k := certificate(t, dir, time.Now().Add(-2*time.Hour), time.Now().Add(-time.Hour))
-			return Listen{good.Address, c, k}
+			return Listen{good.Address, c, k, true}
 		},
 		"not valid yet": func(dir string) Listen {
 			_, c, k := certificate(t, dir, time.Now().Add(time.Hour), time.Now().Add(2*time.Hour))
-			return Listen{good.Address, c, k}
+			return Listen{good.Address, c, k, true}
 		},
 		"another key": func(dir string) Listen {
 			_, _, k := certificate(t, dir, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
-			return Listen{good.Address, good.CertFile, k}
+			return Listen{good.Address, good.CertFile, k, true}
 		},
-		"no file":    func(dir string) Listen { return Listen{good.Address, filepath.Join(dir, "none"), good.KeyFile} },
-		"no address": func(string) Listen { return Listen{"", good.CertFile, good.KeyFile} },
+		"no file": func(dir string) Listen {
+			return Listen{good.Address, filepath.Join(dir, "none"), good.KeyFile, true}
+		},
+		"no address": func(string) Listen { return Listen{"", good.CertFile, good.KeyFile, true} },
 	} {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		l := change(shortDir(t))
