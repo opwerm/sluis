@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,12 +77,43 @@ func hangingSocket(t *testing.T) string {
 	return sock
 }
 
+// fakeRqlite is this node's rqlite: it answers the linearizable read, or says that there is no leader.
+type fakeRqlite struct {
+	mu       sync.Mutex
+	noLeader bool
+	hang     bool
+	asked    []string
+}
+
+func serveRqlite(t *testing.T, f *fakeRqlite) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.asked = append(f.asked, r.Method+" "+r.URL.String())
+		noLeader, hang := f.noLeader, f.hang
+		f.mu.Unlock()
+		switch {
+		case hang:
+			<-r.Context().Done()
+		case noLeader:
+			http.Error(w, "leader not found", http.StatusServiceUnavailable)
+		default:
+			_, _ = w.Write([]byte(`{"results":[{"columns":["1"],"values":[[1]]}]}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
 // canServeNode is a node on which everything is well, which a test then breaks in one place.
 type canServeNode struct {
 	card                         *fakeDriver
 	key                          *fakeKeyStatus
 	entry                        *probedEntry
+	store                        *fakeRqlite
 	cardSock, keySock, entrySock string
+	outsideSock, storeURL        string
+	outsideDialed                int
 	down                         map[string]string
 	unitErr, dialErr             error
 	unitsHang                    bool
@@ -96,6 +128,8 @@ func newCanServeNode(t *testing.T) *canServeNode {
 		entry: &probedEntry{jwks: `{"keys":[{"kty":"EC"}]}`},
 		down:  map[string]string{},
 	}
+	n.store = &fakeRqlite{}
+	n.storeURL, n.outsideSock = serveRqlite(t, n.store), filepath.Join(t.TempDir(), "none.sock")
 	n.cardSock, n.keySock, n.entrySock = serveDriver(t, n.card), serveKeyStatus(t, n.key), serveProbedEntry(t, n.entry)
 	return n
 }
@@ -123,8 +157,13 @@ func (n *canServeNode) run(t *testing.T, extra ...string) (*testApp, int) {
 			return out, nil
 		},
 		dialEntry: func(ctx context.Context, socket, as string) (net.Conn, error) {
-			if as != "sluis-harness-forwarder-dev" {
-				t.Errorf("entry is dialed as %q", as)
+			want := "sluis-harness-forwarder-dev"
+			if socket == n.outsideSock {
+				want = "sluis-edge-connector-dev"
+				n.outsideDialed++
+			}
+			if as != want {
+				t.Errorf("%s is dialed as %q", socket, as)
 			}
 			if n.dialErr != nil {
 				return nil, n.dialErr
@@ -134,7 +173,8 @@ func (n *canServeNode) run(t *testing.T, extra ...string) (*testApp, int) {
 		},
 	}
 	args := append([]string{"node", "can-serve", "node-a", "--boundary", "dev",
-		"--socket", n.cardSock, "--key-socket", n.keySock, "--entry-socket", n.entrySock}, extra...)
+		"--socket", n.cardSock, "--key-socket", n.keySock, "--entry-socket", n.entrySock,
+		"--outside-socket", n.outsideSock, "--rqlite-url", n.storeURL}, extra...)
 	return ta, ta.do(args...)
 }
 
@@ -189,8 +229,9 @@ func TestCanServeSaysNoForEachFailingPart(t *testing.T) {
 		spoil func(*canServeNode)
 		word  string
 	}{
-		"locked":    {func(n *canServeNode) { n.card.locked = true }, "the node is locked"},
-		"no leader": {func(n *canServeNode) { n.key.err = connect.NewError(connect.CodeUnavailable, errors.New("store")) }, "cannot read the store"},
+		"locked":        {func(n *canServeNode) { n.card.locked = true }, "the node is locked"},
+		"no leader":     {func(n *canServeNode) { n.store.noLeader = true }, "the store has no leader"},
+		"key@ no store": {func(n *canServeNode) { n.key.err = connect.NewError(connect.CodeUnavailable, errors.New("store")) }, "cannot read the store"},
 		"a unit down": {func(n *canServeNode) { n.down["sluis-session@dev.service"] = "failed" },
 			"unit sluis-session@dev.service is \"failed\""},
 		"no key@":     {func(n *canServeNode) { n.keySock = gone }, "key@"},
@@ -267,7 +308,7 @@ func TestCanServeJSONNamesEachCheck(t *testing.T) {
 	o := ta.object(t)
 	reasons, _ := o["reasons"].([]any)
 	checks, _ := o["checks"].([]any)
-	if code != 3 || o["command"] != "node can-serve" || o["outcome"] != "refused" || len(reasons) != 1 || reasons[0] != "locked" || len(checks) != 4 {
+	if code != 3 || o["command"] != "node can-serve" || o["outcome"] != "refused" || len(reasons) != 1 || reasons[0] != "locked" || len(checks) != 5 {
 		t.Fatalf("exit %d, object %v", code, o)
 	}
 }
@@ -301,5 +342,74 @@ func TestCanServeSendsNoPIN(t *testing.T) {
 	n.expect(t, 3)
 	if n.card.attempts != 0 {
 		t.Fatalf("%d unlock attempts", n.card.attempts)
+	}
+}
+
+// A store@ that refuses a list writes an audit record, so key@ is not asked where that would happen.
+//
+// verifies: REQ-OPS-149
+func TestCanServeDoesNotAskKeyWithoutALeader(t *testing.T) {
+	for name, tc := range map[string]struct {
+		spoil func(*canServeNode)
+		word  string
+	}{
+		"no leader":   {func(n *canServeNode) { n.store.noLeader = true }, "no leader"},
+		"hung store":  {func(n *canServeNode) { n.store.hang, n.budget = true, 600*time.Millisecond }, "the store"},
+		"no store":    {func(n *canServeNode) { n.storeURL = "http://127.0.0.1:1" }, "the store does not answer"},
+		"a unit down": {func(n *canServeNode) { n.down["sluis-drv-store-rqlite-durable@dev.service"] = "failed" }, "unit"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			n := newCanServeNode(t)
+			tc.spoil(n)
+			n.expect(t, 3, tc.word)
+			n.key.mu.Lock()
+			defer n.key.mu.Unlock()
+			if n.key.calls != 0 {
+				t.Fatalf("key@ was asked %d times", n.key.calls)
+			}
+		})
+	}
+	n := newCanServeNode(t)
+	n.expect(t, 0)
+	if got := strings.Join(n.store.asked, ","); got != "GET /db/query?level=linearizable&q=SELECT%201" {
+		t.Fatalf("rqlite was asked %q", got)
+	}
+}
+
+func TestCanServeChecksTheOutsideSocket(t *testing.T) {
+	// It must be there when the caller says that the boundary has it.
+	n := newCanServeNode(t)
+	if ta, code := n.run(t, "--outside"); code != 3 || !strings.Contains(ta.out.String(), "outside socket") {
+		t.Fatalf("a missing socket: exit %d; %s", code, ta.out.String())
+	}
+	// When it is there, it is checked without the flag too, by a connection and no request.
+	f := &probedEntry{}
+	n.outsideSock, n.outsideDialed = serveProbedEntry(t, f), 0
+	n.expect(t, 0)
+	if n.outsideDialed != 1 || len(f.paths) != 0 {
+		t.Fatalf("dialed %d times, asked %v", n.outsideDialed, f.paths)
+	}
+	// A socket file that nobody listens on.
+	n.outsideSock = filepath.Join(t.TempDir(), "stale.sock")
+	if err := os.WriteFile(n.outsideSock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	n.expect(t, 3, "outside socket")
+}
+
+func TestRqliteURLIsThatOfTheDriversUnit(t *testing.T) {
+	etc := t.TempDir()
+	if got, err := rqliteURL(etc, "dev"); err != nil || got != rqliteURLOfUnit {
+		t.Fatalf("%q, %v", got, err)
+	}
+	if err := os.WriteFile(filepath.Join(etc, "rqlite-dev.env"), []byte("# a board\nSLUIS_RQLITE_URL=http://192.0.2.1:4001\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := rqliteURL(etc, "dev"); err != nil || got != "http://192.0.2.1:4001" {
+		t.Fatalf("%q, %v", got, err)
+	}
+	unit, err := os.ReadFile("../../deploy/boards/units/sluis-drv-store-rqlite-durable@.service")
+	if err != nil || !strings.Contains(string(unit), "Environment="+rqliteURLKey+"="+rqliteURLOfUnit+"\n") {
+		t.Fatalf("the default is not that of the unit: %v", err)
 	}
 }
