@@ -386,8 +386,8 @@ impl AcceptLog {
     }
 }
 
-/// The next connection of the listener. An accept that fails is logged and tried again after a pause: it ends neither the
-/// socket nor the process.
+/// The next connection of the listener. An accept that fails is logged and tried again after a pause, and the other socket is
+/// served independently of it.
 async fn accept_next(listener: &UnixListener, socket: &str, log: &mut AcceptLog) -> UnixStream {
     loop {
         match listener.accept().await {

@@ -8068,7 +8068,7 @@ fn sums(up: &Up, from: usize) -> Vec<(String, String, u64)> {
 async fn outside_the_records_of_what_no_limit_admitted_are_shared() {
     let (mut up, outside) = up_outside().await;
     *up.fake.rate_bound.lock().unwrap() = Some(RateBound {
-        token_address: lim(15, 3600),
+        token_address: lim(5, 3600),
         ..RateBound::default()
     });
     let count = |up: &Up| records(up).len();
@@ -8087,7 +8087,7 @@ async fn outside_the_records_of_what_no_limit_admitted_are_shared() {
     // Admitted by the limit of the route: every one has its record. The refusals of that limit are shared.
     let before = count(&up);
     let body = token_body("sluis-cli");
-    for i in 0..40 {
+    for i in 0..20 {
         let r = http_at(
             &outside,
             "POST",
@@ -8096,9 +8096,9 @@ async fn outside_the_records_of_what_no_limit_admitted_are_shared() {
             body.as_bytes(),
         )
         .await;
-        assert_eq!(r.status, if i < 15 { 200 } else { 429 }, "{i}");
+        assert_eq!(r.status, if i < 5 { 200 } else { 429 }, "{i}");
     }
-    assert_eq!(count(&up) - before, 15 + 10);
+    assert_eq!(count(&up) - before, 5 + 10);
     // The stop ends the window: what was counted has its record.
     let before = count(&up);
     drop(up._stop.pop());
@@ -8111,7 +8111,7 @@ async fn outside_the_records_of_what_no_limit_admitted_are_shared() {
     let want = [
         ("discovery", "", 15),
         ("jwks", "", 15),
-        ("token", "rate_token_address", 15),
+        ("token", "rate_token_address", 5),
         ("unrouted", "edge_address", 15),
         ("unrouted", "route", 15),
     ];
@@ -8220,4 +8220,93 @@ async fn home_is_served_when_the_outside_socket_cannot_be_made() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(http(&up, "GET", "/healthz", &[], b"").await.status, 200);
     assert!(path.is_dir());
+}
+
+/// What the edge connector's socket passes on to an actor is bounded for all sources together; past it the answer is 429
+/// outside, and the same client is served at home.
+///
+/// verifies: REQ-SEC-059
+#[tokio::test]
+async fn outside_the_calls_of_all_sources_have_one_bound_and_home_has_none_of_it() {
+    let (up, outside, connector) = up_both().await;
+    let body = token_body("sluis-cli");
+    connector.store(true, Ordering::SeqCst);
+    let mut served = 0;
+    let mut last = None;
+    // The count fills while it is used, so the refusal can come somewhat after the bound.
+    for i in 0..200 {
+        let address = format!("203.0.113.{}", i % 50);
+        let r = http_at(
+            &outside,
+            "POST",
+            "/token",
+            &[FORM, (CF, &address)],
+            body.as_bytes(),
+        )
+        .await;
+        if r.status != 200 {
+            last = Some(r);
+            break;
+        }
+        served += 1;
+    }
+    let refused = last.expect("a refusal");
+    assert_eq!(refused.status, 429);
+    assert!(served >= 20, "{served}");
+    assert_eq!(refused.h("retry-after"), Some("5"));
+    assert_eq!(last_record(&up)["status_code"], "rate_outside_total");
+    // The public documents go to no actor.
+    assert_eq!(
+        http_at(&outside, "GET", "/jwks", &[(CF, A)], b"")
+            .await
+            .status,
+        200
+    );
+    connector.store(false, Ordering::SeqCst);
+    assert_eq!(token_from(&up, A, "sluis-cli").await.status, 200);
+}
+
+/// One source holds sixteen requests open outside, and no more; another source is served meanwhile.
+///
+/// verifies: REQ-SEC-060
+#[tokio::test]
+async fn outside_a_source_with_slow_requests_does_not_stop_another() {
+    let (up, outside) = up_outside().await;
+    let mut held = Vec::new();
+    for _ in 0..16 {
+        let mut s = tokio::net::UnixStream::connect(&outside).await.unwrap();
+        // The head is whole and the body never comes.
+        let head = format!(
+            "POST /token HTTP/1.1\r\nHost: x\r\n{CF}: {A}\r\n{}: {}\r\nContent-Length: 10\r\n\r\n",
+            FORM.0, FORM.1
+        );
+        s.write_all(head.as_bytes()).await.unwrap();
+        held.push(s);
+    }
+    let status = async |address: &str| {
+        http_at(&outside, "GET", "/jwks", &[(CF, address)], b"")
+            .await
+            .status
+    };
+    let mut seen = 0;
+    for _ in 0..300 {
+        seen = status(A).await;
+        if seen == 429 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(seen, 429);
+    assert_eq!(last_record(&up)["status_code"], "open_outside_address");
+    assert_eq!(status(B).await, 200);
+    // A place is free again when a request ends.
+    drop(held);
+    for _ in 0..300 {
+        seen = status(A).await;
+        if seen == 200 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(seen, 200);
 }
