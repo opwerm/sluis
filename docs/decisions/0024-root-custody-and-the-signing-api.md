@@ -6,6 +6,8 @@
 
 Proposal: [issue #1001](https://github.com/truvity/sluis/issues/1001).
 
+> **Amended 2027-01-01.** Under "The hand-off": a request has a name of its own. The two files of `sluis key request` are named `<boundary>-<host name>-<first 8 hex digits of the SHA-256 of the request>`, or as `--stem` says, because a certifier takes a request only under a new name. `sluis key install` takes a request as its own by the public key in it, the one key@ holds for the boundary on the node, and hands key@ the newest good answer.
+
 > **Amended 2026-12-27.** Under "The hand-off": contract version 1 of ritueel accepts permitted IP ranges since ritueel's commit `18c9c78`, so neither ritueel's certifier nor the test certifier refuses them all. The rules are in the note of [0023](/decisions/0023-certificate-authorities/).
 
 > **Amended 2026-12-27.** Under "Root pins and the root list": the rule that a list's sequence is not lower than the one held, and that a list at the same sequence is the one held, has one exception, ritueel's "way back". A list that removes a root key of the held list, and has an entry in `removals` for every root key it removes, is not refused for its sequence. Without it, a thief of one root key signs a list with the highest sequence, and a host that took that list refuses every later list of the holder, also the one that removes the stolen key. The other checks stay: the list needs the signature of every held root key it keeps and of every key it adds, and a valid authorisation for every key it removes. Its sequence is then the host's. A host with only initial pins does not use the exception, so nothing changes for `sluis key install`, which holds no list; `sluis trust sync` will follow it.

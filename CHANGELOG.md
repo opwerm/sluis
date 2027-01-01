@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A renewal of the intermediate, and the request of a second node, have names of their own** ([The key commands](docs/reference/cli.md#the-key-commands)). `sluis key request` named its files `<boundary>-x509-intermediate` every time; it now names them `<boundary>-<host name>-<8 digits of the request's SHA-256>`, or as the new `--stem` says. `sluis key install` takes the requests that are for the key of the named boundary on this node, installs the newest good answer and says what it skipped and why. It installs nothing and asks for `--stem` when good answers differ in what was asked, and exits 3 for a failed answer, and now also for one that cannot be read, unless its certificate starts earlier than the installed one and ends no later. Files with the old name still install. A script that expects the old names passes `--stem`, and `--replace` of `key request` now needs it.
+
 ## 0.1.0-alpha.2
 
 sluis signs people in to applications with the account they already have at their organisation's identity provider, and gives programs and command-line tools short-lived credentials. This is an alpha for trying it out, not for production. No update to a later alpha is promised to keep your data; that promise starts with 0.1.0.
