@@ -21,7 +21,7 @@ import (
 // The audit fact of a declaration is not lost when key@ stops between the steps, or when the audit transport does not take it
 // (REQ-KEYS-360). key@ makes the message of the fact before it takes the declaration, and keeps it in a file of its state directory until the
 // transport has it. Every reload sends what is still there, unchanged and under the same message id: the writer of the audit log stores one id
-// once, so a message that was sent already does no harm. One that is too old to be sent is made again as a repair, under a new id
+// once, so a message that was sent already does no harm. One that is too old to be sent, or dated ahead of the clock, is made again as a repair, under a new id
 // that names the old one (repair.go).
 //
 // The file is a help and never a condition. One that is missing, damaged or not key@'s own is logged and ignored, and one that cannot be
@@ -117,19 +117,25 @@ func (s *Server) sendFact(ctx context.Context, kept keptFact, t, r tally, event 
 	if kept.fresh || !slices.Equal(f.Pending, pending) {
 		ev := event(t, r)
 		ev.MessageID, ev.Blocking = f.ID, true
-		if old, err := eventOf(f.Record); err == nil {
+		if old, err := eventOf(f.Record); err == nil && s.earlier(old.OriginalID) {
 			ev.OriginalID = old.OriginalID // a fact that is a repair stays one
 		}
 		id, record, err := s.cfg.Auditor.Prepare(ctx, ev)
-		repaired := false
+		repaired, keep := false, false
 		if err != nil { // the id is too old for a record of now: the fact gets another one
 			ev.MessageID = ""
 			id, record, err = s.cfg.Auditor.Prepare(ctx, ev)
-			// A fact that waited past what the library sends is a repair of the message that it had (repair.go).
-			if err == nil && ev.OriginalID == "" && tooOldFor(f.ID, id) {
-				ev.OriginalID = f.ID
-				id, record, err = s.cfg.Auditor.Prepare(ctx, ev)
-				repaired = true
+			// A fact that waited past what the library sends is a repair of the message that it had (repair.go), which only
+			// a synchronised clock can say: without one it stays as it is.
+			if err == nil && tooOldFor(f.ID, id) {
+				switch {
+				case !s.clockSynced():
+					keep = true
+				case ev.OriginalID == "":
+					ev.OriginalID = f.ID
+					id, record, err = s.cfg.Auditor.Prepare(ctx, ev)
+					repaired = true
+				}
 			}
 		}
 		if err != nil {
@@ -138,19 +144,21 @@ func (s *Server) sendFact(ctx context.Context, kept keptFact, t, r tally, event 
 			}
 			return s.auditBlocking(ctx, ev)
 		}
-		old := f.ID
-		f.ID, f.Record, f.Written, f.Pending = id, record, slices.Concat(t.written, prefixed(stickyRecipient, r.written)), pending
-		next := slices.Clone(d.unsent)
-		next[i] = f
-		if err := s.saveUnsent(next); err != nil {
-			slog.Warn("the file of the audit facts that wait cannot be written", "err", err)
-			if repaired { // a repair is not sent before the file holds it
-				return err
+		if !keep {
+			old := f.ID
+			f.ID, f.Record, f.Written, f.Pending = id, record, slices.Concat(t.written, prefixed(stickyRecipient, r.written)), pending
+			next := slices.Clone(d.unsent)
+			next[i] = f
+			if err := s.saveUnsent(next); err != nil {
+				slog.Warn("the file of the audit facts that wait cannot be written", "err", err)
+				if repaired { // a repair is not sent before the file holds it
+					return err
+				}
+				d.unsent = next
 			}
-			d.unsent = next
-		}
-		if repaired {
-			logRepair(id, old)
+			if repaired {
+				logRepair(id, old)
+			}
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditTimeout)

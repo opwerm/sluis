@@ -5095,7 +5095,7 @@ requirements:
       - {kind: integration-test, ref: "keys of the ring that the slots do not list are told and not revoked; those of another node are not told; a ring that cannot be read stops nothing"}
   - id: REQ-KEYS-360
     area: KEYS
-    statement: "key@ MUST keep the audit fact of a declaration in its state directory from before it takes the declaration until the audit transport has it, send what is kept at its start and at every reload under the same message id, or, when the fact is too old for the transport, as a repair under a new message id whose original_id names the first one, and start also when that file is missing or damaged."
+    statement: "key@ MUST keep the audit fact of a declaration in its state directory from before it takes it until the audit transport has it, send what is kept at its start and every reload under one message id, or as a repair naming it when it is too old or dated ahead of a synchronised clock, and start also when that file is missing or damaged."
     rationale: "A stop between the steps, or a transport that is down, would else lose the fact of a withdrawal; one message id is stored once, so a repeat does no harm (ADR 0041)."
     level: MUST
     source: design-decision
