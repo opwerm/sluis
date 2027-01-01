@@ -56,5 +56,18 @@ func nodeSmoke(e *env) error {
 		}
 	}
 	fmt.Printf("%-44s exit 2\n", "no node, no boundary, no PIN")
+	// The local installation runs no unit of a node, so the answer is never yes: 3 (cannot serve) or 1 (could not find out).
+	r, err = onHost(e.cli, "node", "can-serve", "n1", "--boundary", boundary, "--output", "json")
+	if err != nil {
+		return err
+	}
+	o, err := decode(r, "node can-serve")
+	if err != nil {
+		return fmt.Errorf("node can-serve: %w", err)
+	}
+	if (r.code != 1 && r.code != 3) || o.Outcome == "done" {
+		return fmt.Errorf("node can-serve: exit %d, outcome %s, want 1 or 3: %s", r.code, o.Outcome, cut(r.stdout+r.stderr))
+	}
+	fmt.Printf("%-44s exit %d  not a yes\n", "node can-serve, no units of a node", r.code)
 	return nil
 }
