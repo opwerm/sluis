@@ -127,7 +127,7 @@ func TestAPassLongerThanTheLifeOfAGrantAsksPolicyAgain(t *testing.T) {
 	asked := 0
 	log := auditLog(t, 300, theRun)
 
-	s, err := scanLog(context.Background(), key, policyOf(c, &asked), log, "sluis", "", "run-1")
+	s, err := scanLog(context.Background(), key, policyOf(c, &asked), log, "sluis", "main", "", "run-1")
 	if err != nil {
 		t.Fatalf("scanLog: %v (opens %d, refused %d, asked policy %d times)", err, key.opens, key.refused, asked)
 	}
@@ -153,7 +153,7 @@ func TestAPassStopsWhenKeyRefusesTheNewGrantToo(t *testing.T) {
 	c := &clock{t: time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)}
 	key := &fakeEvidenceKey{c: c, refuseAll: true}
 	asked := 0
-	s, err := scanLog(context.Background(), key, policyOf(c, &asked), auditLog(t, 10, theRun), "sluis", "", "run-1")
+	s, err := scanLog(context.Background(), key, policyOf(c, &asked), auditLog(t, 10, theRun), "sluis", "main", "", "run-1")
 	if err == nil || !strings.Contains(err.Error(), `reason "grant", field "grant"`) {
 		t.Fatalf("scanLog = %v, %v; want the refusal of key@", s, err)
 	}
@@ -169,7 +169,7 @@ func TestARefusalOfAnotherReasonIsNotRetried(t *testing.T) {
 	c := &clock{t: time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)}
 	key := &fakeEvidenceKey{c: c, otherwise: refusal.New(connect.CodePermissionDenied, "rule", "items.purpose")}
 	asked := 0
-	if _, err := scanLog(context.Background(), key, policyOf(c, &asked), auditLog(t, 10, theRun), "sluis", "", "run-1"); err == nil {
+	if _, err := scanLog(context.Background(), key, policyOf(c, &asked), auditLog(t, 10, theRun), "sluis", "main", "", "run-1"); err == nil {
 		t.Fatal("a refusal by rule was taken for an answer")
 	}
 	if key.opens != 1 || asked != 1 {
@@ -185,7 +185,7 @@ func TestThePassReadsTheNewestRecordsFirstAndStopsWhenItHasTheRun(t *testing.T) 
 	c := &clock{t: time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)}
 	key := &fakeEvidenceKey{c: c, openTook: time.Second}
 	asked := 0
-	s, err := scanLog(context.Background(), key, policyOf(c, &asked), auditLog(t, 300, map[int]string{297: "policy.decide", 298: "signer.sign", 299: "key.sign"}), "sluis", "", "run-1")
+	s, err := scanLog(context.Background(), key, policyOf(c, &asked), auditLog(t, 300, map[int]string{297: "policy.decide", 298: "signer.sign", 299: "key.sign"}), "sluis", "main", "", "run-1")
 	if err != nil || !s.complete() {
 		t.Fatalf("scanLog = %+v, %v", s, err)
 	}
@@ -213,7 +213,7 @@ func TestAGrantThatRanOutBeforeKeySawItIsAskedForAgain(t *testing.T) {
 		}
 		return []byte(made.Format(time.RFC3339Nano)), nil
 	}}
-	s, err := scanLog(context.Background(), key, g, auditLog(t, 10, theRun), "sluis", "", "run-1")
+	s, err := scanLog(context.Background(), key, g, auditLog(t, 10, theRun), "sluis", "main", "", "run-1")
 	if err != nil || !s.complete() {
 		t.Fatalf("scanLog = %+v, %v", s, err)
 	}

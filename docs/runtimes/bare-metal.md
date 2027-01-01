@@ -229,6 +229,14 @@ In a production `Boundary`, a `KeyPlan` with recipients and a `BackupPlan` whose
 
 The keys of an installation are [pairs](/operations/pairs/) of an ML-KEM-1024 key and a P-384 key. `boards-recipients` records each board's public pair, and writes a plan only when every board of the installation has given one. The pairs of the `BackupPlan` are the operator's, in the file `backup-pairs` in the state directory, which `boards-prepare` needs from the first time on ([Boards of the harness](/operations/pairs/#boards-of-the-harness)). `SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS=1` for one `boards-prepare` makes a plan with which key@ [deletes the wraps of a pair that left the plan](/operations/pairs/#delete-the-wraps-of-a-pair-that-left-the-plan); it is never recorded. A state directory of an earlier build with P-384 keys alone is refused: make that installation new.
 
+### The audit log of each board
+
+Each board writes an audit log of its own, with a log key of its own, so each log has its own name. `boards-deploy` writes the `AuditLog` of each board into that board's config directory: the audit log's `id` is the board's node name (`uname -n`, up to its first dot, in lower case) and its `origin` is `<host>/<boundary>/sluis/audit/<id>`, for example `sluis.boards.test/dev/sluis/audit/board-1`. The writer, the indexer and the copy of the log read only their own board's document.
+
+- **A board that has a log keeps its name.** Before a deploy writes anything, it reads the `AuditLog` of every board and the logs on its disk, keeps the `id` and `origin` that it finds, and says so. A changed name would be refused by the writer, or begin another log. So an installation whose boards write a log of one name, such as `main`, keeps that name. The deploy refuses, with nothing written, when it cannot tell which name to keep: the document and the disk differ, the disk holds several logs and there is no document, or a board does not answer.
+- **A board that replaces a broken one begins a new log under a new name,** for example `board-2`, never the old one. The old log ends in its copy. Two logs of one name cannot be told apart by a witness or by an auditor. The deploy records every name it gave in `log-names` in the state directory and never gives one twice: a board with no log whose node name is recorded there gets `-2`, `-3` and so on. Keep that file with the state directory. Without it, give the replacement a host name that no board of the installation had. The same holds for a board that was reinstalled and lost its log.
+- **The verifier key of a log** is in the writer's log line `the log key`, as `verifier_key`. Keep one file for each board, `<id>.vkey`, off the boards: `sluis audit verify --key` and `store restore prepare --log-key` take it. The indexer reads `<id>.vkey` in `/etc/sluis/vkeys/<boundary>/`.
+
 ### Backups to a bucket
 
 exporter@ writes two things through blob drivers: the backup job its archives, and the [copy of the audit log](/reference/backup-archive/#the-copy-of-the-audit-log) its objects. The **folder driver** (`drivers/exporter/fs`) is the default for both. The **S3 driver** (`drivers/exporter/s3`, atoom's [S3 blob driver](https://github.com/opwerm/atoom/blob/master/blob/s3/docs/s3.md) in sluis's host) writes them to buckets. A board gets it from a deploy with `SLUIS_BOARDS_BACKUP_DRIVER=s3`; unset, a board keeps the driver it runs. The deploy installs two units of the driver, `sluis-drv-exporter-s3@.service` for the archives and `sluis-drv-exporter-s3-copy@.service` for the copy of the log, and an exporter@ unit that requires them in place of the two of the folder driver. The folder driver's unit that reads the audit log for the copy is installed and required with either. The packages ship the driver's units and not that variant of the exporter@ unit. What is in the folders is not moved.
@@ -258,7 +266,7 @@ The driver sends each object once, with `If-None-Match: *` and its SHA-256, and 
    SLUIS_BACKUP_PREFIX=node-1/
    ```
 
-3. `/etc/sluis/log-copy-s3-dev.env`, the same for the copy of the audit log:
+3. `/etc/sluis/log-copy-s3-dev.env`, the same for the copy of the audit log. **Give each board its own prefix.** Two boards in one place would write objects of the same names, and the destination keeps the first. `boards-deploy` refuses two boards with one bucket and prefix, and records each board's in `log-copy-places` in the state directory:
 
    ```sh
    SLUIS_LOG_COPY_BUCKET=example-audit-log
@@ -450,7 +458,7 @@ With three nodes the installation survives the loss of one.
 
 - **Engine:** one rqlite cluster over the boards for the boundary. Every board holds the data and the temp data is replicated too, so any board serves any request, and each board's store@ talks to the rqlite node on its own board ([0005](/decisions/0005-the-store/#engines)). A quorum is two of three; a board that is down is replaced or repaired without losing data.
 - **Peer traffic is the Raft port only.** No actor is called across nodes: a work actor asks the holders of its own node.
-- **Audit:** each board keeps its own log with its own writer and log key, and the other boards are its peer witnesses through the audit blob, so one compromised board cannot extend a log alone (planned; [audit 0009](https://github.com/truvity/audit/blob/master/docs/decisions/0009-witnesses-and-verification.md)).
+- **Audit:** each board keeps its own log, under [its own name](#the-audit-log-of-each-board), with its own writer and log key, and the other boards are its peer witnesses through the audit blob, so one compromised board cannot extend a log alone (planned; [audit 0009](https://github.com/truvity/audit/blob/master/docs/decisions/0009-witnesses-and-verification.md)).
 - **Identity:** the boundary's issuer issues workload tokens, and its key set holds one key per board card ([0022](/decisions/0022-workload-identity-and-host-enrolment/)).
 - Losing two boards of three stops writes, and sign-in with them, because grants and sign-in sessions need the store. Three boards usually share a site, a network and a power feed, so this is not a multi-site design.
 
@@ -460,7 +468,7 @@ A board that was reinstalled from a fresh operating system has to become a membe
 
 - **The SSH host keys,** so the operator's known-hosts entry no longer matches.
 - **The local rqlite data.** The other boards hold every item, but the cluster still lists the old node, so the board must come back at the same Raft address ([rqlite on the boards](#rqlite-on-the-boards)).
-- **The state directories of the units:** the software key driver's keys, the revocations that key@ has seen ([below](#the-revocations-a-board-keeps)), the unsealed audit spool and, with the `fs` blob, the board's own audit log ([One node](#one-node)).
+- **The state directories of the units:** the software key driver's keys, the revocations that key@ has seen ([below](#the-revocations-a-board-keeps)), the unsealed audit spool and, with the `fs` blob, the board's own audit log ([One node](#one-node)). The board then begins a log under [a new name](#the-audit-log-of-each-board).
 - **The encrypted credentials,** which the next deploy encrypts again.
 
 Everything on the YubiKey survives, because the card is a separate device: a board that keeps its card keeps its recipient and its keys. A board with a replaced card, or one that ran the software key, has a new recipient and needs a new `KeyPlan` published.

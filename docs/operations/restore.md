@@ -104,12 +104,18 @@ store restore prepare --boundary NAME --from DIR --identity recovery-software.ag
 An archive holds what was there when it was made. A key that was revoked later, a KV secret that was deleted later, and a passkey that [an operator removed](/reference/cli/#the-passkeys-of-a-person) later are in the audit log. Have [a copy of the log](/reference/backup-archive/#the-copy-of-the-audit-log) on your own machine and give it to [`store restore prepare`](/reference/cli/#store-restore-prepare), with or without a new node:
 
 ```
-store restore prepare --boundary NAME --from DIR --identity FILE --key-plan FILE --expect-sha384 HEX --log DIR/main --log-key main.vkey --out prepared.json
+store restore prepare --boundary NAME --from DIR --identity FILE --key-plan FILE --expect-sha384 HEX --log DIR/ID --log-key ID.vkey --out prepared.json
 ```
 
 - `--identity` is a key that opens the data keys, so the backup recovery key will do.
 - `--key-plan` is the `KeyPlan` document that was in force when the archive was made. Take it from the history of your configuration, and never from the archive or from a node that is not trusted: `prepare` opens only wraps that a node of this plan made. Leave a node out of it, in a copy, only when you know why.
-- `--log` is the folder of one log in the copy. **Its name is the log's id**, as `AuditLog` has it. `--log-key` is that log's `verifier_key`. Give both once for each log and each copy.
+- `--log` is the folder of one log in the copy. **Its name is the log's id**, as `AuditLog` has it. `--log-key` is that log's `verifier_key`. Give both once for each log and each copy. In an installation of several boards, each board has [a log of its own](/runtimes/bare-metal/#the-audit-log-of-each-board), so give every board's copy and key, also that of a board that is gone:
+
+  ```
+  --log COPY1/audit/board-1 --log-key board-1.vkey --log COPY2/audit/board-2 --log-key board-2.vkey --log COPY3/audit/board-3 --log-key board-3.vkey
+  ```
+
+  `prepare` does not know how many logs there are, so a copy that is left out goes unnoticed. Boards whose logs have one name each have a copy of their own too: give each folder, and each board's key.
 - The log must hold the fact `backup.completed` of the archive, so take the copy after that fact was filed.
 - Take the `store` program of the release that the node ran, or a later one. An older one refuses the log, and a build without a version is older than every release.
 - The list of what was written since starts 60 seconds before the archive, so a secret that was written just before it is named too, and is restored.
@@ -125,7 +131,7 @@ The recovery key opens the data keys only if the KeyPlan listed it before the no
 
 Keep these off the node while it works, beside the archive and the copy of the log:
 
-- the log's `verifier_key`;
+- the `verifier_key` of each log;
 - the `KeyPlan` that was in force when the archive was made, for `--key-plan`;
 - the `kid`s of the issuer's published key set (`jwks_uri`): step 7 needs those of the node's token keys.
 
@@ -148,7 +154,7 @@ Keep these off the node while it works, beside the archive and the copy of the l
    key@ opens the wraps of the document [only while this file is there](/reference/signed-config/#the-pair-that-made-the-wraps-of-a-restore), and removes it when it has made every wrap itself. Without the file it refuses every use of a data key. Do not remove the file by hand: `key check` says `restore not finished` until key@ has done it.
 7. **After the start**, revoke the token keys of the lost node with `sluis key revoke`, reason `lost-board`: until then the new key waits to sign, and a sign-in is refused. Then delete `restore-pair.json`.
 
-The new node starts a new audit log under the same id. Give [its copy of the log](/reference/backup-archive/#the-copy-of-the-audit-log) another, empty destination, and keep the old copy.
+The new node begins a new audit log. **Give it a new name,** an `id` and an `origin` that no log of this boundary had ([the audit log of each board](/runtimes/bare-metal/#the-audit-log-of-each-board)): two logs of one name cannot be told apart by a witness or by an auditor. Give [its copy of the log](/reference/backup-archive/#the-copy-of-the-audit-log) another, empty destination, and keep the old copy.
 
 ### Older wraps in an archive
 
