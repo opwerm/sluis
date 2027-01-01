@@ -1066,8 +1066,8 @@ fn a_recovery_key_that_no_data_key_is_wrapped_for_is_a_warning_outside_productio
     assert!(warnings(&checks).is_empty(), "{all}");
 }
 
-/// A production boundary that declares no edge is warned, whatever else the set says; one that names either edge is not, and
-/// nor is a boundary that is not production. A value that is no edge is refused.
+/// A production boundary that declares no edge is warned, whatever else the set says, and so is one that declares
+/// `cloudflare` and is not for development; a `forwarder` warns of nothing. A value that is no edge is refused.
 ///
 /// verifies: REQ-SEC-025
 #[test]
@@ -1083,7 +1083,9 @@ fn a_production_boundary_that_declares_no_edge_is_a_warning() {
     for (environment, edge, want) in [
         ("development", None, &[][..]),
         ("production", None, &warned[..]),
-        ("production", Some("cloudflare"), &[][..]),
+        ("production", Some("cloudflare"), &warned[..]),
+        ("staging", Some("cloudflare"), &warned[..]),
+        ("development", Some("cloudflare"), &[][..]),
         ("production", Some("forwarder"), &[][..]),
     ] {
         let e = env();

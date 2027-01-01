@@ -98,6 +98,14 @@ const RELAYED: [HeaderName; 7] = [
 
 pub(crate) type Reply = Response<Full<Bytes>>;
 
+/// What [`State::outside_door`] answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OutsideDoor {
+    Open,
+    NotDeclared,
+    NotForDevelopment,
+}
+
 pub(crate) struct State {
     front: Front,
     session: SessionServiceClient<sluis_kit::Transport>,
@@ -118,9 +126,15 @@ pub(crate) struct State {
 }
 
 impl State {
-    /// Whether the `Boundary` declares the edge that has a socket of its own (ADR 0061).
-    pub(crate) async fn edge_is_cloudflare(&self) -> Result<bool, Refuse> {
-        Ok(self.docs.edge().await? == "cloudflare")
+    /// Whether the `Boundary` gets a socket for the edge connector (ADR 0061): it declares `edge: cloudflare`, and it is for
+    /// development, the one environment that the socket serves for now (REQ-DEPLOY-047).
+    pub(crate) async fn outside_door(&self) -> Result<OutsideDoor, Refuse> {
+        let (edge, environment) = self.docs.edge().await?;
+        Ok(match (edge.as_str(), environment.as_str()) {
+            ("cloudflare", "development") => OutsideDoor::Open,
+            ("cloudflare", _) => OutsideDoor::NotForDevelopment,
+            _ => OutsideDoor::NotDeclared,
+        })
     }
 
     /// A connection from a uid that the socket does not admit was dropped: audit the refusal.

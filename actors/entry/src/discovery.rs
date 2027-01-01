@@ -93,15 +93,15 @@ impl Source {
         built
     }
 
-    /// `Boundary.edge` as store@ holds it now.
-    pub(crate) async fn edge(&self) -> Result<String, Refuse> {
+    /// `Boundary.edge` and `Boundary.environment` as store@ holds them now.
+    pub(crate) async fn edge(&self) -> Result<(String, String), Refuse> {
         let unavailable = Refuse::new(503, "store");
         let boundary = Store::<BoundaryKind>::new(self.store.clone()).map_err(|_| unavailable)?;
         let b = tokio::time::timeout(READ, boundary.get("", ID))
             .await
             .map_err(|_| unavailable)?
             .map_err(|_| unavailable)?;
-        Ok(b.value.edge)
+        Ok((b.value.edge, b.value.environment))
     }
 
     async fn build(&self) -> Result<Documents, Refuse> {

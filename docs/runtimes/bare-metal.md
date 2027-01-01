@@ -300,6 +300,10 @@ On a board with SELinux enforcing (Rocky 10) the deploy ends its file work with 
 
 **The firewall is the image's,** and sluis opens no port in it, also not for [`programs`](#the-port-of-programs): every other actor and driver listens on a Unix socket, and the inter-node ports are rqlite's, which is not sluis's unit. The one change sluis makes to the firewall is the table of `boards-firewall`. A future per-uid nftables egress table has to live beside firewalld's own table and beside `inet sluis_rqlite`, and must not be flushed by it.
 
+## The socket of the edge connector
+
+The edge connector's socket serves development installations for now ([REQ-DEPLOY-047](/requirements/deploy/#REQ-DEPLOY-047)). [The edge connector reaches a Unix socket](/architecture/deployment/#the-edge-connector-reaches-a-unix-socket) says what it serves.
+
 ## The port of programs
 
 `programs` serves [keys for other programs](/integrations/program-keys/) on a TCP port of its own ([0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/)). It has a package of its own, `sluis-programs`, so a board without it has no such program. **It is off until a board has the file that names the address and the certificate:** without it systemd skips both units, and no port is open. The boundary is `dev` here.

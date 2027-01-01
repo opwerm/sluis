@@ -1205,6 +1205,18 @@ async fn up_prepared(
     edge: Option<&str>,
     prepare: impl FnOnce(&Path),
 ) -> Up {
+    up_in(table, front, window, edge, false, prepare).await
+}
+
+/// [`up_prepared`] with the environment of the `Boundary`, which is set before `entry` starts.
+async fn up_in(
+    table: Table,
+    front: Front,
+    window: Duration,
+    edge: Option<&str>,
+    production: bool,
+    prepare: impl FnOnce(&Path),
+) -> Up {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     prepare(d);
@@ -1212,6 +1224,8 @@ async fn up_prepared(
     if let Some(e) = edge {
         *fake.edge.lock().unwrap() = e.to_owned();
     }
+    fake.production
+        .store(production, std::sync::atomic::Ordering::SeqCst);
     let mut stop = Vec::new();
     let sockets = Sockets {
         session: d.join("session.sock"),
@@ -1309,7 +1323,7 @@ async fn up_prepared(
     ] {
         wait_for(s).await;
     }
-    if edge == Some("cloudflare") {
+    if edge == Some("cloudflare") && !production {
         wait_for(&d.join("dev-outside.sock")).await;
     }
     Up {
@@ -7985,6 +7999,25 @@ async fn the_outside_socket_is_there_for_the_declared_edge_alone() {
     );
     let mode = std::fs::metadata(&outside).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
+}
+
+/// A `Boundary` that declares `edge: cloudflare` and is not for development gets no socket for the connector, and the first
+/// socket serves as always (REQ-DEPLOY-047).
+///
+/// verifies: REQ-SEC-056
+#[tokio::test]
+async fn outside_development_there_is_no_outside_socket() {
+    let table = me_as("harness-forwarder", 0);
+    let up = up_in(table, ID, LONG, Some("cloudflare"), true, |_| {}).await;
+    for _ in 0..300 {
+        if *up.fake.store_gets.lock().unwrap() > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(http(&up, "GET", "/jwks", &[], b"").await.status, 200);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!up.socket.with_file_name("dev-outside.sock").exists());
 }
 
 /// An identity front with the outside socket, where this process is the forwarder, or the connector while the flag is set:

@@ -16,7 +16,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::audit::Auditor;
 use crate::bundle::Bundle;
-use crate::handler::{State, handle};
+use crate::handler::{OutsideDoor, State, handle};
 use crate::routes::{Front, Socket};
 
 /// The sockets of the actors `entry` calls (PLAN.md "Socket layout"; each only where the registry's
@@ -330,8 +330,8 @@ async fn serve_inner(
     Ok(())
 }
 
-/// The socket of the edge connector, once the boundary declares `edge: cloudflare`; for any other boundary this never
-/// answers. store@ is asked until it answers, and once: a change of the field takes effect at the next start. A socket that
+/// The socket of the edge connector, once the boundary declares `edge: cloudflare` and is for development; for any other
+/// boundary this never answers. store@ is asked until it answers, and once: a change of the field takes effect at the next start. A socket that
 /// cannot be made is logged and tried again; the forwarder's socket is served meanwhile.
 async fn outside_socket(
     state: Arc<State>,
@@ -340,9 +340,16 @@ async fn outside_socket(
     gid: Option<u32>,
 ) -> UnixListener {
     loop {
-        match state.edge_is_cloudflare().await {
-            Ok(true) => break,
-            Ok(false) => return std::future::pending().await,
+        match state.outside_door().await {
+            Ok(OutsideDoor::Open) => break,
+            Ok(OutsideDoor::NotDeclared) => return std::future::pending().await,
+            Ok(OutsideDoor::NotForDevelopment) => {
+                tracing::warn!(
+                    actor = "entry",
+                    "no socket for the edge connector: it serves development installations for now (REQ-DEPLOY-047)"
+                );
+                return std::future::pending().await;
+            }
             Err(_) => {
                 tracing::warn!("the Boundary cannot be read yet: no socket for the edge connector");
                 tokio::time::sleep(EDGE_RETRY).await;
