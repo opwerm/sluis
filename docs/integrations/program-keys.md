@@ -138,6 +138,7 @@ func Wait(err error) (bool, string) {
 - **Seal with another ServiceAccount than the one that opens,** when the two are different jobs. A thief of the one then cannot do the other.
 - **Keep your old way of opening your data until a backup of sluis holds the new key.** The key is made at your first `Seal`. A restore from an older backup does not have it, and what you sealed is then lost.
 - **What was opened cannot be taken back.** When an identity was stolen, make new keys and encrypt again; to take the right away only stops the next call.
+- **Plan the connections.** One ServiceAccount has 16, so four that use all of theirs fill the 64 of one address. Every ServiceAccount of a declared cluster that shows a token for the service counts, also one that no `ProgramKeys` names. With IPv6 all nodes inside one /64 share these 64. No setting raises them. Keep one connection in each pod, and put at most 64 pods of programs behind one IPv4 address or one IPv6 /64: more go on other nodes, and with IPv6 on nodes in another /64.
 - **Let only the pods of your program reach the service.** The firewall of the board sees the node and not the pod, so the cluster has to say which pods may. Your network plugin must enforce a `NetworkPolicy`. This one, in each namespace that has no program with a key here, lets the pods reach everything but the service. List the address of every board that runs `programs`. The second block is for a cluster with IPv6:
 
   ```yaml
