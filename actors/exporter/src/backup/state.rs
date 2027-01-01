@@ -10,6 +10,9 @@
 //!   archive more.
 //!
 //! The file is replaced whole: a temporary file, synced, renamed, and the directory synced.
+//!
+//! `sluis` (`cli/sluis/evidencebackup.go`) and `deploy/boards/boards.sh` read `last` and `pending.path` too. The form is pinned
+//! by `tests/testdata/exporter/job-state.json`, which a test here and one of the CLI read.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -181,4 +184,21 @@ fn private(path: &Path) -> io::Result<File> {
         .truncate(true)
         .mode(0o600)
         .open(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `sluis` and `boards-key-check` read this file by its field names, and the Go test of the CLI reads the same test file.
+    #[test]
+    fn the_state_file_keeps_the_form_that_its_other_readers_read() {
+        let text = include_str!("../../../../tests/testdata/exporter/job-state.json");
+        let state: State = serde_json::from_str(text).expect("the test file is a state");
+        assert!(state.pending.is_some() && state.last.is_some());
+        assert_eq!(
+            serde_json::to_string(&state).expect("a state is written"),
+            text.trim_end()
+        );
+    }
 }

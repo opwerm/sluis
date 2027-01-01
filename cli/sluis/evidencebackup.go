@@ -57,7 +57,7 @@ type backupOut struct {
 }
 
 // lastBackupBegan is when the newest archive that this node records as stored and announced was begun; the zero time when it records
-// none.
+// none. The fields it reads are pinned by tests/testdata/exporter/job-state.json, which this package and exporter@ (state.rs) test.
 func (a *app) lastBackupBegan() (time.Time, error) {
 	if a.boundary == "" || !validBoundary(a.boundary) {
 		return time.Time{}, errors.New("no boundary is named, so the state of exporter@ is not found: name it with --boundary")
