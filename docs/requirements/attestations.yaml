@@ -159,12 +159,12 @@ attestations:
     by: o.tsarev@truvity.com
     on: "2026-11-09"
     agent_run: true
-    checked: "On three boards at main f5133a469 the request that sluis key request wrote for the slot 9c key, read with openssl on the workstation (one request, from one board), carried critical name constraints that permit the DNS name and URI host of the boundary's trust domain and nothing else; the Boundary kind declares no names yet, so they came from the flags."
+    checked: "On three boards at main f5133a469 the request that sluis key request wrote for the slot 9c key, read with openssl on the workstation (one request, from one board), carried critical name constraints that permit the DNS name and URI host of the boundary's trust domain and nothing else; the Boundary kind declares no names yet, so they came from the flags. Old form, with a URI limit."
   - req: REQ-PKI-046
     by: o.tsarev@truvity.com
     on: "2026-11-09"
     agent_run: true
-    checked: "On three boards at main f5133a469 the request that sluis key request wrote with no IP range declared, read with openssl on the workstation (one request, from one board), excluded 0.0.0.0/0 and ::/0 in its critical name constraints; a request with a declared range was not made."
+    checked: "On three boards at main f5133a469 the request that sluis key request wrote with no IP range declared, read with openssl on the workstation (one request, from one board), excluded 0.0.0.0/0 and ::/0 in its critical name constraints; a request with a declared range was not made. Old form, with a URI limit."
   - req: REQ-KEYS-246
     by: o.tsarev@truvity.com
     on: "2026-11-09"

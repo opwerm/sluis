@@ -644,7 +644,7 @@ requirements:
   - id: REQ-PKI-044
     area: PKI
     statement: "The certificate authority actor MUST refuse to issue a leaf certificate with a DNS or IP name outside its intermediate's constraints, or a URI name outside the boundary's trust domain."
-    rationale: "A mistake is a refusal at the issuer, not a certificate that verifiers reject later (ADR 0023)."
+    rationale: "A mistake is refused at the issuer, which for a URI name, and for an IP address under no IP limit, is the only stop, because no verifier rejects it later (ADR 0023)."
     level: MUST
     source: design-decision
     status: planned
@@ -671,7 +671,7 @@ requirements:
     tests: [actors/key/internal/keyd/handoff_test.go, cli/sluis/keyhandoff_test.go, kits/go/handoff/info_test.go, kits/go/handoff/request_test.go]
     verification:
       - {kind: integration-test, ref: "key request and key@ tests: critical DNS names from the flags and no URI limit; a URI limit is refused. The Boundary kind declares no names yet"}
-      - {kind: manual, ref: "on a board with a card: the request that key request wrote, read with a real X.509 parser. Run 2026-11-09"}
+      - {kind: manual, ref: "on a board with a card: the request that key request wrote, read with a real X.509 parser. Run 2026-11-09, on the old form of the request, which also had a URI limit"}
   - id: REQ-PKI-046
     area: PKI
     statement: "An intermediate request MUST exclude every IP address when no leaf of the intermediate needs one, and otherwise carry no IP constraint."
@@ -687,7 +687,7 @@ requirements:
     tests: [actors/key/internal/keyd/handoff_test.go, cli/sluis/keyhandoff_test.go, kits/go/handoff/info_test.go, kits/go/handoff/request_test.go]
     verification:
       - {kind: integration-test, ref: "key request excludes all IP addresses, with --leaf-needs-ip sets no IP limit; key@ refuses a permitted range and one excluded family"}
-      - {kind: manual, ref: "on a board with a card: the request that key request wrote, read with a real X.509 parser. Run 2026-11-09"}
+      - {kind: manual, ref: "on a board with a card: the request that key request wrote, read with a real X.509 parser. Run 2026-11-09, on the old form of the request, which also had a URI limit"}
   - id: REQ-PKI-047
     area: PKI
     statement: "The certificate authority actor MUST refuse a leaf lifetime above its profile's maximum."
@@ -804,7 +804,7 @@ requirements:
   - id: REQ-PKI-053
     area: PKI
     statement: "On a declared compromise of an intermediate key, ca MUST remove its certificate from the trust bundle that it renders, without waiting for any action of the root custodian."
-    rationale: "The trust bundle is the control that hosts apply, on the assumption that the sync replaces the anchors with the bundle (ADR 0041)."
+    rationale: "The bundle stops spreading the certificate at once, which alone stops no verifier because hosts anchor the roots, so the second root answers the theft (ADR 0023)."
     level: MUST
     source: design-decision
     status: planned
@@ -814,7 +814,7 @@ requirements:
     standards: []
     features: ["design"]
     verification:
-      - {kind: integration-test, ref: "declare an intermediate: the next trust bundle lacks its certificate, and a sync removes the anchor"}
+      - {kind: integration-test, ref: "declare an intermediate: the next trust bundle lacks its certificate"}
   - id: REQ-PKI-057
     area: PKI
     statement: "A key set MUST carry no x5c member for any key unless the installation's Boundary turns the token certificate on."
@@ -993,4 +993,5 @@ requirements:
     standards: []
     features: ["design"]
     verification:
-      - {kind: integration-test, ref: "a trust file with one root only: an intermediate is not certified for the installation"}
+      - {kind: manual, ref: "ceremony check: before an intermediate is certified, the person at the ceremony sees both roots in every trust file"}
+    manual_reason: "The trust files of an installation and the signing are a human procedure; no program of sluis refuses it."
