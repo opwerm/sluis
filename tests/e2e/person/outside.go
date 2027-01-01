@@ -335,14 +335,15 @@ func outsideClientLimit(ctx context.Context, cfg *config, bound string, away, ho
 	}
 	// The new limit is in force once store@ has read the document and entry has read the limits again.
 	status := 0
-	for range 60 {
+	// Slower than the share of one source in the calls that go on to an actor, so that a refusal here is the client's limit.
+	for range 30 {
 		if status, err = away.unknownToken(ctx); err != nil {
 			return err
 		}
 		if status == http.StatusTooManyRequests {
 			break
 		}
-		time.Sleep(500 * time.Millisecond)
+		time.Sleep(1200 * time.Millisecond)
 	}
 	if status != http.StatusTooManyRequests {
 		return fmt.Errorf("the client was not refused outside within the lowered limit, the last answer was %d", status)

@@ -339,6 +339,7 @@ type TokenRequest struct {
 	ClientAssertionType string                 `protobuf:"bytes,11,opt,name=client_assertion_type,json=clientAssertionType,proto3" json:"client_assertion_type,omitempty"` // private_key_jwt (RFC 7523 section 2.2)
 	ClientAssertion     string                 `protobuf:"bytes,12,opt,name=client_assertion,json=clientAssertion,proto3" json:"client_assertion,omitempty"`               // private_key_jwt: the signed assertion
 	Resource            []string               `protobuf:"bytes,13,rep,name=resource,proto3" json:"resource,omitempty"`                                                    // every value of the resource parameter, for authorization_code and refresh_token (RFC 8707)
+	Outside             bool                   `protobuf:"varint,14,opt,name=outside,proto3" json:"outside,omitempty"`                                                     // set by entry, never read from the request (AuthorizeRequest.outside)
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -462,6 +463,13 @@ func (x *TokenRequest) GetResource() []string {
 		return x.Resource
 	}
 	return nil
+}
+
+func (x *TokenRequest) GetOutside() bool {
+	if x != nil {
+		return x.Outside
+	}
+	return false
 }
 
 // DeviceAuthorizationRequest is the device authorization request (RFC 8628 section 3.1). The client authenticates as at the
@@ -4089,7 +4097,7 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\x03iss\x18\x05 \x01(\tR\x03iss\x12\x16\n" +
 	"\x06cookie\x18\x06 \x01(\tR\x06cookie\x12%\n" +
 	"\x0esession_cookie\x18\a \x01(\tR\rsessionCookie\x12\x18\n" +
-	"\aoutside\x18\b \x01(\bR\aoutside\"\xc8\x03\n" +
+	"\aoutside\x18\b \x01(\bR\aoutside\"\xe2\x03\n" +
 	"\fTokenRequest\x12\x1d\n" +
 	"\n" +
 	"grant_type\x18\x01 \x01(\tR\tgrantType\x12\x12\n" +
@@ -4106,7 +4114,8 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"deviceCode\x122\n" +
 	"\x15client_assertion_type\x18\v \x01(\tR\x13clientAssertionType\x12)\n" +
 	"\x10client_assertion\x18\f \x01(\tR\x0fclientAssertion\x12\x1a\n" +
-	"\bresource\x18\r \x03(\tR\bresource\"\xce\x02\n" +
+	"\bresource\x18\r \x03(\tR\bresource\x12\x18\n" +
+	"\aoutside\x18\x0e \x01(\bR\aoutside\"\xce\x02\n" +
 	"\x1aDeviceAuthorizationRequest\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x14\n" +
 	"\x05scope\x18\x02 \x01(\tR\x05scope\x12#\n" +
