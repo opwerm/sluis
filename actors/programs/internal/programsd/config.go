@@ -110,7 +110,7 @@ func (c *Config) readTrust(ctx context.Context) (*trusted, error) {
 		return nil, err
 	}
 	// The boundary may have changed since the start (Run).
-	if err := mayListen(b); err != nil {
+	if err := mayServe(b); err != nil {
 		return nil, err
 	}
 	if b.GetTrustDomain() == "" {

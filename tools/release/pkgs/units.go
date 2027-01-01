@@ -12,12 +12,13 @@ import (
 )
 
 // The units, users and directories of a package. tools/gen/units writes them for the boundary `dev` into deploy/boards/units (the
-// boards' deploy puts the same files on a board): one template unit per service, which is the same file for every boundary, and for
-// each package its sysusers.d and tmpfiles.d file, named after it, with the pinned uids of the boundary `dev`. A package of the
-// release ships the units of the executables it holds, its own sysusers.d and tmpfiles.d file, and five maintainer scripts' worth
-// of logic (below). The files of the boundary stay static in the first alphas: the generator makes no other boundary yet, and
-// `sluis node apply` (later work) will render them for the boundary an installation names. A package writes nothing of /etc/sluis
-// (the uid plan, uids-<boundary>.env, and the bootstrap file are installation data) and nothing of /var/lib/sluis-state.
+// boards' deploy puts the same files on a board): one template unit per service and one for the port of `programs`, the same file
+// for every boundary, and for each package its sysusers.d and tmpfiles.d file, named after it, with the pinned uids of the boundary
+// `dev`. A package of the release ships the units of the executables it holds, its own sysusers.d and tmpfiles.d file, and five
+// maintainer scripts' worth of logic (below). The files of the boundary stay static in the first alphas: the generator makes no
+// other boundary yet, and `sluis node apply` (later work) will render them for the boundary an installation names. A package writes
+// nothing of /etc/sluis (the uid plan, uids-<boundary>.env, and the bootstrap file are installation data) and nothing of
+// /var/lib/sluis-state.
 
 // UnitsDir is where the generator writes the files a package ships.
 const UnitsDir = "deploy/boards/units"
@@ -134,12 +135,20 @@ func AttachUnits(specs []Spec, dir string) error {
 // package may name a user that package has not made yet, and the install of the first failed on it in the spike. Without a systemd
 // that runs (a container image, a chroot), the tools of systemd that need it are not called. Removal stops the package's instances
 // (never on an upgrade) and leaves /etc/sluis, /var/lib/sluis-state and every user, as D7 says.
+//
+// A socket unit is a port that systemd holds. An upgrade leaves it open: its service restarts, and what connects meanwhile waits.
+// Removal stops it before the services, so that no connection starts one again.
 func UnitScripts(pkg string, units []string, sysusers, tmpfiles bool) map[string]string {
-	var globs []string
+	var services, sockets []string
 	for _, u := range units {
-		globs = append(globs, "'"+strings.Replace(u, "@.service", "@*.service", 1)+"'")
+		glob := "'" + strings.Replace(u, "@.", "@*.", 1) + "'"
+		if strings.HasSuffix(u, ".socket") {
+			sockets = append(sockets, glob)
+		} else {
+			services = append(services, glob)
+		}
 	}
-	list := strings.Join(globs, " ")
+	list, all := strings.Join(services, " "), strings.Join(append(sockets, services...), " ")
 	var post strings.Builder
 	post.WriteString("#!/bin/sh\nset -e\n")
 	if sysusers {
@@ -149,7 +158,7 @@ func UnitScripts(pkg string, units []string, sysusers, tmpfiles bool) map[string
 		post.WriteString("systemd-tmpfiles --create " + tmpfilesDir + pkg + ".conf\n")
 	}
 	post.WriteString("if [ -d /run/systemd/system ]; then\n    systemctl daemon-reload\n    case \"$1\" in\n    configure | 2)\n        systemctl try-restart " + list + " || true\n        ;;\n    esac\nfi\nexit 0\n")
-	pre := "#!/bin/sh\nset -e\nif [ -d /run/systemd/system ]; then\n    case \"$1\" in\n    remove | 0)\n        systemctl stop " + list + " || true\n        ;;\n    esac\nfi\nexit 0\n"
+	pre := "#!/bin/sh\nset -e\nif [ -d /run/systemd/system ]; then\n    case \"$1\" in\n    remove | 0)\n        systemctl stop " + all + " || true\n        ;;\n    esac\nfi\nexit 0\n"
 	postrm := "#!/bin/sh\nset -e\nif [ -d /run/systemd/system ]; then\n    systemctl daemon-reload\nfi\nexit 0\n"
 	return map[string]string{"postinst": post.String(), "prerm": pre, "postrm": postrm}
 }

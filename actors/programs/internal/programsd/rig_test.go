@@ -40,7 +40,7 @@ func newRig(t *testing.T, node string) *env {
 	at := func(p string) string { return filepath.Join(dir, p) }
 	e.wire(at("s/programs.sock"), at("policy-programs.sock"), at("k"+node+"/programs/key.sock"), at("programs-emit.sock"))
 	_, e.listen.CertFile, e.listen.KeyFile = certificate(t, e.dir, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
-	e.listen.Address = "127.0.0.1:0"
+	e.listen.Address, e.listen.OpenPort = "127.0.0.1:0", true
 	if bad := e.server.Check(t.Context(), e.listen); len(bad) != 0 {
 		t.Fatalf("the check says %v", bad)
 	}

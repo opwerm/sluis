@@ -40,7 +40,7 @@ allowed_path() {
 	"$cli_dest") return 0 ;;
 	"$bin_dir"/cli/*) return 0 ;; # for undeploy only: a manifest of the first form of this layout (the CLI below the install directory)
 	"$legacy_bin_dir"/actors/* | "$legacy_bin_dir"/drivers/* | "$legacy_bin_dir"/cli/*) return 0 ;; # an earlier deploy's, to be removed
-	/etc/systemd/system/sluis-*@.service) return 0 ;;
+	/etc/systemd/system/sluis-*@.service | /etc/systemd/system/sluis-*@.socket) return 0 ;;
 	"$uids_file") return 0 ;;
 	/etc/sysusers.d/sluis-*-"$boundary".conf | /etc/tmpfiles.d/sluis-*-"$boundary".conf) return 0 ;;
 	/etc/sluis/config/"$boundary"/*.jws | /etc/sluis/bootstrap.d/"$boundary".yaml | /etc/sluis/rqlite-"$boundary".env) return 0 ;;
@@ -467,6 +467,9 @@ status)
 	if [ -n "$failed" ]; then
 		echo "failed: $failed"
 		rc=1
+	fi
+	if [ "$(systemctl is-active "sluis-programs@$boundary.socket" 2>/dev/null)" = active ]; then
+		programs_port_ok "sluis-programs@$boundary.socket" || rc=1
 	fi
 	# The lock of the card, from the card driver itself (board_lock_state, remote-lib.sh), one line for boards.sh to read. A locked
 	# board is not a failure of status; a card board whose lock cannot be read is: nobody has looked.

@@ -300,7 +300,7 @@ var (
 	controlWords = map[string]bool{"if": true, "then": true, "elif": true, "else": true, "fi": true, "case": true, "esac": true, "!": true}
 	setFlags     = regexp.MustCompile(`^[-+][a-z]+$`)
 	exitStatus   = regexp.MustCompile(`^[0-9]*$`)
-	unitName     = regexp.MustCompile(`^sluis[A-Za-z0-9_.@*-]*\.service$`)
+	unitName     = regexp.MustCompile(`^sluis[A-Za-z0-9_.@*-]*\.(service|socket)$`)
 	sysusersFile = regexp.MustCompile(`^/usr/lib/sysusers\.d/[A-Za-z0-9_.-]+\.conf$`)
 	tmpfilesFile = regexp.MustCompile(`^/usr/lib/tmpfiles\.d/[A-Za-z0-9_.-]+\.conf$`)
 	casePattern  = regexp.MustCompile(`^\s*\(?\s*[^\s()=;|&<>]+(?:\s*\|\s*[^\s()=;|&<>]+)*\s*\)`)

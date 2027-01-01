@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -135,7 +136,7 @@ func TestHardeningAndNetwork(t *testing.T) {
 		}
 		body := files["sluis-"+a.Name+"@.service"]
 		noNet := strings.Contains(body, "\nPrivateNetwork=yes\n")
-		if noNet != (len(a.Egress) == 0 && a.Name != listens) {
+		if noNet != (len(a.Egress) == 0) {
 			t.Errorf("%s: egress %v but PrivateNetwork=%t", a.Name, a.Egress, noNet)
 		}
 		if noNet && !strings.Contains(body, "\nRestrictAddressFamilies=AF_UNIX\n") {
@@ -162,13 +163,10 @@ var (
 	execStart      = regexp.MustCompile(`(?m)^ExecStart=(\S+)`)
 )
 
-// listens is the one actor that binds a TCP port itself, until systemd hands the port over (ADR 0110). It has no egress, and a
-// network all the same.
-const listens = "programs"
-
 // No unit of a board may bind a TCP or UDP port: SocketBindDeny=any is in every actor and every driver unit, and it
 // leaves the Unix sockets and the connections out (the address families) alone. A port scan of a board needs a board;
-// this holds the directive that makes the scan come out empty.
+// this holds the directive that makes the scan come out empty. The port of programs is bound by systemd, and its unit has no
+// exception.
 //
 // verifies: REQ-ISO-095
 func TestNoUnitMayBindAPort(t *testing.T) {
@@ -182,12 +180,7 @@ func TestNoUnitMayBindAPort(t *testing.T) {
 			t.Errorf("%s lacks SocketBindDeny=any", name)
 		}
 		// Only the directive for TCP and UDP binds is claimed: a unit with egress still has the inet families to connect out.
-		allows := regexp.MustCompile(`(?m)^SocketBindAllow=.*$`).FindAllString(body, -1)
-		if name == "sluis-"+listens+"@.service" {
-			if !slices.Equal(allows, []string{"SocketBindAllow=tcp"}) {
-				t.Errorf("%s allows %q, want TCP alone", name, allows)
-			}
-		} else if len(allows) != 0 {
+		if strings.Contains(body, "\nSocketBindAllow=") {
 			t.Errorf("%s allows a bind", name)
 		}
 	}
@@ -521,9 +514,17 @@ func TestIndex(t *testing.T) {
 			t.Errorf("uid %s is the user %s and %s", r[5], other, r[4])
 		}
 		uids[r[5]] = r[4]
-		if !strings.HasSuffix(r[1], "@.service") || !strings.HasPrefix(r[0], strings.TrimSuffix(r[1], "@.service")+"@") {
+		suffix := "@.service"
+		if r[2] == "socket" {
+			suffix = "@.socket"
+		}
+		if !strings.HasSuffix(r[1], suffix) || r[0] != strings.TrimSuffix(r[1], suffix)+strings.Replace(suffix, "@", "@dev", 1) {
 			t.Errorf("row %v: instance and template disagree", r)
 		}
+	}
+	// The deploy stops in the reverse order: the port before the service, so that no connection starts it again.
+	if pos("sluis-programs@dev.socket") != pos("sluis-programs@dev.service")+1 {
+		t.Error("the port of programs is not the row after its service")
 	}
 }
 
@@ -1322,6 +1323,55 @@ func TestTheConfigDirectoryIsReadOnlyToKeyAndTheCardDriverAndWrittenByNoUnit(t *
 	}
 }
 
+// The port of programs is opened by systemd and by nothing else: one socket unit, on an address that no other host reaches until the
+// operator gives one, on the same condition as the service. The service requires it, so a stop of the port stops the service, and
+// it has no network of its own.
+//
+// verifies: REQ-KEYS-328, REQ-KEYS-375, REQ-KEYS-376
+func TestSystemdOpensThePortOfPrograms(t *testing.T) {
+	files := generate(t)
+	var sockets []string
+	for name := range files {
+		if strings.HasSuffix(name, ".socket") {
+			sockets = append(sockets, name)
+		}
+	}
+	if !slices.Equal(sockets, []string{"sluis-programs@.socket"}) {
+		t.Errorf("the socket units are %v", sockets)
+	}
+	body := files["sluis-programs@.socket"]
+	want := map[string][]string{
+		"ListenStream":       {"127.0.0.1:8443"},
+		"FileDescriptorName": {"programs"}, // portName of actors/programs
+		"FreeBind":           {"yes"},
+		"Backlog":            {"128"}, // connectionsInAll of actors/programs
+		"IPAddressDeny":      {"any"}, // and nothing is allowed: neither loopback nor an address of the board
+	}
+	if got := directives(section(body, "Socket")); !maps.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("the port is %v, want %v", got, want)
+	}
+	if got := directives(section(body, "Unit"))["ConditionPathExists"]; !slices.Equal(got, []string{programsFile}) {
+		t.Errorf("the port has the condition %v", got)
+	}
+	if got := directives(section(body, "Install"))["WantedBy"]; !slices.Equal(got, []string{"sockets.target"}) {
+		t.Errorf("the port is wanted by %v", got)
+	}
+	service := files["sluis-programs@.service"]
+	for _, key := range []string{"Requires", "After"} {
+		if got := directives(section(service, "Unit"))[key]; !slices.Equal(got, []string{"sluis-programs@%i.socket"}) {
+			t.Errorf("the service has %s=%v", key, got)
+		}
+	}
+	for _, w := range []string{"\nPrivateNetwork=yes\n", "\nRestrictAddressFamilies=AF_UNIX\n", "\nIPAddressDeny=any\n", "\nSocketBindDeny=any\n"} {
+		if !strings.Contains(service, w) {
+			t.Errorf("the service lacks %q", w)
+		}
+	}
+	if strings.Contains(service, "--open-port") {
+		t.Error("the service opens a port itself")
+	}
+}
+
 // programs opens a port, so its unit is one that does nothing on a board that did not ask for it: without the file of the address
 // and the certificate it is skipped, and it neither fails nor restarts. The file gives values and no command line: each is one
 // argument whatever it holds. The process hardens its memory, and it is the last thing its command line says.
@@ -1346,7 +1396,7 @@ func TestProgramsStartsOnlyWhereItIsConfigured(t *testing.T) {
 	if strings.Contains(body, "EnvironmentFile=-") {
 		t.Error("a missing file is not an error of the unit")
 	}
-	for _, w := range []string{"Credential", "sluis-exchange", "sluis-session", "sluis-entry", "Requires="} {
+	for _, w := range []string{"Credential", "sluis-exchange", "sluis-session", "sluis-entry"} {
 		if strings.Contains(body, w) {
 			t.Errorf("the unit has %q", w)
 		}

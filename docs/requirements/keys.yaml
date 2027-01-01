@@ -4539,8 +4539,8 @@ requirements:
       - {kind: integration-test, ref: "the header of the refusal of the eleventh call at once and of the sixty-first in a minute, over the wire"}
   - id: REQ-KEYS-327
     area: KEYS
-    statement: "`programs` MUST NOT serve a boundary whose environment is not `development` while its unit has a network of its own."
-    rationale: "A flaw in it could then send an opened key to anybody, so no real key may be behind it before systemd hands the port over (ADR 0110)."
+    statement: "`programs` MUST NOT serve a boundary whose environment is not `development` before the gate of REQ-DEPLOY-047 is passed."
+    rationale: "The boards are a test installation, so no real key may be behind the port, however it was opened (ADR 0110)."
     level: MUST
     source: design-decision
     status: done
@@ -4551,10 +4551,10 @@ requirements:
     issues: [2117]
     tests: [actors/programs/internal/programsd/server_test.go, actors/programs/internal/programsd/token_test.go]
     verification:
-      - {kind: integration-test, ref: "the start ends with a message that says why; a boundary that changes while it runs is no longer served"}
+      - {kind: integration-test, ref: "with the port of systemd and with one of its own the start ends with a message that says why; a boundary that changes while it runs is no longer served"}
   - id: REQ-KEYS-328
     area: KEYS
-    statement: "The unit of `programs` MUST NOT start on a board that gives it no address and no certificate."
+    statement: "The unit of `programs` and that of its port MUST NOT start on a board that gives them no address and no certificate."
     rationale: "A board that keeps no key for a program opens no port (ADR 0110)."
     level: MUST
     source: design-decision
@@ -4566,7 +4566,7 @@ requirements:
     issues: [2117]
     tests: [actors/programs/main_test.go, tools/gen/units/units_test.go]
     verification:
-      - {kind: integration-test, ref: "the generated unit has the condition on the file of the address and the certificate; the program refuses to start without any one of the three"}
+      - {kind: integration-test, ref: "both generated units have the condition on the file of the address and the certificate, and the install tier sees no open port without it; the program refuses to start without any one of the three"}
   - id: REQ-KEYS-329
     area: KEYS
     statement: "`programs` MUST NOT write a value, a token or a part of an address into a record, a log line or an error."
@@ -5195,6 +5195,117 @@ requirements:
       - actors/store/src/config/rules.rs
     verification:
       - {kind: test-vectors, ref: "tests/testdata/signed-config/plan-pair-cases.json: 4294901759 is accepted, 4294901760 and 4294967295 are refused, by both judges with the same words"}
+  - id: REQ-KEYS-371
+    area: KEYS
+    statement: "`programs` MUST take from systemd exactly one listening TCP socket, on the address that its operator configured, and refuse everything else."
+    rationale: "What is wrong here is a mistake in a unit, and a service on another address than the operator thinks is worse than none (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    tests: [actors/programs/internal/programsd/port_linux_test.go]
+    verification:
+      - {kind: integration-test, ref: "none, two, another name or process, a file, a Unix or UDP socket, one that does not listen and another address are each refused with the reason"}
+      - {kind: integration-test, ref: "0.0.0.0 and [::] are refused by name; a child process that gets the right port serves over it"}
+  - id: REQ-KEYS-372
+    area: KEYS
+    statement: "`programs` MUST give a place for accepted calls to at most 64 connections of one address and 128 in all, and close a connection that finds none."
+    rationale: "So that one address does not take all places (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    tests: [actors/programs/internal/programsd/connections_test.go]
+    verification:
+      - {kind: integration-test, ref: "the 65th connection of one address and the 129th of all are closed at their accepted call; a place comes back once"}
+      - {kind: integration-test, ref: "over the real listener: the connection after the last place of one address is not served, and one with a place goes on"}
+  - id: REQ-KEYS-373
+    area: KEYS
+    statement: "`programs` MUST NOT open its port itself unless a flag says so, and not beside a port that systemd handed over."
+    rationale: "Tests and an installation without systemd need it, and a board must not get there by a mistake (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    tests: [actors/programs/main_test.go, actors/programs/internal/programsd/port_linux_test.go]
+    verification:
+      - {kind: integration-test, ref: "without the flag and without systemd the start ends with a message that names the socket unit; with the flag and a port of systemd it ends too"}
+  - id: REQ-KEYS-374
+    area: KEYS
+    statement: "`programs` MUST use a renewed certificate without a restart."
+    rationale: "A certificate is renewed often, and a renewal that needs a person is forgotten once."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    tests: [actors/programs/internal/programsd/port_linux_test.go]
+    verification:
+      - {kind: integration-test, ref: "both files are replaced while it serves; a new connection sees the new certificate"}
+  - id: REQ-KEYS-375
+    area: KEYS
+    statement: "On a board `programs` MUST run without a network of its own, on a port that systemd opened."
+    rationale: "A flaw in the program that reads what programs send can then open no connection of its own (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    tests: [tools/gen/units/units_test.go, tools/release/pkgs/units_test.go, actors/programs/internal/programsd/port_linux_test.go]
+    verification:
+      - {kind: integration-test, ref: "the generated units and the scripts of the package; the program does not start when it can open an Internet socket"}
+      - {kind: integration-test, ref: "the install tier, on each system: a process in the unit answers over the port and can open no Internet socket"}
+      - {kind: integration-test, ref: "the install tier: every caller is answered while the service restarts; a stop of the port and the removal of the package close it"}
+  - id: REQ-KEYS-376
+    area: KEYS
+    statement: "The port of `programs` MUST exchange packets only with the hosts that the operator names, and with nobody, not even the board itself, until then."
+    rationale: "A process that may open no socket can still connect one that it was given to another address, such as a service that the board keeps on loopback, and the list of the socket unit holds for that one too (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    tests: [tools/gen/units/units_test.go]
+    verification:
+      - {kind: integration-test, ref: "the generated socket unit; in the install tier, with the drop-in of the guide, a process in the unit turns a given connection to 127.0.0.1 and to the address of the port, and reaches neither"}
+      - {kind: integration-test, ref: "prereq-test.sh: boards-status fails for a list that is empty or has loopback, every address or one of the board, for an address that no interface has, and when nothing filters"}
+  - id: REQ-KEYS-377
+    area: KEYS
+    statement: "`programs` MUST close a connection without an accepted token after 10 seconds at most."
+    rationale: "So that strangers do not take all places (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    tests: [actors/programs/internal/programsd/connections_test.go, actors/programs/internal/programsd/listen_test.go]
+    verification:
+      - {kind: integration-test, ref: "a connection on which nothing is said is closed after 10 seconds"}
+      - {kind: integration-test, ref: "the listener gives 32 connections without an accepted call a place at once, each for 10 seconds"}
   - id: REQ-KEYS-378
     area: KEYS
     statement: "key@ MUST seal under the newest generation of every data key that seals."
