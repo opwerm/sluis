@@ -69,7 +69,7 @@ Two kinds of answer look alike and are not: one says *not now*, the other says *
 | `unimplemented` | `unimplemented` | sluis does not serve this call | Stop |
 
 - **To wait is to try again after a second, then after two, four and so on, up to a minute, without end.** A lost connection and `deadline_exceeded` are *not now* as well.
-- **Keep one connection and use it again.** A connection without an accepted token has 10 seconds.
+- **Keep one connection and use it again.** A connection without an accepted token has 10 seconds, and one ServiceAccount has 16 connections at most, all its pods together.
 - **Any word that you do not know follows its code.** New words may be added.
 - **A refusal does not say why in full.** `rule` is the same for a key that does not exist and for one that is not yours, so that nobody can try out names. The operator reads the cause in the audit log.
 - **Every use of a key is recorded** with your ServiceAccount, the pod, the names of the keys and the time, and never with the value or its address. If the record cannot be written, you get no value.
@@ -138,7 +138,7 @@ func Wait(err error) (bool, string) {
 - **Seal with another ServiceAccount than the one that opens,** when the two are different jobs. A thief of the one then cannot do the other.
 - **Keep your old way of opening your data until a backup of sluis holds the new key.** The key is made at your first `Seal`. A restore from an older backup does not have it, and what you sealed is then lost.
 - **What was opened cannot be taken back.** When an identity was stolen, make new keys and encrypt again; to take the right away only stops the next call.
-- **Let only the pods of your program reach the service.** The firewall of the board sees the node and not the pod, so any pod of that node could otherwise open connections and take the places of yours. Your network plugin must enforce a `NetworkPolicy`. This one, in each namespace that has no program with a key here, lets the pods reach everything but the service. List the address of every board that runs `programs`. The second block is for a cluster with IPv6:
+- **Let only the pods of your program reach the service.** The firewall of the board sees the node and not the pod, so the cluster has to say which pods may. Your network plugin must enforce a `NetworkPolicy`. This one, in each namespace that has no program with a key here, lets the pods reach everything but the service. List the address of every board that runs `programs`. The second block is for a cluster with IPv6:
 
   ```yaml
   apiVersion: networking.k8s.io/v1
@@ -158,3 +158,5 @@ func Wait(err error) (bool, string) {
               except: [2001:db8::11/128, 2001:db8::12/128]
           - namespaceSelector: {}
   ```
+
+  A `NetworkPolicy` does not cover pods on the host network, and some network plugins do not match the address of a node with `ipBlock`. So test it: from a pod that it keeps out, the command of step 8 of [the port of programs](/runtimes/bare-metal/#the-port-of-programs) must not print the certificate.

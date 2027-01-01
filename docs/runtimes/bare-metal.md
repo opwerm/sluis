@@ -295,7 +295,7 @@ On a board with SELinux enforcing (Rocky 10) the deploy ends its file work with 
    ```
 
 4. **Open the port in the firewall for the hosts of the programs only.** sluis does not change the firewall. The firewall sees the node of a cluster and not the pod, so also let a `NetworkPolicy` in the cluster admit only the pods of the programs to this address ([Keys for a program](/integrations/program-keys/#what-to-plan-for)).
-5. **Give the port its address and its callers,** in `/etc/systemd/system/sluis-programs@dev.socket.d/listen.conf`. The address is the one of this board on the network of the programs; `0.0.0.0` and `[::]` are refused. The empty line takes the address of the package away, which is `127.0.0.1:8443`. `IPAddressAllow=` names the hosts of step 4 once more, as addresses or networks. **Neither loopback nor an address of the board belongs in it:** a taken-over `programs` could then reach every service that the board keeps to itself.
+5. **Give the port its address and its callers,** in `/etc/systemd/system/sluis-programs@dev.socket.d/listen.conf`. The address is the one of this board on the network of the programs; `0.0.0.0` and `[::]` are refused. The empty line takes the address of the package away, which is `127.0.0.1:8443`. `IPAddressAllow=` names the hosts of step 4 once more, as addresses or networks. **Neither loopback, an address of the board nor an address of another board belongs in it:** a taken-over `programs` could then reach services that the boards keep to themselves.
 
    ```ini
    [Socket]
@@ -331,14 +331,14 @@ On a board with SELinux enforcing (Rocky 10) the deploy ends its file work with 
    timeout 3 bash -c '</dev/tcp/192.0.2.11/8443'; [ $? = 124 ] && echo filtered || echo 'NOT filtered'
    ```
 
-   `NOT filtered` means that a network of the list has an address of the board in it, that the kernel or systemd does not filter packets for a unit, or that nothing listens on this address. On the test boards `boards-status` looks at the address, the list and the filter by itself.
+   `NOT filtered` means that a network of the list has an address of the board in it, that the kernel or systemd does not filter packets for a unit, that a firewall of the board refuses the connection, or that nothing listens on this address. No address of another board belongs in the list either; this test does not show that. On the test boards `boards-status` looks at the address, the list and the filter by itself.
 
 - **The address is an IP address with a port.** `programs` has no network, so it can look up no name. An IPv6 address has brackets, `[2001:db8::11]:8443`. An address with an interface (`%eth0`) is not taken. The board may get the address later: the port opens without it, so a mistyped address shows only in step 8.
 - **A host that `IPAddressAllow=` does not name gets no answer,** and its connection runs into a timeout. A port without the line answers nobody. The list works in both directions. So it also keeps a taken-over `programs` from using a connection that it was given to reach another host. **Keep it as short as the firewall rule.**
 - **It starts without the internet and without sign-in.** It needs store@, `policy`, key@ and the audit writer. A program gets `unavailable` until they are ready, and until the board has its PIN.
 - **A start that fails is tried again without end.** The journal says why: a port that is not the one of the file, or a certificate that is not valid yet because the clock is wrong. Connections wait meanwhile.
 - **A restart or an update of the service leaves the port open.** Who connects meanwhile waits and is then answered. A changed address or list needs `systemctl daemon-reload` and `systemctl restart sluis-programs@dev.socket sluis-programs@dev.service`.
-- **One address may have 64 connections with an accepted call, and all together 128.** One more is closed at its first accepted call, and the journal says so. The pods of a node often share its address: a program needs one connection.
+- **One ServiceAccount may have 16 connections with an accepted call, one address 64, and all together 128.** An IPv6 address counts with its /64. One more is closed at its first accepted call. The journal says so, and the audit log has it under `program.deny`, one a minute for a ServiceAccount. The pods of a node often share its address: a program needs one connection.
 - **A connection without an accepted token has 10 seconds.** One that is used stays open.
 - **To take a right away,** change `ProgramKeys`; the next call is refused. A cluster key that leaves `ProgramTrust` is refused after 5 seconds at most.
 - **To turn it off,** run `systemctl disable --now sluis-programs@dev.socket sluis-programs@dev.service` and remove the file. A stop of the service alone does not last: the next connection starts it again.
@@ -356,7 +356,7 @@ The port of `programs` and the Unix sockets on which actors and drivers answer e
 | Of the messages on one connection, held before they are read | 256 KiB | no setting |
 | An answer that makes no progress is ended after | 30 seconds | 2 minutes |
 | Connections with no accepted call that have a place at once | 32, each for 10 seconds | no setting |
-| Connections with an accepted call that have a place at once | 128, of one address 64 | no setting |
+| Connections with an accepted call that have a place at once | 128, of one address 64, of one ServiceAccount 16 | no setting |
 
 ## The console
 
@@ -544,7 +544,7 @@ The rule is three times the highest resident memory that was measured, rounded u
 | `sluis-key@.service` | 128 | 36.2, on an arm64 test board on 2026-12-28, with its memory locked and with pairs |
 | `sluis-kv@.service` | 96 | estimate: as the signer, until the actor is measured |
 | `sluis-policy@.service` | 128 | 32.4 |
-| `sluis-programs@.service` | 256 | estimate: room for every connection that has a place ([the limits of a connection](#the-limits-of-a-connection)). 39.5, on 2026-12-29 with 1,000 opens of 64 values, 20 at once; 71.9 with 200 at once |
+| `sluis-programs@.service` | 256 | estimate, 2027-01-01 |
 | `sluis-reader@.service` | 96 | 26.9 |
 | `sluis-session@.service` | 128 | 33.1 |
 | `sluis-signer@.service` | 96 | 28.6 |

@@ -1954,6 +1954,8 @@ actions:
       <<: *program
       # Which rule: unlisted (no ProgramKeys document gives the right), policy (a rule forbids it), per_minute or at_once (a limit),
       # all_at_once (the limit of all callers together), the part of the message that is wrong, message (it could not be read) or unimplemented.
+      # A connection that found no place is closed and answered nothing: at_once is the limit of its ServiceAccount, all_at_once that of its
+      # address or of all connections.
       why: {type: word, required: true}
       # A limit: the refusals of this workload since its last record of one, which were not recorded one by one.
       suppressed: {type: uint}
