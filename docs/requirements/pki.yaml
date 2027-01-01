@@ -217,7 +217,7 @@ requirements:
   - id: REQ-PKI-007
     area: PKI
     statement: "sluis MUST publish a static certificate revocation list for each intermediate."
-    rationale: "Static revocation fits short-lived certificates, and where hosts anchor a root the list is the control for a leaf of a compromised intermediate (ADR 0023, ADR 0041)."
+    rationale: "Static revocation fits short-lived certificates and serves the relying parties that configure it; a stolen intermediate is answered by the other root (ADR 0023)."
     level: MUST
     source: design-decision
     status: planned
@@ -643,7 +643,7 @@ requirements:
       - {kind: integration-test, ref: "workload SVID profile test: one URI SAN, empty subject"}
   - id: REQ-PKI-044
     area: PKI
-    statement: "The certificate authority actor MUST refuse to issue a leaf certificate whose names fall outside its intermediate's permitted subtrees."
+    statement: "The certificate authority actor MUST refuse to issue a leaf certificate with a DNS or IP name outside its intermediate's constraints, or a URI name outside the boundary's trust domain."
     rationale: "A mistake is a refusal at the issuer, not a certificate that verifiers reject later (ADR 0023)."
     level: MUST
     source: design-decision
@@ -654,11 +654,11 @@ requirements:
       - {id: ST-62, section: "4.2.1.10", depth: Partial}
     issues: [913]
     verification:
-      - {kind: integration-test, ref: "a request for a DNS name outside the boundary's zones; refused before signing"}
+      - {kind: integration-test, ref: "a request for a DNS name outside the boundary's zones, and one for a URI name of another trust domain; both refused before signing"}
   - id: REQ-PKI-045
     area: PKI
-    statement: "An intermediate request MUST carry critical name constraints that permit only the boundary's trust domain and its declared DNS zones."
-    rationale: "An intermediate of one environment must not vouch for another environment's names (ADR 0023)."
+    statement: "An intermediate request MUST carry critical name constraints that permit only the boundary's declared DNS names and set no limit on URI names."
+    rationale: "An intermediate of one environment must not vouch for another environment's DNS names; common programs refuse a good certificate under a URI limit, so whoever reads a URI name checks it (ADR 0023)."
     level: MUST
     source: design-decision
     status: partial
@@ -668,14 +668,14 @@ requirements:
     standards:
       - {id: ST-62, section: "4.2.1.10", depth: Partial}
     issues: [1066]
-    tests: [cli/sluis/keyhandoff_test.go, kits/go/handoff/request_test.go]
+    tests: [actors/key/internal/keyd/handoff_test.go, cli/sluis/keyhandoff_test.go, kits/go/handoff/info_test.go, kits/go/handoff/request_test.go]
     verification:
-      - {kind: integration-test, ref: "key request name-constraints test against the hand-off vectors (built: critical constraints from the names given; the Boundary kind does not declare them yet, so they come from free flags)"}
+      - {kind: integration-test, ref: "key request and key@ tests: critical DNS names from the flags and no URI limit; a URI limit is refused. The Boundary kind declares no names yet"}
       - {kind: manual, ref: "on a board with a card: the request that key request wrote, read with a real X.509 parser. Run 2026-11-09"}
   - id: REQ-PKI-046
     area: PKI
-    statement: "An intermediate request MUST exclude every IP address range when the boundary declares none."
-    rationale: "Without an IP subtree RFC 5280 leaves IP addresses unconstrained (ADR 0023)."
+    statement: "An intermediate request MUST exclude every IP address when no leaf of the intermediate needs one, and otherwise carry no IP constraint."
+    rationale: "Without an IP subtree RFC 5280 leaves IP addresses unconstrained, and common programs refuse a leaf with an IP address under any IP constraint (ADR 0023)."
     level: MUST
     source: design-decision
     status: done
@@ -684,9 +684,9 @@ requirements:
     standards:
       - {id: ST-62, section: "4.2.1.10", depth: Partial}
     issues: [1066]
-    tests: [cli/sluis/keyhandoff_test.go, kits/go/handoff/request_test.go]
+    tests: [actors/key/internal/keyd/handoff_test.go, cli/sluis/keyhandoff_test.go, kits/go/handoff/info_test.go, kits/go/handoff/request_test.go]
     verification:
-      - {kind: integration-test, ref: "key request without declared ranges; excluded 0.0.0.0/0 and ::/0 present (read back by a real X.509 parser); with a range declared it is permitted and nothing is excluded"}
+      - {kind: integration-test, ref: "key request excludes all IP addresses, with --leaf-needs-ip sets no IP limit; key@ refuses a permitted range and one excluded family"}
       - {kind: manual, ref: "on a board with a card: the request that key request wrote, read with a real X.509 parser. Run 2026-11-09"}
   - id: REQ-PKI-047
     area: PKI
@@ -803,7 +803,7 @@ requirements:
       - {kind: integration-test, ref: "declare an intermediate: ca refuses a new request under it"}
   - id: REQ-PKI-053
     area: PKI
-    statement: "On a declared compromise of an intermediate key, ca MUST remove its certificate from the trust bundle that it renders, without waiting for the root's revocation list."
+    statement: "On a declared compromise of an intermediate key, ca MUST remove its certificate from the trust bundle that it renders, without waiting for any action of the root custodian."
     rationale: "The trust bundle is the control that hosts apply, on the assumption that the sync replaces the anchors with the bundle (ADR 0041)."
     level: MUST
     source: design-decision
@@ -981,3 +981,16 @@ requirements:
     tests: [cli/sluis/keystem_test.go]
     verification:
       - {kind: integration-test, ref: "renewal installs the newest; other keys skipped; a failed answer that may be newer or cannot be read exits 3; differing requests or a tie ask for --stem"}
+  - id: REQ-PKI-069
+    area: PKI
+    statement: "Both roots MUST stand in every trust file before an intermediate is certified."
+    rationale: "After a node is stolen the other root certifies the remaining intermediates again, which helps only where hosts already trust it (ADR 0023)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: pki-ssh-db
+    runtimes: all
+    standards: []
+    features: ["design"]
+    verification:
+      - {kind: integration-test, ref: "a trust file with one root only: an intermediate is not certified for the installation"}
