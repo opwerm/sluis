@@ -34,6 +34,8 @@ const ID: &str = "default";
 /// How long a built pair is kept: the time `signer` waits before it signs with a key that skipped the
 /// lead time, so the constant is shared (`sluis_store::KEY_SET_CACHE`).
 const KEEP: Duration = sluis_store::KEY_SET_CACHE;
+/// How long a failure to read them is answered again.
+const KEEP_FAILURE: Duration = Duration::from_secs(1);
 /// How long a read of the store may take.
 const READ: Duration = Duration::from_secs(5);
 
@@ -64,7 +66,7 @@ pub(crate) struct Documents {
 
 pub(crate) struct Source {
     store: Client,
-    kept: Mutex<Option<(Instant, Documents)>>,
+    kept: Mutex<Option<(Instant, Result<Documents, Refuse>)>>,
     check: RingCheck,
 }
 
@@ -80,14 +82,15 @@ impl Source {
     pub(crate) async fn get(&self) -> Result<Documents, Refuse> {
         // The lock is held across the read: concurrent callers wait for one read, not make many.
         let mut kept = self.kept.lock().await;
-        if let Some((at, docs)) = kept.as_ref()
-            && at.elapsed() < KEEP
+        if let Some((at, built)) = kept.as_ref()
+            && at.elapsed() < if built.is_ok() { KEEP } else { KEEP_FAILURE }
         {
-            return Ok(docs.clone());
+            return built.clone();
         }
-        let docs = self.build().await?;
-        *kept = Some((Instant::now(), docs.clone()));
-        Ok(docs)
+        // A failure is kept too, for a short time: while the store does not answer, the requests do not each read it again.
+        let built = self.build().await;
+        *kept = Some((Instant::now(), built.clone()));
+        built
     }
 
     /// `Boundary.edge` as store@ holds it now.
