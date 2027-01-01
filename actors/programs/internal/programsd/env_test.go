@@ -625,7 +625,7 @@ func newActors(t testing.TB) *env {
 	})
 	e.wire(at("store"), at("policy"), at("key"), at("emit"))
 	_, e.listen.CertFile, e.listen.KeyFile = certificate(t, e.dir, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
-	e.listen.Address = "127.0.0.1:0"
+	e.listen.Address, e.listen.OpenPort = "127.0.0.1:0", true
 	return e
 }
 
@@ -656,7 +656,11 @@ func (e *env) wire(storeSocket, policySocket, keySocket, emitSocket string) {
 // start serves on a free port, over TLS, with the listener of the product.
 func (e *env) start() {
 	e.t.Helper()
-	bound, err := listen(e.listen, e.server.auth, e.server.lines)
+	port, err := e.listen.open(activation{})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	bound, err := listen(e.listen, port, e.server.auth, e.server.lines)
 	if err != nil {
 		e.t.Fatal(err)
 	}

@@ -54,4 +54,6 @@ PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX
 IPAddressDeny=any
 SocketBindDeny=any
+TemporaryFileSystem=/run:ro
+BindReadOnlyPaths=/run/sluis
 ReadWritePaths=/run/sluis/key/%i/driver

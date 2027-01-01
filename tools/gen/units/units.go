@@ -45,7 +45,7 @@ type Options struct {
 type Unit struct {
 	Name     string // the template: sluis-session@.service; sluis-drv-store-rqlite-durable@.service for a port of a driver
 	Instance string // the instance of the boundary: sluis-session@dev.service
-	Kind     string // actor | driver
+	Kind     string // actor | driver | socket (the port of an actor, with the binary and the user of its service)
 	Binary   string // below BinDir and dist/arm64: actors/session, drivers/key/software
 	Registry string // the registry name: session, driver-key-software
 	Port     string // a driver with more than one unit: the port that this unit serves (durable); otherwise empty
@@ -110,7 +110,7 @@ type driverProc struct {
 	// capability. The card driver holds the PIN.
 	LockMemory bool
 	// RuntimeDirectory is a directory below /run that systemd makes for the unit's user, mode 0700, and removes with it:
-	// the card driver's admin socket. %i is the boundary.
+	// the card driver's admin socket. %i is the boundary. A unit with one sees the /run of the host (harden).
 	RuntimeDirectory string
 	// ReadOnly are paths the process reads and never writes (ReadOnlyPaths=): the card driver reads the boundary's config
 	// directory, for the KeyPlan of a PIN release.
@@ -169,7 +169,7 @@ var drivers = map[string]driverSpec{
 			// (SLUIS_BOARD_CARD_SERIALS) and no serial is in the repository. A unit without the file does not start.
 			EnvironmentFile: "/etc/sluis/yubikey-piv-%i.env",
 			ExtraGroups:     []string{pcscGroup},
-			Requires:        []string{"pcscd.socket"}, After: []string{"pcscd.socket"},
+			Requires:        []string{"pcscd.socket"}, After: []string{"pcscd.socket", "systemd-resolved.service"},
 			RuntimeDirectory: "sluis-drv-key-yubikey-piv-%i",
 			// The driver hardens its process first thing (atoom 0.19.0, record 0049) and locks its memory out of swap.
 			LockMemory: true,
@@ -340,12 +340,23 @@ type actorSpec struct {
 	// Exists and EnvironmentFile are those of driverProc: a file without which the unit is skipped, not failed, and the file whose
 	// variables the Args name.
 	Exists, EnvironmentFile string
-	// Listens lets the unit bind a TCP port although its actor has no egress: it has the network of the host, and SocketBindAllow=tcp
-	// beside the SocketBindDeny=any of every unit. Only programs, until systemd hands its port over (ADR 0110).
-	Listens bool
+	// Port gives the actor a TCP port that systemd opens and hands over: a socket unit beside the service, which itself has no
+	// network (ADR 0110). Only programs has one.
+	Port *portSpec
 }
 
-// programsFile holds the address and the certificate of programs on a board; without it the unit does not start.
+// portSpec is the port of an actor, in its socket unit.
+type portSpec struct {
+	// Name is what the actor looks for in LISTEN_FDNAMES.
+	Name string
+	// Default is the address until the operator gives another one in a drop-in: one that no other host reaches. systemd reads no
+	// file of variables for ListenStream=, and does not load a socket unit without one.
+	Default string
+	// Backlog is how many connections wait while the actor starts: no more than it takes.
+	Backlog int
+}
+
+// programsFile holds the address and the certificate of programs on a board; without it neither its port nor the actor is there.
 const programsFile = "/etc/sluis/programs-%i.env"
 
 // configDir is the boundary's config directory on a board: the plain documents of the config source, which the file driver of
@@ -395,11 +406,12 @@ var actorSpecs = map[string]actorSpec{
 	// actors/ca: a client only (store@, key@, the audit transport), so it serves no socket. In the first working version it makes
 	// the token certificate and nothing is asked of it: the service other actors call comes with the profiles that need it.
 	"ca": {NoSocket: true},
-	// actors/programs: it serves TLS on a port and no Unix socket. An installation turns it on with a file that names the address
-	// and the certificate, for no value of them is right for every board; with no such file the unit is skipped, so a board that keeps
-	// no key for a program opens no port. The certificate and its key are files that the actor reads again when they change, so they
-	// are no systemd credentials, which are read once. Opened values pass through its memory, so that is locked.
-	"programs": {NoSocket: true, LockMemory: true, Listens: true, Exists: programsFile, EnvironmentFile: programsFile, Args: []string{
+	// actors/programs: it serves TLS on a port from systemd and no Unix socket. An installation turns it on with a file that names the
+	// address and the certificate, for no value of them is right for every board; with no such file both units are skipped, so a board
+	// that keeps no key for a program opens no port. The actor compares the address of the port with the one of the file. The
+	// certificate and its key are files that the actor reads again when they change, so they are no systemd credentials, which are read
+	// once. Opened values pass through its memory, so that is locked. The backlog is connectionsInAll of actors/programs.
+	"programs": {NoSocket: true, LockMemory: true, Port: &portSpec{Name: "programs", Default: "127.0.0.1:8443", Backlog: 128}, Exists: programsFile, EnvironmentFile: programsFile, Args: []string{
 		"--listen", "${SLUIS_PROGRAMS_LISTEN}",
 		"--tls-cert", "${SLUIS_PROGRAMS_CERT}",
 		"--tls-key", "${SLUIS_PROGRAMS_KEY}",
@@ -661,6 +673,13 @@ func plan(o Options) ([]Unit, error) {
 			return nil, err
 		}
 		out = append(out, u)
+		if actorSpecs[a.Name].Port != nil {
+			// The row after the service's, by name: the deploy stops in the reverse order, so the port goes first, and no
+			// connection starts the service again. The service requires the port, so its start opens it.
+			s := u
+			s.Kind, s.Name, s.Instance = "socket", unitStem(a.Name)+"@.socket", unitStem(a.Name)+"@"+o.Boundary+".socket"
+			out = append(out, s)
+		}
 	}
 	// The drivers come from the uid list through the owner table; the registry has no other list of them.
 	for _, d := range knownDriverNames() {
@@ -943,10 +962,45 @@ func callees(caller string) []string {
 }
 
 func render(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
-	if u.Kind == "driver" {
+	switch u.Kind {
+	case "driver":
 		return driverUnit(o, u)
+	case "socket":
+		return socketUnit(u), "", "", nil
 	}
 	return actorUnit(o, u)
+}
+
+// socketUnit is the port of an actor, which systemd opens and hands over. FreeBind= lets it open before the address is on an
+// interface, so a board whose network comes up late has its port. A stop of it closes the port and, by Requires= there, stops the
+// service, which has a copy of it; a restart of the service leaves it open, and what connects meanwhile waits.
+func socketUnit(u Unit) string {
+	spec := actorSpecs[u.Registry]
+	b := &unitText{}
+	b.line("[Unit]")
+	b.line("Description=The port of sluis %s (%%i)", u.Registry)
+	b.line("Documentation=https://sluis.id/runtimes/bare-metal/")
+	if spec.Exists != "" {
+		b.line("ConditionPathExists=%s", spec.Exists)
+	}
+	b.noStartLimit() // a start of the service starts it too, and that one has none
+	b.blank()
+	b.line("[Socket]")
+	b.line("# The address of the board comes in a drop-in: first an empty ListenStream=, which takes this one away, then the address")
+	b.line("ListenStream=%s", spec.Port.Default)
+	b.line("FileDescriptorName=%s", spec.Port.Name)
+	b.line("FreeBind=yes")
+	b.line("Backlog=%d", spec.Port.Backlog)
+	// The list of the service does not count for a socket that it was given (systemd.resource-control(5)), and a process can close
+	// a connection that it was given and connect the same socket to another host. So the port has a list of its own. It is empty
+	// here: with the loopback addresses in it, such a process would reach every service that the board keeps to itself.
+	b.line("# The port talks with nobody until the drop-in names the hosts of the callers (IPAddressAllow=), in both directions. Never add an")
+	b.line("# address of the board itself, also not localhost: the program could then reach the services of the board")
+	b.line("IPAddressDeny=any")
+	b.blank()
+	b.line("[Install]")
+	b.line("WantedBy=sockets.target")
+	return header + b.String()
 }
 
 func actorUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
@@ -971,6 +1025,10 @@ func actorUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 		b.line("After=%s", strings.Join(owned, " "))
 	}
 	spec := actorSpecs[a.Name]
+	if spec.Port != nil {
+		b.line("Requires=%s@%%i.socket", unitStem(a.Name))
+		b.line("After=%s@%%i.socket", unitStem(a.Name))
+	}
 	if spec.Exists != "" {
 		b.line("ConditionPathExists=%s", spec.Exists)
 	}
@@ -1042,11 +1100,7 @@ func actorUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 		return "", "", "", err
 	}
 	b.blank()
-	b.harden(len(a.Egress) == 0 && !spec.Listens, noExec, a.Name == "writer" || a.Name == "key")
-	if spec.Listens {
-		b.line("# It binds its own port until systemd hands the port over (ADR 0110); an allowed bind wins over the denied ones")
-		b.line("SocketBindAllow=tcp")
-	}
+	b.harden(len(a.Egress) == 0, false, noExec, a.Name == "writer" || a.Name == "key")
 	b.line("ReadWritePaths=/run/sluis/%s", a.Name)
 	for _, p := range spec.ReadOnly {
 		b.line("ReadOnlyPaths=%s", p)
@@ -1263,7 +1317,7 @@ func driverUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 		return "", "", "", err
 	}
 	b.blank()
-	b.harden(!spec.Network, nil, false)
+	b.harden(!spec.Network, du.RuntimeDirectory != "", nil, false)
 	b.line("ReadWritePaths=%s", socketDir)
 	for _, p := range du.ReadOnly {
 		b.line("ReadOnlyPaths=%s", p)
@@ -1284,8 +1338,8 @@ func driverUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 // kernel clock's state (the writer, and key@). Without egress a unit has no network at all.
 //
 // Every unit carries SocketBindDeny=any, which asks systemd to deny a bind of a TCP or UDP port (REQ-ISO-095). The Unix sockets of the
-// platform are not affected, and neither is a connection out, so an adapter with egress still connects. One actor allows itself TCP
-// beside it (actorSpec.Listens). noExec are the
+// platform are not affected, and neither is a connection out, so an adapter with egress still connects. A port that systemd hands
+// over (actorSpec.Port) is bound by systemd, so no unit needs an exception. noExec are the
 // paths the unit may not execute anything from (REQ-ISO-104). The leading "-" makes a path that does not exist on a
 // board no error. A driver's own unit names none: it is the one the platform starts.
 //
@@ -1294,7 +1348,17 @@ func driverUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 // platform uses either. IPAddressDeny=any is a second lock on a unit that has no network; a unit with egress has none yet, because
 // what it may reach differs per installation. The baseline that a unit must keep, and the exposure score it may not pass, are in
 // exposure_test.go, written down apart from this function so that a line dropped here fails there.
-func (b *unitText) harden(noNetwork bool, noExec []string, readsClock bool) {
+//
+// The lock on the network does not cover the Unix sockets of the host: a process without a network can still ask the resolver of the
+// host for a name, and the name itself carries data out, and it can talk to the services on D-Bus (REQ-ISO-124). So a unit without a
+// network has an empty /run with /run/sluis bound in, read-only. That is a list of what is there and not of what is not: a directory
+// that some service makes after the unit started is not there either. /run/sluis is made at boot by tmpfiles.d and stays, so a socket
+// that another unit makes in it later is there; ReadWritePaths= opens the unit's own directory in it. No unit needs more of /run:
+// systemd connects the output to the journal before, binds the credentials in after, and no unit is Type=notify. hostRun is the
+// exception, for a unit that needs a directory of /run that is not ours: the one of the card service can be removed and made again
+// while the driver runs, and a bind would keep the old one. In that unit, and in one with a network, which needs the resolver, the
+// ways out are shut one by one, for the directories that are there when it starts.
+func (b *unitText) harden(noNetwork, hostRun bool, noExec []string, readsClock bool) {
 	b.line("# Hardening (ADR 0003)")
 	b.line("NoNewPrivileges=yes")
 	b.line("CapabilityBoundingSet=")
@@ -1342,6 +1406,15 @@ func (b *unitText) harden(noNetwork bool, noExec []string, readsClock bool) {
 		b.line("RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6")
 	}
 	b.line("SocketBindDeny=any")
+	switch {
+	case !noNetwork:
+		b.line("InaccessiblePaths=-/run/dbus -/run/nscd")
+	case hostRun:
+		b.line("InaccessiblePaths=-/run/systemd/resolve -/run/dbus -/run/nscd")
+	default:
+		b.line("TemporaryFileSystem=/run:ro")
+		b.line("BindReadOnlyPaths=/run/sluis")
+	}
 	if len(noExec) > 0 {
 		b.line("NoExecPaths=-%s", strings.Join(noExec, " -"))
 	}

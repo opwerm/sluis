@@ -55,6 +55,7 @@ KeyringMode=private
 RemoveIPC=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SocketBindDeny=any
+InaccessiblePaths=-/run/dbus -/run/nscd
 NoExecPaths=-/usr/libexec/sluis/drivers -/run/sluis/key -/tmp -/var/tmp -/dev/shm -/var/lib/sluis-state/%i/key
 ReadWritePaths=/run/sluis/key
 ReadOnlyPaths=/etc/sluis/config/%i
