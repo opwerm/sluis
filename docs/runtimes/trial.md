@@ -18,7 +18,7 @@ Take `v0.1.0-alpha.2` or newer.
 
 ## What you need
 
-- A Linux computer (x86-64 or arm64) and a browser on it: Firefox, Chrome or Chromium.
+- A Linux computer and a browser on it: Firefox, Chrome or Chromium. The trial was tried on x86-64 only. The images are made for arm64 too, but nobody has tried the trial there yet.
 - [Docker Engine](https://docs.docker.com/engine/install/), **version 28 or newer**, with its [Compose plugin](https://docs.docker.com/compose/install/linux/), version 2.25 or newer, that your user may use. `up` refuses an older Engine: [before 28.0.0](https://docs.docker.com/engine/network/port-publishing/), computers on the same network segment can reach a port that is published on `127.0.0.1`. `docker version` shows the version under **Server**.
 - `openssl`, which most Linux systems have. The other tools are the ones every Linux has.
 

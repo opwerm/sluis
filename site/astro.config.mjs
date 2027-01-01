@@ -247,6 +247,7 @@ export default defineConfig({
       sidebar: [
         { label: 'Overview', slug: 'overview' },
         { label: 'Why sluis', slug: 'why' },
+        { label: 'Try sluis', slug: 'runtimes/trial' },
         { label: 'Design principles', slug: 'principles' },
         { label: 'Concepts', items: [{ autogenerate: { directory: 'concepts' } }] },
         { label: 'Architecture', items: [{ autogenerate: { directory: 'architecture' } }] },
