@@ -38,7 +38,8 @@ use crate::console;
 use crate::discovery::Source;
 use crate::kv;
 use crate::limit::{
-    Limit, Limiter, client_of, client_of_assertion, forwarded_ip, take_edge_address,
+    Limit, Limiter, Sources, client_of, client_of_assertion, counting, forwarded_ip,
+    take_edge_address,
 };
 use crate::params::{Bad, FORM_MAX, Params, QUERY_MAX};
 use crate::refusals::{Refusal, Refusals};
@@ -110,6 +111,8 @@ pub(crate) struct State {
     bundle: Option<Bundle>,
     docs: Source,
     limiter: Limiter,
+    /// The count per source of the edge connector's socket.
+    sources: Sources,
     refusals: Refusals,
     audit: Auditor,
 }
@@ -142,8 +145,7 @@ impl State {
         for (r, n) in self.refusals.end() {
             self.audit
                 .request(Request {
-                    // Only the console front shares records, and it has the forwarder's socket alone.
-                    caller: Socket::Forwarder.caller(),
+                    caller: r.socket.caller(),
                     route: r.route,
                     method: &r.method,
                     status: r.status,
@@ -181,6 +183,7 @@ impl State {
             bundle,
             docs: Source::new(&s.store),
             limiter: Limiter::new(s),
+            sources: Sources::default(),
             refusals: Refusals::default(),
             audit,
         }
@@ -221,18 +224,36 @@ pub(crate) async fn handle(
     socket: Socket,
     mut req: http::Request<Incoming>,
 ) -> Reply {
-    // Before anything reads an address: on the outside socket it is the edge's word and nobody else's.
-    if socket == Socket::Outside {
-        take_edge_address(req.headers_mut());
-    }
+    // Before anything reads an address: on the outside socket it is the edge's word and nobody else's. There a request is
+    // refused before its route is looked for when it has no such address, or when its source has sent too much.
+    let early = match socket {
+        Socket::Forwarder => None,
+        Socket::Outside if !take_edge_address(req.headers_mut()) => {
+            Some(Refuse::new(400, "edge_address"))
+        }
+        Socket::Outside if !state.sources.admit(req.headers()) => {
+            Some(Refuse::new(429, "rate_outside_address"))
+        }
+        Socket::Outside => None,
+    };
     // contracts.md "Every call": entry makes the id and a client cannot choose it.
     let id = crate::ids::new_correlation_id();
     let method = req.method().clone();
     correlation::scope(Some(id.clone()), async {
         let mut trace = Trace::default();
-        let outcome = tokio::time::timeout(REQUEST, route(state, socket, req, &mut trace))
-            .await
-            .unwrap_or(Err(Refuse::new(504, "request_timeout")));
+        let (outcome, admitted) = match early {
+            Some(refusal) => (Err(refusal), false),
+            None => {
+                let (outcome, admitted) = counting(tokio::time::timeout(
+                    REQUEST,
+                    // On the heap: the future of the routes is large, and each wrapper around it would copy it on the stack.
+                    Box::pin(route(state, socket, req, &mut trace)),
+                ))
+                .await;
+                let outcome = outcome.unwrap_or(Err(Refuse::new(504, "request_timeout")));
+                (outcome, admitted)
+            }
+        };
         let (reply, status, reason, relax) = match outcome.and_then(finish) {
             Ok((r, relax)) => {
                 let s = r.status().as_u16();
@@ -257,14 +278,21 @@ pub(crate) async fn handle(
         // everybody and says nothing of who asked, so an answered one is no fact either: anybody could make the records of it. What
         // the page then does is a call of the API, and each of those has its record.
         let answered = matches!(route, HEALTH_ROUTE | console::PAGE_ROUTE) && status == 200;
-        // A refusal on the console front that no limit has admitted costs the caller nothing, so its record is one of a few, and past
-        // them a number in the record of the window.
-        let own = answered
-            || state.front != Front::Console
-            || trace.counted
+        // Some records are shared: the first of a kind have one each, and past them they are a number in the record of the
+        // window. On the console front that is a refusal that no limit has admitted. On the edge connector's socket it is what a
+        // limit refused, and what no limit admitted and was refused or is a public document.
+        let shared = !answered
+            && match socket {
+                Socket::Forwarder => state.front == Front::Console && !trace.counted,
+                Socket::Outside => {
+                    status == 429
+                        || (!admitted && (status >= 400 || matches!(route, "discovery" | "jwks")))
+                }
+            };
+        let own = !shared
             || state
                 .refusals
-                .note(Refusal::new(route, status, reason, &method));
+                .note(Refusal::new(socket, route, status, reason, &method));
         if !answered && own {
             state
                 .audit
@@ -490,10 +518,15 @@ async fn route(
             // The client is counted once the request is known to be well formed; the address was counted before.
             state
                 .limiter
-                .client(Limit::AuthorizeClient, &client_of(&p.get("client_id"), ""))
+                .client(
+                    Limit::AuthorizeClient,
+                    socket,
+                    &client_of(&p.get("client_id"), ""),
+                )
                 .await?;
             let r = AuthorizeRequest {
                 resource: p.all("resource"),
+                outside: socket == Socket::Outside,
                 response_type: p.get("response_type"),
                 client_id: p.get("client_id"),
                 redirect_uri: p.get("redirect_uri"),
@@ -538,6 +571,7 @@ async fn route(
                 iss: p.get("iss"),
                 cookie: cookie_named(&parts.headers, SIGNIN_COOKIE)?,
                 session_cookie: cookie_named(&parts.headers, SESSION_COOKIE).unwrap_or_default(),
+                outside: socket == Socket::Outside,
                 ..CallbackRequest::default()
             };
             let reply = state
@@ -629,6 +663,7 @@ async fn route(
                 cookie: cookie_named(&parts.headers, CEREMONY_COOKIE)?,
                 signin_cookie: cookie_named(&parts.headers, SIGNIN_COOKIE)?,
                 session_cookie: cookie_named(&parts.headers, SESSION_COOKIE).unwrap_or_default(),
+                outside: socket == Socket::Outside,
                 ..PasskeySignInRequest::default()
             };
             let reply = state
@@ -644,7 +679,7 @@ async fn route(
                 .limiter
                 .address(Limit::TokenAddress, &parts.headers)
                 .await?;
-            token(state, &parts.headers, query, body, trace).await
+            token(state, socket, &parts.headers, query, body, trace).await
         }
         Route::Device => {
             method_ok(&parts.method, route)?;
@@ -1574,6 +1609,7 @@ async fn agent_consent(
 
 async fn token(
     state: &State,
+    socket: Socket,
     headers: &HeaderMap,
     query: &str,
     body: Incoming,
@@ -1596,7 +1632,10 @@ async fn token(
     if counted.is_empty() {
         counted = client_of_assertion(&p.get("client_assertion"));
     }
-    state.limiter.client(Limit::TokenClient, &counted).await?;
+    state
+        .limiter
+        .client(Limit::TokenClient, socket, &counted)
+        .await?;
     // One grant type, sent once, from the closed list; each grant has a closed list of its own.
     match p.get("grant_type").as_str() {
         "authorization_code" => {

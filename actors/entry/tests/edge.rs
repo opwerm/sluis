@@ -5,6 +5,7 @@
 //! The fakes name the test process as the caller `entry` through the kit's test identities.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -1193,8 +1194,20 @@ async fn up_window(table: Table, front: Front, window: Duration) -> Up {
 /// With `edge`, `entry` is told of the connector's socket and the `Boundary` declares that edge. The socket is waited for when
 /// the edge is `cloudflare`.
 async fn up_declaring(table: Table, front: Front, window: Duration, edge: Option<&str>) -> Up {
+    up_prepared(table, front, window, edge, |_| {}).await
+}
+
+/// `prepare` is given the folder of the sockets before anything is started.
+async fn up_prepared(
+    table: Table,
+    front: Front,
+    window: Duration,
+    edge: Option<&str>,
+    prepare: impl FnOnce(&Path),
+) -> Up {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
+    prepare(d);
     let fake = Arc::new(Fake::default());
     if let Some(e) = edge {
         *fake.edge.lock().unwrap() = e.to_owned();
@@ -7721,7 +7734,7 @@ async fn the_outside_socket_serves_the_outside_routes_and_no_other() {
     let (up, outside) = up_outside().await;
     for c in CASES {
         let before = up.fake.emitted.lock().unwrap().len();
-        let r = http_at(&outside, c.method, c.target, &[], b"").await;
+        let r = http_at(&outside, c.method, c.target, &[(CF, A)], b"").await;
         let recs = up.fake.emitted.lock().unwrap().clone();
         assert_eq!(recs.len(), before + 1, "{}: one record", c.route);
         let rec = recs.last().unwrap();
@@ -7763,11 +7776,11 @@ async fn a_home_only_path_answers_outside_as_an_unknown_path_does() {
         (r.status, headers, r.text().replace(&id, ""))
     };
     for method in ["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"] {
-        let unknown = bare(http_at(&outside, method, "/nowhere", &[], b"").await);
+        let unknown = bare(http_at(&outside, method, "/nowhere", &[(CF, A)], b"").await);
         assert_eq!(unknown.0, 404);
         for c in CASES.iter().filter(|c| !c.outside) {
             // The console's page takes every path of its own front, and none of the identity front's.
-            let got = bare(http_at(&outside, method, c.target, &[], b"").await);
+            let got = bare(http_at(&outside, method, c.target, &[(CF, A)], b"").await);
             assert_eq!(got, unknown, "{method} {}", c.target);
         }
     }
@@ -7796,13 +7809,48 @@ async fn outside_the_address_is_the_edges_and_a_forwarded_one_is_ignored() {
     let (up, outside) = up_outside().await;
     assert_eq!(address_of(&up, &outside, &[(CF, A), (XFF, B)]).await, A);
     assert_eq!(address_of(&up, &outside, &[(XFF, B), (CF, A)]).await, A);
-    // With no address of the edge there is none: a forwarded one does not stand in.
-    assert_eq!(address_of(&up, &outside, &[(XFF, B)]).await, "");
-    assert_eq!(address_of(&up, &outside, &[]).await, "");
-    assert_eq!(
-        address_of(&up, &outside, &[(CF, "not-an-address"), (XFF, B)]).await,
-        ""
-    );
+}
+
+/// With no address of the edge, with two, or with a value that is not one address, a request on the outside socket is not
+/// served: a forwarded address does not stand in. The answer is the same for all, and no actor behind is called.
+///
+/// verifies: REQ-SEC-057
+#[tokio::test]
+async fn outside_a_request_without_one_address_of_the_edge_is_refused() {
+    let (up, outside) = up_outside().await;
+    let cases: &[&[(&str, &str)]] = &[
+        &[],
+        &[(XFF, B)],
+        &[(CF, "not-an-address"), (XFF, B)],
+        &[(CF, "")],
+        &[(CF, "203.0.113.9:443")],
+        &[(CF, "203.0.113.9, 203.0.113.10")],
+        &[(CF, A), (CF, A)],
+        &[(CF, A), (CF, B)],
+    ];
+    let mut answers = std::collections::BTreeSet::new();
+    for headers in cases {
+        let mut all = vec![FORM];
+        all.extend_from_slice(headers);
+        let r = http_at(
+            &outside,
+            "POST",
+            "/device_authorization",
+            &all,
+            b"client_id=sluis-cli",
+        )
+        .await;
+        assert_eq!(r.status, 400, "{headers:?}");
+        let id = r.h("atoom-correlation-id").unwrap().to_owned();
+        answers.insert(r.text().replace(&id, ""));
+        assert_eq!(
+            last_record(&up)["status_code"],
+            "edge_address",
+            "{headers:?}"
+        );
+    }
+    assert_eq!(answers.len(), 1, "{answers:?}");
+    assert!(up.fake.calls.lock().unwrap().device.is_empty());
 }
 
 /// verifies: REQ-SEC-057
@@ -7815,8 +7863,8 @@ async fn at_home_the_address_is_the_forwarded_one_and_the_edges_header_is_ignore
     assert_eq!(address_of(&up, &home, &[(CF, A)]).await, "");
 }
 
-/// A limit by address outside counts the edge's address: a forged `X-Forwarded-For` neither escapes it nor spends another's,
-/// and a request with no address of the edge counts against its client alone (ADR 0061).
+/// A limit by address outside counts the edge's address: a forged `X-Forwarded-For` neither escapes it nor spends another's
+/// (ADR 0061).
 ///
 /// verifies: REQ-SEC-057
 #[tokio::test]
@@ -7838,9 +7886,7 @@ async fn a_limit_by_address_outside_counts_the_edges_address() {
     assert_eq!(send(&[(CF, A), (XFF, "198.51.100.2")]).await, 200);
     assert_eq!(send(&[(CF, A), (XFF, "198.51.100.3")]).await, 429);
     assert_eq!(send(&[(CF, B), (XFF, A)]).await, 200);
-    for _ in 0..4 {
-        assert_eq!(send(&[(XFF, A)]).await, 200);
-    }
+    assert_eq!(send(&[(XFF, B)]).await, 400);
 }
 
 /// Each socket admits its one peer, by the uid the kernel says, and no other: the forwarder is a stranger outside, and the
@@ -7897,7 +7943,9 @@ async fn a_connection_that_asks_nothing_writes_no_record() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     // The socket still serves, and the record of that request is the only one.
     assert_eq!(
-        http_at(&outside, "GET", "/jwks", &[], b"").await.status,
+        http_at(&outside, "GET", "/jwks", &[(CF, A)], b"")
+            .await
+            .status,
         200
     );
     let recs = up.fake.emitted.lock().unwrap().clone();
@@ -7930,9 +7978,246 @@ async fn the_outside_socket_is_there_for_the_declared_edge_alone() {
     }
     let (_up, outside) = up_outside().await;
     assert_eq!(
-        http_at(&outside, "GET", "/jwks", &[], b"").await.status,
+        http_at(&outside, "GET", "/jwks", &[(CF, A)], b"")
+            .await
+            .status,
         200
     );
     let mode = std::fs::metadata(&outside).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
+}
+
+/// An identity front with the outside socket, where this process is the forwarder, or the connector while the flag is set:
+/// the peer is read when a connection is accepted.
+async fn up_both() -> (Up, PathBuf, Arc<AtomicBool>) {
+    let connector = Arc::new(AtomicBool::new(false));
+    let flag = connector.clone();
+    let me = rustix::process::geteuid().as_raw();
+    let table: Table = Box::new(move |u| {
+        let name = if flag.load(Ordering::SeqCst) {
+            "edge-connector"
+        } else {
+            "harness-forwarder"
+        };
+        (u == me).then_some((name, 0))
+    });
+    let up = up_declaring(table, ID, LONG, Some("cloudflare")).await;
+    let outside = up.socket.with_file_name("dev-outside.sock");
+    (up, outside, connector)
+}
+
+/// What arrives outside takes nothing from the limit of a client at home: each socket has its own count per client, and one
+/// for the clients that are not declared. The counts by address are one set.
+///
+/// verifies: REQ-SEC-058
+#[tokio::test]
+async fn a_client_limit_used_up_outside_still_admits_the_client_at_home() {
+    let (up, outside, connector) = up_both().await;
+    *up.fake.rate_bound.lock().unwrap() = Some(RateBound {
+        token_client: lim(2, 3600),
+        authorize_client: lim(2, 3600),
+        ..RateBound::default()
+    });
+    for client in ["sluis-cli", "no-such-client"] {
+        let body = token_body(client);
+        connector.store(true, Ordering::SeqCst);
+        for want in [200, 200, 429] {
+            let r = http_at(
+                &outside,
+                "POST",
+                "/token",
+                &[FORM, (CF, A)],
+                body.as_bytes(),
+            )
+            .await;
+            assert_eq!(r.status, want, "{client}");
+        }
+        connector.store(false, Ordering::SeqCst);
+        for want in [200, 200, 429] {
+            assert_eq!(token_from(&up, A, client).await.status, want, "{client}");
+        }
+    }
+}
+
+fn records(up: &Up) -> Vec<Value> {
+    up.fake.emitted.lock().unwrap().clone()
+}
+
+/// The event code, the reason and the number left out of each record from `from` on that stands for several requests.
+fn sums(up: &Up, from: usize) -> Vec<(String, String, u64)> {
+    let mut out: Vec<_> = records(up)[from..]
+        .iter()
+        .filter_map(|r| {
+            let own = &r["unmapped"]["sluis"];
+            Some((
+                own["route"].as_str()?.to_owned(),
+                r["status_code"].as_str().unwrap_or("").to_owned(),
+                own["suppressed"].as_u64()?,
+            ))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// Outside, what no limit admitted and what a limit refused has a record each for the first ten of a kind in a window, and
+/// then a number; what a limit admitted keeps every record.
+///
+/// verifies: REQ-SEC-055
+#[tokio::test]
+async fn outside_the_records_of_what_no_limit_admitted_are_shared() {
+    let (mut up, outside) = up_outside().await;
+    *up.fake.rate_bound.lock().unwrap() = Some(RateBound {
+        token_address: lim(15, 3600),
+        ..RateBound::default()
+    });
+    let count = |up: &Up| records(up).len();
+    for (method, target, headers) in [
+        ("GET", "/nowhere", &[(CF, A)][..]),
+        ("GET", "/jwks", &[(CF, A)][..]),
+        ("GET", "/.well-known/openid-configuration", &[(CF, A)][..]),
+        ("GET", "/jwks", &[][..]),
+    ] {
+        let before = count(&up);
+        for _ in 0..25 {
+            http_at(&outside, method, target, headers, b"").await;
+        }
+        assert_eq!(count(&up) - before, 10, "{target} {headers:?}");
+    }
+    // Admitted by the limit of the route: every one has its record. The refusals of that limit are shared.
+    let before = count(&up);
+    let body = token_body("sluis-cli");
+    for i in 0..40 {
+        let r = http_at(
+            &outside,
+            "POST",
+            "/token",
+            &[FORM, (CF, B)],
+            body.as_bytes(),
+        )
+        .await;
+        assert_eq!(r.status, if i < 15 { 200 } else { 429 }, "{i}");
+    }
+    assert_eq!(count(&up) - before, 15 + 10);
+    // The stop ends the window: what was counted has its record.
+    let before = count(&up);
+    drop(up._stop.pop());
+    for _ in 0..500 {
+        if sums(&up, before).len() == 5 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let want = [
+        ("discovery", "", 15),
+        ("jwks", "", 15),
+        ("token", "rate_token_address", 15),
+        ("unrouted", "edge_address", 15),
+        ("unrouted", "route", 15),
+    ];
+    assert_eq!(
+        sums(&up, before),
+        want.map(|(r, s, n)| (r.to_owned(), s.to_owned(), n))
+    );
+    for r in &records(&up)[before..] {
+        assert_eq!(r["src_endpoint"]["name"], "edge-connector");
+        assert_eq!(r["unmapped"]["sluis"]["window_s"], 3600);
+    }
+}
+
+/// At home nothing is shared on the identity front.
+///
+/// verifies: REQ-SEC-055
+#[tokio::test]
+async fn at_home_every_request_keeps_its_record() {
+    let up = up_declaring(me_as("harness-forwarder", 0), ID, LONG, Some("cloudflare")).await;
+    for target in ["/nowhere", "/jwks"] {
+        let before = records(&up).len();
+        for _ in 0..25 {
+            http(&up, "GET", target, &[], b"").await;
+        }
+        assert_eq!(records(&up).len() - before, 25, "{target}");
+    }
+}
+
+/// One source has a count of all it sends outside, whatever it asks for; another is served.
+///
+/// verifies: REQ-SEC-058
+#[tokio::test]
+async fn outside_a_source_that_sends_too_much_is_refused_before_its_route() {
+    let (_up, outside) = up_outside().await;
+    let status = async |address: &str| {
+        http_at(&outside, "GET", "/nowhere", &[(CF, address)], b"")
+            .await
+            .status
+    };
+    // The count fills while it is used, so the refusal comes somewhat after the limit.
+    let mut refused = false;
+    for _ in 0..5000 {
+        if status(A).await == 429 {
+            refused = true;
+            break;
+        }
+    }
+    assert!(refused);
+    assert_eq!(status(B).await, 404);
+}
+
+/// With no room for a further connection of the connector, the forwarder's socket answers, and the connector's is served again
+/// when one ends.
+///
+/// verifies: REQ-SEC-058
+#[tokio::test]
+async fn home_answers_with_the_connections_of_the_connector_at_their_cap() {
+    let (up, outside, connector) = up_both().await;
+    connector.store(true, Ordering::SeqCst);
+    let mut held = Vec::new();
+    // More than the cap, each with a request that does not end.
+    for _ in 0..140 {
+        let mut s = tokio::net::UnixStream::connect(&outside).await.unwrap();
+        s.write_all(b"GET /jwks HTTP/1.1\r\n").await.unwrap();
+        held.push(s);
+    }
+    let mut next = tokio::net::UnixStream::connect(&outside).await.unwrap();
+    next.write_all(
+        b"GET /jwks HTTP/1.1\r\nHost: x\r\nCF-Connecting-IP: 203.0.113.9\r\nConnection: close\r\n\r\n",
+    )
+    .await
+    .unwrap();
+    let mut raw = Vec::new();
+    let waited = tokio::time::timeout(Duration::from_secs(1), next.read_to_end(&mut raw)).await;
+    assert!(waited.is_err(), "served past the cap: {raw:?}");
+    connector.store(false, Ordering::SeqCst);
+    assert_eq!(http(&up, "GET", "/healthz", &[], b"").await.status, 200);
+    connector.store(true, Ordering::SeqCst);
+    drop(held);
+    tokio::time::timeout(Duration::from_secs(60), next.read_to_end(&mut raw))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(raw.starts_with(b"HTTP/1.1 200"), "{raw:?}");
+}
+
+/// A socket for the connector that cannot be made does not stop the forwarder's.
+///
+/// verifies: REQ-SEC-058
+#[tokio::test]
+async fn home_is_served_when_the_outside_socket_cannot_be_made() {
+    // A directory with a file in it stands where the socket would.
+    let up = up_prepared(
+        me_as("harness-forwarder", 0),
+        ID,
+        LONG,
+        Some("cloudflare"),
+        |d| {
+            let path = d.join("dev-outside.sock");
+            std::fs::create_dir(&path).unwrap();
+            std::fs::write(path.join("x"), b"").unwrap();
+        },
+    )
+    .await;
+    let path = up.socket.with_file_name("dev-outside.sock");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(http(&up, "GET", "/healthz", &[], b"").await.status, 200);
+    assert!(path.is_dir());
 }
