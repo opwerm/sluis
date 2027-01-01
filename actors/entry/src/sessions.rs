@@ -18,14 +18,9 @@ use crate::params::Bad;
 use crate::routes;
 
 /// What every path of the service of sign-ins begins with.
-const SESSIONS: &str = "/sluis.sessions.v2alpha1.SessionsService/";
+pub(crate) const SESSIONS: &str = "/sluis.sessions.v2alpha1.SessionsService/";
 /// What every path of the service of holds, passkeys and the re-seal begins with.
-const PERSONS: &str = "/sluis.persons.v2alpha1.PersonsService/";
-
-// The routes of the two services, as the audit record names them: `entry.<route>`. The sweep of the audit catalogue reads
-// the names from these lines.
-const SESSIONS_ROUTE: &str = "sessions_api";
-const PERSONS_ROUTE: &str = "persons_api";
+pub(crate) const PERSONS: &str = "/sluis.persons.v2alpha1.PersonsService/";
 
 /// The largest body of a call: an account and the sealed handle of a list of at most 50 sign-ins, or an account and the
 /// reason of a hold or the id of a passkey.
@@ -51,19 +46,17 @@ pub(crate) enum Method {
     Rewrap,
 }
 
-/// The route of a path of one of the services, as the audit record names it, and the method the path names, if the service
-/// has it. A path of neither service is none.
-pub(crate) fn route(path: &str) -> Option<(&'static str, Option<Method>)> {
+/// The method the path names, if it is a path of one of the services and the service has it.
+pub(crate) fn method(path: &str) -> Option<Method> {
     if let Some(name) = path.strip_prefix(SESSIONS) {
-        let method = match name {
+        return match name {
             "List" => Some(Method::List),
             "End" => Some(Method::End),
             "ListLogouts" => Some(Method::ListLogouts),
             _ => None,
         };
-        return Some((SESSIONS_ROUTE, method));
     }
-    let method = match path.strip_prefix(PERSONS)? {
+    match path.strip_prefix(PERSONS)? {
         "Hold" => Some(Method::Hold),
         "Release" => Some(Method::Release),
         "ListHolds" => Some(Method::ListHolds),
@@ -71,8 +64,7 @@ pub(crate) fn route(path: &str) -> Option<(&'static str, Option<Method>)> {
         "RemovePasskey" => Some(Method::RemovePasskey),
         "Rewrap" => Some(Method::Rewrap),
         _ => None,
-    };
-    Some((PERSONS_ROUTE, method))
+    }
 }
 
 impl Method {
@@ -220,24 +212,24 @@ mod tests {
     }
 
     #[test]
-    fn a_path_names_its_route_and_its_method() {
+    fn a_path_names_its_method() {
         assert_eq!(
-            route("/sluis.persons.v2alpha1.PersonsService/Hold"),
-            Some(("persons_api", Some(Method::Hold)))
+            method("/sluis.persons.v2alpha1.PersonsService/Hold"),
+            Some(Method::Hold)
         );
         // The list of the people is for the console on the node, and has no way in from outside (ADR 0111).
         assert_eq!(
-            route("/sluis.persons.v2alpha1.PersonsService/ListPeople"),
-            Some(("persons_api", None))
+            method("/sluis.persons.v2alpha1.PersonsService/ListPeople"),
+            None
         );
         assert_eq!(
-            route("/sluis.sessions.v2alpha1.SessionsService/Hold"),
-            Some(("sessions_api", None))
+            method("/sluis.sessions.v2alpha1.SessionsService/Hold"),
+            None
         );
         assert_eq!(
-            route("/sluis.sessions.v2alpha1.SessionsService/ListLogouts"),
-            Some(("sessions_api", Some(Method::ListLogouts)))
+            method("/sluis.sessions.v2alpha1.SessionsService/ListLogouts"),
+            Some(Method::ListLogouts)
         );
-        assert_eq!(route("/sluis.kv.v2alpha1.KvService/Get"), None);
+        assert_eq!(method("/sluis.kv.v2alpha1.KvService/Get"), None);
     }
 }
