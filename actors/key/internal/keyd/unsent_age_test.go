@@ -178,8 +178,8 @@ func (a *ageEnv) kept(t *testing.T) (unsentFact, sentFact) {
 	return line, f
 }
 
-// checkRepair holds a repair against the fact that it stands for.
-func checkRepair(t *testing.T, got, was sentFact, original string) {
+// checkRepair holds a repair against the fact that it stands for. It was made between the times from and to.
+func checkRepair(t *testing.T, got, was sentFact, original string, from, to time.Time) {
 	t.Helper()
 	if got.id == was.id || got.original() != original {
 		t.Errorf("repair id %s, original_id %q; want a new id and %s", got.id, got.original(), original)
@@ -187,8 +187,14 @@ func checkRepair(t *testing.T, got, was sentFact, original string) {
 	if got.status != was.status || !reflect.DeepEqual(got.content(), was.content()) {
 		t.Errorf("the repair says %d %v, the fact said %d %v", got.status, got.content(), was.status, was.content())
 	}
-	if age := time.Since(time.UnixMilli(got.time)); age < -time.Minute || age > time.Minute {
-		t.Errorf("the repair is dated %v ago, want now", age)
+	datedBetween(t, got, from, to)
+}
+
+// datedBetween holds the time of a fact, which has milliseconds, against the times around its making.
+func datedBetween(t *testing.T, f sentFact, from, to time.Time) {
+	t.Helper()
+	if f.time < from.UnixMilli() || f.time > to.UnixMilli() {
+		t.Errorf("the fact is dated %v, want from %v to %v", time.UnixMilli(f.time), from, to)
 	}
 }
 
@@ -204,9 +210,11 @@ func TestAKeptFactTooOldToBeSentIsMadeAgainAsARepair(t *testing.T) {
 	_, was := a.kept(t)
 
 	a.set(0, true)
+	from := time.Now()
 	a.declare(t, kidOf(0), false) // delivered again while the transport is down: the repair is made and kept
+	to := time.Now()
 	_, repair := a.kept(t)
-	checkRepair(t, repair, was, was.id)
+	checkRepair(t, repair, was, was.id, from, to)
 
 	a.tr.set(false)
 	a.declare(t, kidOf(0), true)
@@ -215,7 +223,7 @@ func TestAKeptFactTooOldToBeSentIsMadeAgainAsARepair(t *testing.T) {
 	if len(got) != 1 || got[0].id != repair.id {
 		t.Fatalf("the transport took %v, want the repair %s once", got, repair.id)
 	}
-	checkRepair(t, got[0], was, was.id)
+	checkRepair(t, got[0], was, was.id, from, to)
 	if hasUnsent(t, a.n.srv.cfg.StateDir) {
 		t.Error("the file still holds a fact")
 	}
@@ -242,9 +250,11 @@ func TestARepairIsKeptBeforeItIsSent(t *testing.T) {
 	}
 	a.tr.mu.Unlock()
 	a.set(0, true)
+	from := time.Now()
 	mustReload(t, a.n) // written, and not taken
+	to := time.Now()
 	_, repair := a.kept(t)
-	checkRepair(t, repair, was, was.id)
+	checkRepair(t, repair, was, was.id, from, to)
 
 	a.restart()
 	if _, again := a.kept(t); again.id != repair.id {
@@ -338,8 +348,10 @@ func TestAFileOfAnEarlierReleaseIsSentOrMadeAgain(t *testing.T) {
 		if err := os.WriteFile(a.file(), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		from := time.Now()
 		a.restart()
 		mustReload(t, a.n)
+		to := time.Now()
 
 		got := a.tr.facts()
 		if len(got) != 1 {
@@ -350,7 +362,7 @@ func TestAFileOfAnEarlierReleaseIsSentOrMadeAgain(t *testing.T) {
 				t.Errorf("age %v: took %s (original_id %q), want the message as it was", age, got[0].id, got[0].original())
 			}
 		} else {
-			checkRepair(t, got[0], was, was.id)
+			checkRepair(t, got[0], was, was.id, from, to)
 		}
 		if left := a.line(t); left.ID != broken.ID || string(left.Record) != string(broken.Record) {
 			t.Errorf("age %v: the file holds %s, want the record that cannot be decoded", age, left.ID)
@@ -440,12 +452,14 @@ func TestARepairDatedAheadIsMadeAgain(t *testing.T) {
 
 	a.set(0, true)
 	a.tr.set(false)
+	from := time.Now()
 	mustReload(t, a.n)
+	to := time.Now()
 	got := a.tr.facts()
 	if len(got) != 1 || got[0].id == ahead.id {
 		t.Fatalf("the transport took %v, want one fact made again", got)
 	}
-	checkRepair(t, got[0], was, was.id)
+	checkRepair(t, got[0], was, was.id, from, to)
 }
 
 // A fact that was made while the clock was ahead is made again once it is right. Its id is not earlier than the new one, so
@@ -461,14 +475,14 @@ func TestAFactDatedAheadIsMadeAgain(t *testing.T) {
 
 	a.set(0, true)
 	a.tr.set(false)
+	from := time.Now()
 	mustReload(t, a.n)
+	to := time.Now()
 	got := a.tr.facts()
 	if len(got) != 1 || got[0].id == was.id || got[0].original() != "" || !reflect.DeepEqual(got[0].content(), was.content()) {
 		t.Fatalf("the transport took %v, want the fact made again with no original_id", got)
 	}
-	if age := time.Since(time.UnixMilli(got[0].time)); age < -time.Minute || age > time.Minute {
-		t.Errorf("the fact is dated %v ago, want now", age)
-	}
+	datedBetween(t, got[0], from, to)
 }
 
 // Without a synchronised clock a fact that is too old stays as it is, with an alert, and is made again once the clock is.
@@ -492,12 +506,78 @@ func TestNoRepairWithoutASynchronisedClock(t *testing.T) {
 		t.Error("the log has no alert")
 	}
 	a.set(0, true)
+	from := time.Now()
 	mustReload(t, a.n)
+	to := time.Now()
 	got := a.tr.facts()
 	if len(got) != 1 {
 		t.Fatalf("the transport took %v, want the repair", got)
 	}
-	checkRepair(t, got[0], was, was.id)
+	checkRepair(t, got[0], was, was.id, from, to)
+}
+
+// A clock that fell back and is not synchronised gives no kept fact a new id: a declaration that was written in part and is
+// delivered again then leaves the fact as it was, and it goes out under the id that it had.
+//
+// verifies: REQ-KEYS-360
+func TestAClockThatFellBackLeavesAKeptFactAsItIs(t *testing.T) {
+	t.Parallel()
+	a := newAgeEnv(t, 0)
+	a.tr.set(true)
+	writes := func(fail bool) {
+		a.e.store.mu.Lock()
+		defer a.e.store.mu.Unlock()
+		a.e.store.failWrites = fail
+	}
+	writes(true)
+	_, err := a.n.revoke(append(a.e.declare("compromise", kidOf(0)), "allow_unknown: true\n"...))
+	wantRefusal(t, err, connect.CodeUnavailable, reasonPartial)
+	kept, was := a.kept(t)
+
+	a.set(-30*days, false)
+	writes(false)
+	a.declare(t, kidOf(0), false)
+	if now := a.line(t); now.ID != kept.ID || string(now.Record) != string(kept.Record) {
+		t.Fatalf("the file holds %s, want the fact as it was, %s", now.ID, kept.ID)
+	}
+	a.set(0, true)
+	a.tr.set(false)
+	mustReload(t, a.n)
+	if got := a.tr.facts(); len(got) != 1 || got[0].id != was.id || got[0].original() != "" {
+		t.Fatalf("the transport took %v, want %s as it was made", got, was.id)
+	}
+}
+
+// A line whose record is a good record of another action is not sent and not dropped.
+//
+// verifies: REQ-KEYS-360
+func TestARecordOfAnotherActionStays(t *testing.T) {
+	log := captureLog(t)
+	a := newAgeEnv(t, 0)
+	a.tr.set(true)
+	a.declare(t, kidOf(0), false)
+	kept, _ := a.kept(t)
+	a.n.stop()
+	var err error
+	kept.ID, kept.Record, err = a.au.Prepare(context.Background(), Event{
+		Action: ActionRevocationRemoved, Failure: true, Reason: reasonRevocationRemoved,
+		Fields: map[string]any{"kid": kidOf(0), "reason": "compromise", "node": "node-1", "document_sha384": kept.Document},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(a.file(), []byte(unsentHeader+"\n"+oldLine(t, kept)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.tr.set(false)
+	a.restart()
+	mustReload(t, a.n)
+	if left := a.line(t); left.ID != kept.ID || string(left.Record) != string(kept.Record) {
+		t.Errorf("the file holds %s, want the line as it was", left.ID)
+	}
+	if !strings.Contains(log.String(), "alert=audit-fact-unsent") {
+		t.Error("the log has no alert")
+	}
 }
 
 // A record whose keys are not the ones of its line is not sent: the line stays, with an alert.

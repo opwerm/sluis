@@ -124,14 +124,14 @@ func (s *Server) sendFact(ctx context.Context, kept keptFact, t, r tally, event 
 		repaired, keep := false, false
 		if err != nil { // the id is too old for a record of now: the fact gets another one
 			ev.MessageID = ""
-			id, record, err = s.cfg.Auditor.Prepare(ctx, ev)
-			// A fact that waited past what the library sends is a repair of the message that it had (repair.go), which only
-			// a synchronised clock can say: without one it stays as it is.
-			if err == nil && tooOldFor(f.ID, id) {
-				switch {
-				case !s.clockSynced():
-					keep = true
-				case ev.OriginalID == "":
+			// A new id is dated by the clock, so without a synchronised one a fact that waited stays as it is, whether the clock
+			// went back or ahead.
+			if keep = !kept.fresh && !s.clockSynced(); keep {
+				err = nil
+			} else {
+				id, record, err = s.cfg.Auditor.Prepare(ctx, ev)
+				// A fact that waited past what the library sends is a repair of the message that it had (repair.go).
+				if err == nil && ev.OriginalID == "" && tooOldFor(f.ID, id) {
 					ev.OriginalID = f.ID
 					id, record, err = s.cfg.Auditor.Prepare(ctx, ev)
 					repaired = true
@@ -157,7 +157,7 @@ func (s *Server) sendFact(ctx context.Context, kept keptFact, t, r tally, event 
 				d.unsent = next
 			}
 			if repaired {
-				logRepair(id, old)
+				logRepair(id, ev.OriginalID, old)
 			}
 		}
 	}

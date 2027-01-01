@@ -43,6 +43,7 @@ import (
 	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
 	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
 	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
+	"sluis.id/kits/go/audit"
 	"sluis.id/kits/go/kernelclock"
 	spin "sluis.id/kits/go/pinrelease"
 	"sluis.id/kits/go/registry"
@@ -717,7 +718,16 @@ func (r *recorder) Prepare(_ context.Context, ev Event) (string, []byte, error) 
 	if ev.MessageID == "" {
 		ev.MessageID = fmt.Sprintf("fact-%d", preparedID.Add(1))
 	}
-	record, err := json.Marshal(ev)
+	// The record has what key@ reads back from a record of the library before it sends it.
+	status := audit.StatusSuccess
+	if ev.Failure {
+		status = audit.StatusFailure
+	}
+	record, err := json.Marshal(map[string]any{
+		"metadata":  map[string]any{"uid": ev.MessageID, "event_code": ev.Action},
+		"status_id": status,
+		"unmapped":  map[string]any{"sluis": ev.Fields},
+	})
 	if err != nil {
 		return "", nil, err
 	}
