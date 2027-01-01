@@ -41,7 +41,7 @@ Three things have no fixed place beside these steps.
 
 | What | State |
 |---|---|
-| **Short-lived keys for Cloudflare R2** | Decided and built, but the code is not merged yet: it is not part of the program |
+| **Short-lived keys for Cloudflare R2** | Built, and in the next version. Not yet tried against a real bucket: only against a stand-in for Cloudflare |
 | **The rest of the console** | Open. The [small console](/decisions/0111-a-small-console-shows-the-people-and-ends-access/), which shows people and ends access, is built |
 | **Approvals by chat** | Open, not built |
 

@@ -30,7 +30,7 @@ State of 1 January 2027. "In service" means that it does real work today. "In te
 | Access to Kubernetes from such a token | in service | in test, against a real API server |
 | Access to AWS from such a token | in service | in test, against a stand-in for AWS |
 | Credentials for programs and CI jobs, from a proof of who they are, with no stored secret | in service | the proof of a job is checked and gets nothing yet; planned, step 5 |
-| Short-lived Cloudflare API tokens and R2 credentials | in service | R2 credentials built, not yet part of the program; API tokens planned; no step of their own |
+| Short-lived Cloudflare API tokens and R2 credentials | in service | R2 credentials built, in the next version, not yet tried against a real bucket; API tokens planned; no step of their own |
 | GitHub App tokens, limited to repositories and permissions | in service | designed; no step yet |
 | Sign-in of AI agents to MCP servers, with no registration by hand (client ID metadata documents) | in service | designed, not built; an agent named in the configuration signs in, in test |
 | Google Workspace: sign-in and directory | in service | sign-in as with any OpenID Connect provider, in test; live accounts in step 5; directory designed, no step yet |
