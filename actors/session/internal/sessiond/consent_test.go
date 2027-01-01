@@ -494,6 +494,26 @@ func TestOneFactorIsNotEnoughAndIsNotAskedForAgain(t *testing.T) {
 	}
 }
 
+// A sign-in that came from outside is told to add a passkey at home, and gets no link: the route is not served there.
+func TestOneFactorFromOutsideGetsNoLinkToAddAPasskey(t *testing.T) {
+	const link, words = `href="/passkeys/add"`, "You can add a passkey at home."
+	for _, outside := range []bool{false, true} {
+		e := agentEnv(t)
+		e.says("alice", "", 0)
+		// Passkeys are on: without them nothing tells a person to add one.
+		putPasskeyConfig(e, []string{passkeyOrigin})
+		_, a, _ := (&browser{e: e}).ask(asked(scopeRead, rsURI))
+		r := e.callback(&sessionv2alpha1.CallbackRequest{
+			Code: "up", State: location(t, a).Query().Get("state"), Cookie: cookieValue(t, a), Outside: outside,
+		})
+		e.wantPage(r, http.StatusForbidden, "agent-passkey")
+		body := string(r.GetBody())
+		if strings.Contains(body, link) == outside || strings.Contains(body, words) != outside {
+			t.Errorf("outside %v: %s", outside, body)
+		}
+	}
+}
+
 // A session of one factor, from a person's sign-in, does not answer: the upstream is asked to authenticate anew.
 func TestASessionOfOneFactorSignsInAgain(t *testing.T) {
 	e := agentEnv(t)

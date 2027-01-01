@@ -63,6 +63,7 @@ var knownScopes = map[string]bool{"openid": true, "profile": true, "email": true
 // section 10.15). Every other error goes to the registered redirect_uri as RFC 6749 section 4.1.2.1 says.
 func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2alpha1.AuthorizeRequest]) (*connect.Response[typev2alpha1.HttpReply], error) {
 	r := req.Msg
+	ctx = withOutside(ctx, r.GetOutside())
 	b, err := s.opts.Config.Boundary(ctx)
 	if err != nil {
 		return nil, unavailable("boundary", err)

@@ -102,6 +102,7 @@ func passkeyRefusal(err error) (string, bool) {
 // Every answer is made fit for a form post (afterPost), because the redirects of admit go to other origins.
 func (s *Service) PasskeySignIn(ctx context.Context, req *connect.Request[sessionv2alpha1.PasskeySignInRequest]) (*connect.Response[typev2alpha1.HttpReply], error) {
 	r := req.Msg
+	ctx = withOutside(ctx, r.GetOutside())
 	now := s.now()
 	b, err := s.opts.Config.Boundary(ctx)
 	if err != nil {

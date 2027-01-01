@@ -47,6 +47,7 @@ type AuthorizeRequest struct {
 	PasskeyMarker       string                 `protobuf:"bytes,17,opt,name=passkey_marker,json=passkeyMarker,proto3" json:"passkey_marker,omitempty"`                    // the value of the sluis passkey marker cookie, if sent: a constant that says a passkey was registered or used in this browser, and nothing of a person
 	SessionCookie       string                 `protobuf:"bytes,18,opt,name=session_cookie,json=sessionCookie,proto3" json:"session_cookie,omitempty"`                    // the value of the sluis session cookie, if sent: the browser's sessions, sealed (SessionCookie)
 	Resource            []string               `protobuf:"bytes,19,rep,name=resource,proto3" json:"resource,omitempty"`                                                   // every value of the resource parameter (RFC 8707); session takes one and answers invalid_target to more
+	Outside             bool                   `protobuf:"varint,20,opt,name=outside,proto3" json:"outside,omitempty"`                                                    // set by entry, never read from the request: it came in on the socket of the edge connector, where no passkey is added
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -214,6 +215,13 @@ func (x *AuthorizeRequest) GetResource() []string {
 	return nil
 }
 
+func (x *AuthorizeRequest) GetOutside() bool {
+	if x != nil {
+		return x.Outside
+	}
+	return false
+}
+
 // CallbackRequest is the answer of the upstream to the sign-in redirect.
 type CallbackRequest struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
@@ -224,6 +232,7 @@ type CallbackRequest struct {
 	Iss              string                 `protobuf:"bytes,5,opt,name=iss,proto3" json:"iss,omitempty"`                                                   // RFC 9207 issuer identification, if sent
 	Cookie           string                 `protobuf:"bytes,6,opt,name=cookie,proto3" json:"cookie,omitempty"`                                             // the value of the sluis sign-in cookie, if sent
 	SessionCookie    string                 `protobuf:"bytes,7,opt,name=session_cookie,json=sessionCookie,proto3" json:"session_cookie,omitempty"`          // the value of the sluis session cookie, if sent (SessionCookie)
+	Outside          bool                   `protobuf:"varint,8,opt,name=outside,proto3" json:"outside,omitempty"`                                          // set by entry, never read from the request (AuthorizeRequest.outside)
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -305,6 +314,13 @@ func (x *CallbackRequest) GetSessionCookie() string {
 		return x.SessionCookie
 	}
 	return ""
+}
+
+func (x *CallbackRequest) GetOutside() bool {
+	if x != nil {
+		return x.Outside
+	}
+	return false
 }
 
 // TokenRequest is the token request (RFC 6749 section 4.1.3 and 6, RFC 8628 section 3.4).
@@ -890,6 +906,7 @@ type PasskeySignInRequest struct {
 	Cookie        string                 `protobuf:"bytes,2,opt,name=cookie,proto3" json:"cookie,omitempty"`                                    // the value of the sluis ceremony cookie, which holds the sealed ceremony
 	SigninCookie  string                 `protobuf:"bytes,3,opt,name=signin_cookie,json=signinCookie,proto3" json:"signin_cookie,omitempty"`    // the value of the sluis sign-in cookie, which holds the pending sign-in
 	SessionCookie string                 `protobuf:"bytes,4,opt,name=session_cookie,json=sessionCookie,proto3" json:"session_cookie,omitempty"` // the value of the sluis session cookie, if sent (SessionCookie)
+	Outside       bool                   `protobuf:"varint,5,opt,name=outside,proto3" json:"outside,omitempty"`                                 // set by entry, never read from the request (AuthorizeRequest.outside)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -950,6 +967,13 @@ func (x *PasskeySignInRequest) GetSessionCookie() string {
 		return x.SessionCookie
 	}
 	return ""
+}
+
+func (x *PasskeySignInRequest) GetOutside() bool {
+	if x != nil {
+		return x.Outside
+	}
+	return false
 }
 
 // RevokeRequest is the token revocation request (RFC 7009 section 2.1). The client authenticates as at the token endpoint.
@@ -4032,7 +4056,7 @@ var File_sluis_session_v2alpha1_session_proto protoreflect.FileDescriptor
 
 const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\n" +
-	"$sluis/session/v2alpha1/session.proto\x12\x16sluis.session.v2alpha1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1esluis/type/v2alpha1/type.proto\"\xf6\x04\n" +
+	"$sluis/session/v2alpha1/session.proto\x12\x16sluis.session.v2alpha1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1esluis/type/v2alpha1/type.proto\"\x90\x05\n" +
 	"\x10AuthorizeRequest\x12#\n" +
 	"\rresponse_type\x18\x01 \x01(\tR\fresponseType\x12\x1b\n" +
 	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12!\n" +
@@ -4055,7 +4079,8 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\rid_token_hint\x18\x10 \x01(\tR\vidTokenHint\x12%\n" +
 	"\x0epasskey_marker\x18\x11 \x01(\tR\rpasskeyMarker\x12%\n" +
 	"\x0esession_cookie\x18\x12 \x01(\tR\rsessionCookie\x12\x1a\n" +
-	"\bresource\x18\x13 \x03(\tR\bresource\"\xcf\x01\n" +
+	"\bresource\x18\x13 \x03(\tR\bresource\x12\x18\n" +
+	"\aoutside\x18\x14 \x01(\bR\aoutside\"\xe9\x01\n" +
 	"\x0fCallbackRequest\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x14\n" +
@@ -4063,7 +4088,8 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\x11error_description\x18\x04 \x01(\tR\x10errorDescription\x12\x10\n" +
 	"\x03iss\x18\x05 \x01(\tR\x03iss\x12\x16\n" +
 	"\x06cookie\x18\x06 \x01(\tR\x06cookie\x12%\n" +
-	"\x0esession_cookie\x18\a \x01(\tR\rsessionCookie\"\xc8\x03\n" +
+	"\x0esession_cookie\x18\a \x01(\tR\rsessionCookie\x12\x18\n" +
+	"\aoutside\x18\b \x01(\bR\aoutside\"\xc8\x03\n" +
 	"\fTokenRequest\x12\x1d\n" +
 	"\n" +
 	"grant_type\x18\x01 \x01(\tR\tgrantType\x12\x12\n" +
@@ -4111,12 +4137,13 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\x11PasskeyAddRequestJ\x04\b\x01\x10\x02R\tclient_id\"L\n" +
 	"\x16PasskeyRegisterRequest\x12\x1a\n" +
 	"\bresponse\x18\x01 \x01(\tR\bresponse\x12\x16\n" +
-	"\x06cookie\x18\x02 \x01(\tR\x06cookie\"\x96\x01\n" +
+	"\x06cookie\x18\x02 \x01(\tR\x06cookie\"\xb0\x01\n" +
 	"\x14PasskeySignInRequest\x12\x1a\n" +
 	"\bresponse\x18\x01 \x01(\tR\bresponse\x12\x16\n" +
 	"\x06cookie\x18\x02 \x01(\tR\x06cookie\x12#\n" +
 	"\rsignin_cookie\x18\x03 \x01(\tR\fsigninCookie\x12%\n" +
-	"\x0esession_cookie\x18\x04 \x01(\tR\rsessionCookie\"\x94\x02\n" +
+	"\x0esession_cookie\x18\x04 \x01(\tR\rsessionCookie\x12\x18\n" +
+	"\aoutside\x18\x05 \x01(\bR\aoutside\"\x94\x02\n" +
 	"\rRevokeRequest\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12&\n" +
 	"\x0ftoken_type_hint\x18\x02 \x01(\tR\rtokenTypeHint\x12\x1b\n" +
