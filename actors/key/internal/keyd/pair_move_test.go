@@ -594,8 +594,9 @@ func TestAKeyStoreThatFailsAPairWrap(t *testing.T) {
 	bad.short.Store(true)
 	wantRefusal(t, open(), connect.CodeUnavailable, reasonDriver)
 	bad.short.Store(false)
-	n.srv.openTimeoutOverride = 50 * time.Millisecond
-	n.driver.ecdhHold.Store(int64(time.Second))
+	// The limit holds for the read of the wrap too, which a busy machine makes slow: only the driver may run out of it.
+	n.srv.openTimeoutOverride = time.Second
+	n.driver.ecdhHold.Store(int64(3 * time.Second))
 	wantRefusal(t, open(), connect.CodeUnavailable, reasonDriver)
 	n.driver.ecdhHold.Store(0)
 	n.srv.openTimeoutOverride = 0
