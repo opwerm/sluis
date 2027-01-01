@@ -857,3 +857,25 @@ func TestARefusedCallbackIsAuditedWhenKeyCannotNameTheClient(t *testing.T) {
 		t.Errorf("user = %v, want unknown with type_id 0", user)
 	}
 }
+
+// The person is made before the code is written: when that write fails, the record says that a person was made and that the
+// sign-in did not finish.
+func TestCallbackThatFailsAfterThePersonIsMadeIsAudited(t *testing.T) {
+	e := newEnv(t, nil)
+	cb, _ := e.started()
+	e.store.failKind = "auth-code"
+	_, err := e.client.Callback(context.Background(), connect.NewRequest(cb))
+	if connect.CodeOf(err) != connect.CodeUnavailable {
+		t.Fatalf("err = %v", err)
+	}
+	codes := e.eventCodes()
+	if len(codes) != 2 || codes[1] != "session.signin" {
+		t.Fatalf("records = %v", codes)
+	}
+	raw := string(mustJSON(e.records()[1]))
+	for _, want := range []string{`"incomplete"`, `"new_person":true`} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("the record does not hold %s: %s", want, raw)
+		}
+	}
+}
