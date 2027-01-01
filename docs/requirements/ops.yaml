@@ -2012,3 +2012,16 @@ requirements:
     issues: [1017]
     verification:
       - {kind: integration-test, ref: "the inventory's rows compared with the covered rows of an installation; a missing one stops the move"}
+  - id: REQ-OPS-149
+    area: OPS
+    statement: "`sluis node can-serve` MUST say by its exit code, within 5 seconds and without writing an audit record, whether the node can serve sign-ins, cannot, or could not be asked."
+    rationale: "A watchdog takes a locked or broken node out of service, must not mistake a question it could not ask for a broken node, and asks every few seconds."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    tests: [cli/sluis/canserve_test.go]
+    verification:
+      - {kind: integration-test, ref: "stand-ins for a locked card, a store with no leader, a unit down, a part that hangs and a caller that may not ask: exit 3 or 1 within the time, and no path of entry but /healthz is asked"}
