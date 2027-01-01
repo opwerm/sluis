@@ -2,6 +2,177 @@
 //! "validates each request against closed parameter lists generated from these contracts and from
 //! the standards"). A test reads the `.proto` files and fails when a list and its message differ,
 //! so a field added to a contract cannot be forgotten here.
+//!
+//! The routes themselves are the table of [`Route`] below: every path `entry` serves, with its methods, the name the audit
+//! record has for it, and the door it is behind.
+
+use http::Method;
+
+use crate::{console, kv, search, sessions};
+
+/// Who may reach a route besides the people and programs at home. A row cannot be written without one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Door {
+    /// Served to the internet too.
+    Outside,
+    /// Served at home only.
+    HomeOnly,
+}
+
+/// The paths of a row.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Pattern {
+    /// This path and no other.
+    Exact(&'static str),
+    /// Every path that begins with this.
+    Prefix(&'static str),
+    /// A well-known name of the discovery document, alone or with an issuer's path after it ([`discovery_suffix`]).
+    Discovery,
+    /// `/credentials/<target>` ([`target_of`]).
+    Credentials,
+    /// The console's API ([`console::is_api`]).
+    ConsoleApi,
+    /// Every path that no row above it took.
+    Any,
+}
+
+impl Pattern {
+    fn matches(self, path: &str) -> bool {
+        match self {
+            Self::Exact(p) => path == p,
+            Self::Prefix(p) => path.starts_with(p),
+            Self::Discovery => discovery_suffix(path).is_some(),
+            Self::Credentials => target_of(path).is_some(),
+            Self::ConsoleApi => console::is_api(path),
+            Self::Any => true,
+        }
+    }
+}
+
+/// One row of the route table.
+#[derive(Debug)]
+pub(crate) struct Row {
+    /// The front that serves it; `None` is every front.
+    pub front: Option<Front>,
+    pub path: Pattern,
+    /// The methods it serves, and the `Allow` header of the 405 that every other gets.
+    pub methods: &'static [Method],
+    pub allow: &'static str,
+    /// The route as the audit record names it: `entry.<name>` of docs/architecture/audit-actions.yaml.
+    pub name: &'static str,
+    // One socket serves everything as yet, so only a test reads it.
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub door: Door,
+}
+
+/// Makes [`Route`], the list of its variants and the row of each from one list, so that a route without a row, and a row
+/// without a door, do not compile. A path is matched against the rows in the order they are written.
+macro_rules! routes {
+    ($($route:ident: $front:expr, $path:expr, [$($method:ident),+] $allow:literal, route: $name:expr, $door:ident;)+) => {
+        /// A route of `entry`. `handler::route` matches on it without a wildcard, so a new row needs its code too.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub(crate) enum Route { $($route),+ }
+
+        impl Route {
+            pub(crate) const ALL: &'static [Self] = &[$(Self::$route),+];
+
+            pub(crate) const fn row(self) -> &'static Row {
+                match self {
+                    $(Self::$route => const {
+                        &Row {
+                            front: $front,
+                            path: $path,
+                            methods: &[$(Method::$method),+],
+                            allow: $allow,
+                            name: $name,
+                            door: Door::$door,
+                        }
+                    }),+
+                }
+            }
+        }
+    };
+}
+
+const IDENTITY: Option<Front> = Some(Front::Identity);
+const AUDIT: Option<Front> = Some(Front::Audit);
+const CONSOLE: Option<Front> = Some(Front::Console);
+
+use Pattern::{Any, ConsoleApi, Credentials, Discovery, Exact, Prefix};
+
+routes! {
+    // The liveness probe of every front.
+    Health: None, Exact("/healthz"), [GET, HEAD] "GET, HEAD", route: "health", HomeOnly;
+    Authorize: IDENTITY, Exact("/authorize"), [GET, POST] "GET, POST", route: "authorize", Outside;
+    Callback: IDENTITY, Exact("/callback"), [GET] "GET", route: "callback", Outside;
+    // The two routes that add a passkey are served at home only. A passkey belongs to the name of the site, so a person who
+    // is away cannot add one; opening these two to one person for a short time is where that would be built, in
+    // `Route::find`.
+    PasskeysAdd: IDENTITY, Exact("/passkeys/add"), [GET] "GET", route: "passkeys_add", HomeOnly;
+    PasskeysRegister: IDENTITY, Exact("/passkeys/register"), [POST] "POST", route: "passkeys_register", HomeOnly;
+    // A sign-in with a passkey that exists, a step of `/authorize`.
+    PasskeysSignin: IDENTITY, Exact("/passkeys/signin"), [POST] "POST", route: "passkeys_signin", Outside;
+    Token: IDENTITY, Exact("/token"), [POST] "POST", route: "token", Outside;
+    Device: IDENTITY, Exact("/device"), [GET, POST] "GET, POST", route: "device", Outside;
+    DeviceDecision: IDENTITY, Exact("/device/decision"), [POST] "POST", route: "device_decision", Outside;
+    AgentConsent: IDENTITY, Exact("/login/agent-consent"), [POST] "POST", route: "agent_consent", Outside;
+    Signout: IDENTITY, Exact("/signout"), [GET, POST] "GET, POST", route: "signout", Outside;
+    Sessions: IDENTITY, Exact("/sessions"), [GET, POST] "GET, POST", route: "sessions", Outside;
+    EndSession: IDENTITY, Exact("/end_session"), [GET, POST] "GET, POST", route: "end_session", Outside;
+    DeviceAuthorization: IDENTITY, Exact("/device_authorization"), [POST] "POST", route: "device_authorization", Outside;
+    Userinfo: IDENTITY, Exact("/userinfo"), [GET, POST] "GET, POST", route: "userinfo", Outside;
+    Revoke: IDENTITY, Exact("/revoke"), [POST] "POST", route: "revoke", Outside;
+    Discovery: IDENTITY, Discovery, [GET, HEAD] "GET, HEAD", route: "discovery", Outside;
+    Jwks: IDENTITY, Exact("/jwks"), [GET, HEAD] "GET, HEAD", route: "jwks", Outside;
+    // What answers with a secret value or changes another person's rights stays at home.
+    Credentials: IDENTITY, Credentials, [GET] "GET", route: "credentials", HomeOnly;
+    Kv: IDENTITY, Prefix(kv::PREFIX), [POST] "POST", route: "kv", HomeOnly;
+    SessionsApi: IDENTITY, Prefix(sessions::SESSIONS), [POST] "POST", route: "sessions_api", HomeOnly;
+    PersonsApi: IDENTITY, Prefix(sessions::PERSONS), [POST] "POST", route: "persons_api", HomeOnly;
+    // The audit front and the console's host.
+    Search: AUDIT, Exact(search::PATH), [POST] "POST", route: "search", HomeOnly;
+    ConsoleApi: CONSOLE, ConsoleApi, [POST] "POST", route: console::API_ROUTE, HomeOnly;
+    ConsolePage: CONSOLE, Any, [GET, HEAD] "GET, HEAD", route: console::PAGE_ROUTE, HomeOnly;
+}
+
+impl Route {
+    /// The route of `path` on `front`: the first row that takes it. `None` is a path that no front serves.
+    pub(crate) fn find(front: Front, path: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|r| {
+            let row = r.row();
+            row.front.is_none_or(|f| f == front) && row.path.matches(path)
+        })
+    }
+}
+
+/// The two well-known names of the discovery document: OpenID Connect Discovery 1.0 section 4 and RFC 8414 section 3. The
+/// document is the same at both (it is the OpenID Provider Metadata, which carries the Authorization Server Metadata's
+/// members that sluis serves).
+const DISCOVERY_NAMES: [&str; 2] = [
+    "/.well-known/openid-configuration",
+    "/.well-known/oauth-authorization-server",
+];
+
+/// What follows a well-known name in `path`: `Some("")` for the name itself, `Some("/rest")` for the name with a path
+/// inserted after it (RFC 8414 section 3.1: the name goes between the host and the issuer's path), `None` for any other
+/// path. Whether the inserted path is the issuer's is decided against the issuer, which only the store knows.
+pub(crate) fn discovery_suffix(path: &str) -> Option<&str> {
+    DISCOVERY_NAMES.iter().find_map(|name| {
+        path.strip_prefix(name)
+            .filter(|rest| rest.is_empty() || rest.starts_with('/'))
+    })
+}
+
+/// The name of the target in the path of a request for a storage key, `/credentials/<target>`, when it has the shape of one: 1 to 63
+/// characters of a-z, 0-9 and -, and no - at the start (the id of an `InstallationMinterTarget`). Any other path is no route.
+pub(crate) fn target_of(path: &str) -> Option<&str> {
+    path.strip_prefix("/credentials/").filter(|t| {
+        (1..=63).contains(&t.len())
+            && !t.starts_with('-')
+            && t.bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+    })
+}
 
 /// Which set of routes an instance serves (0028 "The audit front": the same executable, with the
 /// route table of the audit contracts and an instance name of its own).
@@ -328,6 +499,63 @@ mod tests {
                 decl.split_whitespace().last().map(str::to_owned)
             })
             .collect()
+    }
+
+    /// The names of the table are the `entry.*` actions of the audit catalogue, both ways: `connection` (a refused peer)
+    /// and `unrouted` (a path that is no route) are the two that no row has.
+    #[test]
+    fn the_route_table_and_the_audit_actions_name_the_same_routes() {
+        const ACTIONS: &str = include_str!("../../../docs/architecture/audit-actions.yaml");
+        let listed: BTreeSet<&str> = ACTIONS
+            .split("name: entry.")
+            .skip(1)
+            .map(|s| {
+                let end = s.find(|c: char| !(c.is_ascii_lowercase() || c == '_'));
+                &s[..end.unwrap_or(s.len())]
+            })
+            .collect();
+        let mut table: BTreeSet<&str> = Route::ALL.iter().map(|r| r.row().name).collect();
+        assert_eq!(table.len(), Route::ALL.len(), "a name is on two rows");
+        table.extend(["connection", "unrouted"]);
+        assert_eq!(table, listed);
+    }
+
+    /// The doors, written out once more: a route that goes to the internet is a change of this list too.
+    #[test]
+    fn the_routes_behind_the_outside_door_are_these() {
+        let outside: Vec<&str> = Route::ALL
+            .iter()
+            .filter(|r| r.row().door == Door::Outside)
+            .map(|r| r.row().name)
+            .collect();
+        assert_eq!(
+            outside,
+            [
+                "authorize",
+                "callback",
+                "passkeys_signin",
+                "token",
+                "device",
+                "device_decision",
+                "agent_consent",
+                "signout",
+                "sessions",
+                "end_session",
+                "device_authorization",
+                "userinfo",
+                "revoke",
+                "discovery",
+                "jwks",
+            ]
+        );
+    }
+
+    #[test]
+    fn allow_names_the_methods_of_the_row() {
+        for r in Route::ALL {
+            let methods: Vec<&str> = r.row().methods.iter().map(http::Method::as_str).collect();
+            assert_eq!(r.row().allow, methods.join(", "), "{r:?}");
+        }
     }
 
     fn set(list: &[&str], extra: &[&str]) -> BTreeSet<String> {

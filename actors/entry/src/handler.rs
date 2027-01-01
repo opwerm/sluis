@@ -41,13 +41,12 @@ use crate::limit::{Limit, Limiter, client_of, client_of_assertion, forwarded_ip}
 use crate::params::{Bad, FORM_MAX, Params, QUERY_MAX};
 use crate::refusals::{Refusal, Refusals};
 use crate::refuse::{self, Form, Refuse};
-use crate::routes::{self, Front};
+use crate::routes::{self, Front, Route, discovery_suffix, target_of};
 use crate::search;
 use crate::sessions;
 
-/// The path of the liveness probe, and its route name. An answered probe writes no audit record (S-3); a refused
-/// one is audited as `entry.health`, which the audit catalogue of an installation lists.
-const HEALTH_PATH: &str = "/healthz";
+/// The route name of the liveness probe. An answered probe writes no audit record (S-3); a refused one is audited as
+/// `entry.health`, which the audit catalogue of an installation lists.
 const HEALTH_ROUTE: &str = "health";
 
 /// The whole request, from the first byte read to the last written.
@@ -406,12 +405,13 @@ fn rpc(e: &connectrpc::ConnectError) -> Refuse {
     Refuse::rpc(e.code)
 }
 
-/// The methods a route serves, and `Allow` for the 405.
-fn method_ok(m: &Method, allowed: &[Method], allow: &'static str) -> Result<(), Refuse> {
-    if allowed.contains(m) {
+/// The methods a route serves, and `Allow` for the 405: both are the row's.
+fn method_ok(m: &Method, route: Route) -> Result<(), Refuse> {
+    let row = route.row();
+    if row.methods.contains(m) {
         Ok(())
     } else {
-        Err(Refuse::method(allow))
+        Err(Refuse::method(row.allow))
     }
 }
 
@@ -431,13 +431,16 @@ async fn route(
 ) -> Result<Done, Refuse> {
     let (parts, body) = req.into_parts();
     let query = parts.uri.query().unwrap_or("");
-    match (state.front, parts.uri.path()) {
-        (Front::Identity, "/authorize") => {
-            trace.route = "authorize";
+    let path = parts.uri.path();
+    // The table of routes says which paths there are (`routes::Route`); what each does is here.
+    let route = Route::find(state.front, path).ok_or(Refuse::new(404, "route"))?;
+    trace.route = route.row().name;
+    match route {
+        Route::Authorize => {
             // GET with the parameters in the query, or POST with them in a form body (OpenID Connect Core section
             // 3.1.2.1: an authorization endpoint MUST support both). A POST with a query is a request with two
             // sources for its parameters, and is refused as the token endpoint refuses it.
-            method_ok(&parts.method, &[Method::GET, Method::POST], "GET, POST")?;
+            method_ok(&parts.method, route)?;
             // The source address is counted before a byte of the body is read (ADR 0036): a request past the bound costs
             // nothing but the refusal.
             state
@@ -503,9 +506,8 @@ async fn route(
                 .map_err(|e| rpc(&e))?;
             Ok(Done::Relay(reply.into_owned()))
         }
-        (Front::Identity, "/callback") => {
-            trace.route = "callback";
-            method_ok(&parts.method, &[Method::GET], "GET")?;
+        Route::Callback => {
+            method_ok(&parts.method, route)?;
             no_body(&body)?;
             // The upstream answers sluis as a client: unknown response parameters are dropped,
             // unread and unlogged (RFC 6749 section 4.1.2). Only the fields below are passed on.
@@ -528,11 +530,10 @@ async fn route(
                 .map_err(|e| rpc(&e))?;
             Ok(Done::Relay(reply.into_owned()))
         }
-        (Front::Identity, "/passkeys/add") => {
-            trace.route = "passkeys_add";
+        Route::PasskeysAdd => {
             // The person is sent to the upstream to authenticate again; nothing is written. The route takes no parameter: the client
             // whose admission the registration is decided on is the operator's pin in SignInMethods.
-            method_ok(&parts.method, &[Method::GET], "GET")?;
+            method_ok(&parts.method, route)?;
             state
                 .limiter
                 .address(Limit::RecoveryAddress, &parts.headers)
@@ -555,9 +556,8 @@ async fn route(
                 .map_err(|e| rpc(&e))?;
             Ok(Done::Relay(reply.into_owned()))
         }
-        (Front::Identity, "/passkeys/register") => {
-            trace.route = "passkeys_register";
-            method_ok(&parts.method, &[Method::POST], "POST")?;
+        Route::PasskeysRegister => {
+            method_ok(&parts.method, route)?;
             state
                 .limiter
                 .address(Limit::RecoveryAddress, &parts.headers)
@@ -585,9 +585,8 @@ async fn route(
                 .map_err(|e| rpc(&e))?;
             Ok(Done::Relay(reply.into_owned()))
         }
-        (Front::Identity, "/passkeys/signin") => {
-            trace.route = "passkeys_signin";
-            method_ok(&parts.method, &[Method::POST], "POST")?;
+        Route::PasskeysSignin => {
+            method_ok(&parts.method, route)?;
             // A step of the sign-in that `/authorize` began, so it is counted with `/authorize` and not with the recovery routes,
             // whose bound is for something a person does once.
             state
@@ -622,62 +621,54 @@ async fn route(
                 .map_err(|e| rpc(&e))?;
             Ok(Done::Relay(reply.into_owned()))
         }
-        (Front::Identity, "/token") => {
-            trace.route = "token";
-            method_ok(&parts.method, &[Method::POST], "POST")?;
+        Route::Token => {
+            method_ok(&parts.method, route)?;
             state
                 .limiter
                 .address(Limit::TokenAddress, &parts.headers)
                 .await?;
             token(state, &parts.headers, query, body, trace).await
         }
-        (Front::Identity, "/device") => {
-            trace.route = "device";
-            method_ok(&parts.method, &[Method::GET, Method::POST], "GET, POST")?;
+        Route::Device => {
+            method_ok(&parts.method, route)?;
             if parts.method == Method::GET {
                 device_page(state, &parts.headers, query, &body).await
             } else {
                 device_lookup(state, &parts.headers, query, body).await
             }
         }
-        (Front::Identity, "/device/decision") => {
-            trace.route = "device_decision";
-            method_ok(&parts.method, &[Method::POST], "POST")?;
+        Route::DeviceDecision => {
+            method_ok(&parts.method, route)?;
             device_decision(state, &parts.headers, query, body).await
         }
-        (Front::Identity, "/login/agent-consent") => {
-            trace.route = "agent_consent";
-            method_ok(&parts.method, &[Method::POST], "POST")?;
+        Route::AgentConsent => {
+            method_ok(&parts.method, route)?;
             agent_consent(state, &parts.headers, query, body).await
         }
-        (Front::Identity, "/signout") => {
-            trace.route = "signout";
-            method_ok(&parts.method, &[Method::GET, Method::POST], "GET, POST")?;
+        Route::Signout => {
+            method_ok(&parts.method, route)?;
             if parts.method == Method::GET {
                 sign_out_page(state, &parts.headers, query, &body).await
             } else {
                 sign_out(state, &parts.headers, query, body).await
             }
         }
-        (Front::Identity, "/sessions") => {
-            trace.route = "sessions";
-            method_ok(&parts.method, &[Method::GET, Method::POST], "GET, POST")?;
+        Route::Sessions => {
+            method_ok(&parts.method, route)?;
             if parts.method == Method::GET {
                 sessions_page(state, &parts.headers, query, &body).await
             } else {
                 sessions_end(state, &parts.headers, query, body).await
             }
         }
-        (Front::Identity, "/end_session") => {
-            trace.route = "end_session";
+        Route::EndSession => {
             // OpenID Connect RP-Initiated Logout 1.0 section 2: the OP MUST support both GET and POST.
-            method_ok(&parts.method, &[Method::GET, Method::POST], "GET, POST")?;
+            method_ok(&parts.method, route)?;
             end_session(state, &parts.method, &parts.headers, query, body).await
         }
-        (Front::Identity, "/device_authorization") => {
-            trace.route = "device_authorization";
+        Route::DeviceAuthorization => {
             // RFC 8628 section 3.1: POST, the parameters in a form body.
-            method_ok(&parts.method, &[Method::POST], "POST")?;
+            method_ok(&parts.method, route)?;
             // Every request that is served writes an item, so the address is counted before the body is read (REQ-AUTHN-118).
             state
                 .limiter
@@ -685,11 +676,10 @@ async fn route(
                 .await?;
             device_authorization(state, &parts.headers, query, body).await
         }
-        (Front::Identity, "/userinfo") => {
-            trace.route = "userinfo";
+        Route::Userinfo => {
             // GET or POST (OpenID Connect Core section 5.3.1). The access token is in the Authorization header and nowhere
             // else: a query is refused, so a token in a URL never reaches a log of sluis as a parameter, and so is a body.
-            method_ok(&parts.method, &[Method::GET, Method::POST], "GET, POST")?;
+            method_ok(&parts.method, route)?;
             no_body(&body)?;
             Params::parse(query, QUERY_MAX)
                 .and_then(|p| p.only(routes::USERINFO))
@@ -705,38 +695,30 @@ async fn route(
                 .map_err(|e| rpc(&e))?;
             Ok(Done::Relay(reply.into_owned()))
         }
-        (Front::Identity, "/revoke") => {
-            trace.route = "revoke";
+        Route::Revoke => {
             // RFC 7009 section 2.1: POST, the parameters in a form body and never the query (a token in a URL is logged).
-            method_ok(&parts.method, &[Method::POST], "POST")?;
+            method_ok(&parts.method, route)?;
             revoke(state, &parts.headers, query, body).await
         }
-        (_, HEALTH_PATH) => {
-            trace.route = HEALTH_ROUTE;
-            health(&parts.method, query, &body)
+        Route::Health => {
+            method_ok(&parts.method, route)?;
+            health(query, &body)
         }
-        (Front::Identity, path) if discovery_suffix(path).is_some() => {
-            trace.route = "discovery";
-            public_document(
-                state,
-                &parts.method,
-                query,
-                &body,
-                Document::Discovery(discovery_suffix(path).unwrap_or_default()),
-            )
-            .await
+        Route::Discovery => {
+            method_ok(&parts.method, route)?;
+            let which = Document::Discovery(discovery_suffix(path).unwrap_or_default());
+            public_document(state, query, &body, which).await
         }
-        (Front::Identity, "/jwks") => {
-            trace.route = "jwks";
-            public_document(state, &parts.method, query, &body, Document::KeySet).await
+        Route::Jwks => {
+            method_ok(&parts.method, route)?;
+            public_document(state, query, &body, Document::KeySet).await
         }
-        (Front::Identity, path) if target_of(path).is_some() => {
+        Route::Credentials => {
             // Where a program fetches a storage key (ADR 0107), as every AWS SDK asks a container credentials endpoint: a GET, with
             // the content of the token file as the `Authorization` header. One route for every target: which one was asked is what
             // `exchange` records, under the same correlation id.
-            trace.route = "credentials";
             let target = target_of(path).ok_or(Refuse::new(404, "route"))?;
-            method_ok(&parts.method, &[Method::GET], "GET")?;
+            method_ok(&parts.method, route)?;
             state
                 .limiter
                 .address(Limit::CredentialsAddress, &parts.headers)
@@ -757,14 +739,13 @@ async fn route(
                 .map_err(|e| rpc(&e))?;
             Ok(Done::Relay(reply.into_owned()))
         }
-        (Front::Identity, path) if path.starts_with(kv::PREFIX) => {
+        Route::Kv => {
             // One route for the service: which method was asked is what `kv` records, under the same correlation id.
-            trace.route = "kv";
             let method = path
                 .strip_prefix(kv::PREFIX)
                 .and_then(kv::Method::of)
                 .ok_or(Refuse::new(404, "route"))?;
-            method_ok(&parts.method, &[Method::POST], "POST")?;
+            method_ok(&parts.method, route)?;
             // Counted before a byte of the body is read and before `kv` is asked. `entry` reads nothing of the token, so the
             // address is all there is to count by, and one bucket holds every method (REQ-SEC-051).
             state
@@ -773,11 +754,9 @@ async fn route(
                 .await?;
             kv_call(state, method, &parts.headers, query, body).await
         }
-        (Front::Identity, path) if sessions::route(path).is_some() => {
-            let (route, method) = sessions::route(path).ok_or(Refuse::new(404, "route"))?;
-            trace.route = route;
-            let method = method.ok_or(Refuse::new(404, "route"))?;
-            method_ok(&parts.method, &[Method::POST], "POST")?;
+        Route::SessionsApi | Route::PersonsApi => {
+            let method = sessions::method(path).ok_or(Refuse::new(404, "route"))?;
+            method_ok(&parts.method, route)?;
             // Counted before a byte of the body is read, by the address alone, as for `kv` (REQ-SEC-051).
             state
                 .limiter
@@ -785,15 +764,13 @@ async fn route(
                 .await?;
             sessions_call(state, method, &parts.headers, query, body).await
         }
-        (Front::Audit, search::PATH) => {
-            trace.route = "search";
-            method_ok(&parts.method, &[Method::POST], "POST")?;
+        Route::Search => {
+            method_ok(&parts.method, route)?;
             audit_search(state, &parts.headers, query, body).await
         }
-        (Front::Console, path) if console::is_api(path) => {
-            trace.route = console::API_ROUTE;
+        Route::ConsoleApi => {
             let method = console::Method::of(path).ok_or(Refuse::new(404, "route"))?;
-            method_ok(&parts.method, &[Method::POST], "POST")?;
+            method_ok(&parts.method, route)?;
             console::admit(&parts.headers)?;
             let passed = console::passed(&parts.headers);
             // Counted before a byte of the body is read, by the sign-in when `session` has accepted it before, and by the address
@@ -805,35 +782,21 @@ async fn route(
             trace.counted = true;
             console_call(state, method, &parts.headers, passed, query, body).await
         }
-        (Front::Console, path) => {
-            trace.route = console::PAGE_ROUTE;
-            method_ok(&parts.method, &console::PAGE_METHODS, "GET, HEAD")?;
+        Route::ConsolePage => {
+            method_ok(&parts.method, route)?;
             no_body(&body)?;
             // The query is the page's own to read, as `/callback` does, and nothing here looks at it.
             let bundle = state.bundle.as_ref().ok_or(Refuse::new(500, "bundle"))?;
             let file = bundle.get(path).ok_or(Refuse::new(404, "file"))?;
             Ok(Done::File(file.clone()))
         }
-        _ => Err(Refuse::new(404, "route")),
     }
-}
-
-/// The name of the target in the path of a request for a storage key, `/credentials/<target>`, when it has the shape of one: 1 to 63
-/// characters of a-z, 0-9 and -, and no - at the start (the id of an `InstallationMinterTarget`). Any other path is no route.
-fn target_of(path: &str) -> Option<&str> {
-    path.strip_prefix("/credentials/").filter(|t| {
-        (1..=63).contains(&t.len())
-            && !t.starts_with('-')
-            && t.bytes()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-    })
 }
 
 /// The liveness probe of the process, which the forwarder's health check asks for. It answers that `entry` is
 /// serving and reads nothing, so it calls no other actor and a probe cannot make one audit a refusal. The
 /// readiness of the actors behind `entry` (REQ-OBS-009) is not part of it.
-fn health(method: &Method, query: &str, body: &Incoming) -> Result<Done, Refuse> {
-    method_ok(method, &[Method::GET, Method::HEAD], "GET, HEAD")?;
+fn health(query: &str, body: &Incoming) -> Result<Done, Refuse> {
     no_body(body)?;
     Params::parse(query, QUERY_MAX)
         .and_then(|p| p.only(&[]))
@@ -1005,24 +968,6 @@ fn is_json(h: &HeaderMap) -> bool {
     parts.next() == Some("application/json") && parts.all(|p| p == "charset=utf-8")
 }
 
-/// The two well-known names of the discovery document: OpenID Connect Discovery 1.0 section 4 and RFC 8414 section 3. The
-/// document is the same at both (it is the OpenID Provider Metadata, which carries the Authorization Server Metadata's
-/// members that sluis serves).
-const DISCOVERY_NAMES: [&str; 2] = [
-    "/.well-known/openid-configuration",
-    "/.well-known/oauth-authorization-server",
-];
-
-/// What follows a well-known name in `path`: `Some("")` for the name itself, `Some("/rest")` for the name with a path
-/// inserted after it (RFC 8414 section 3.1: the name goes between the host and the issuer's path), `None` for any other
-/// path. Whether the inserted path is the issuer's is decided against the issuer, which only the store knows.
-fn discovery_suffix(path: &str) -> Option<&str> {
-    DISCOVERY_NAMES.iter().find_map(|name| {
-        path.strip_prefix(name)
-            .filter(|rest| rest.is_empty() || rest.starts_with('/'))
-    })
-}
-
 /// The public document a route serves; the discovery document carries what followed its well-known name.
 enum Document<'a> {
     Discovery(&'a str),
@@ -1031,12 +976,10 @@ enum Document<'a> {
 
 async fn public_document(
     state: &State,
-    method: &Method,
     query: &str,
     body: &Incoming,
     which: Document<'_>,
 ) -> Result<Done, Refuse> {
-    method_ok(method, &[Method::GET, Method::HEAD], "GET, HEAD")?;
     no_body(body)?;
     // The closed list is empty: these documents take no parameter.
     Params::parse(query, QUERY_MAX)

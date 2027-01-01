@@ -7,8 +7,8 @@
 
 use connectrpc::ConnectError;
 use connectrpc::client::{CallOptions, UnaryResponse};
+use http::HeaderMap;
 use http::header::{COOKIE, HeaderName, HeaderValue, ORIGIN, SET_COOKIE};
-use http::{HeaderMap, Method as HttpMethod};
 use serde_json::Value;
 use sluis_kit::refusal_reason;
 use sluis_proto::sluis::console::v2alpha1 as pb;
@@ -303,9 +303,6 @@ pub(crate) fn reason_of(status: u16) -> &'static str {
         _ => Reason::REASON_FAILED,
     })
 }
-
-/// The methods of a page.
-pub(crate) const PAGE_METHODS: [HttpMethod; 2] = [HttpMethod::GET, HttpMethod::HEAD];
 
 #[cfg(test)]
 mod tests {
