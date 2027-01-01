@@ -8,7 +8,7 @@ sidebar:
 
 Everything sluis keeps is a **kind**: a typed resource declared once in the kind registry. Each kind has an address, one storage class, a treatment, a profile and exactly one writer. The registry is the single source of the store's rules, the backup list, the deny matrix and the generated pages, so the security of the design rests on who may change which kind and who can read it. The records are [ADR 0004](/decisions/0004-the-data-model/) for the model and [ADR 0005](/decisions/0005-the-store/) for the store; the kinds themselves are on the generated [Kinds](/reference/kinds/) page and their rules on [Rules](/reference/rules/).
 
-The mechanics are atoom's. The registry, the store and the configuration are its `state` block (planned) over its [store](https://github.com/opwerm/atoom/blob/master/store/docs/store-port.md) and [source](https://github.com/opwerm/atoom/blob/master/source/docs/source-port.md) ports; any product extends the registry, and audit declares its own kinds in it. This page explains what sluis declares and decides.
+The mechanics are atoom's. The registry, the store and the configuration are its `state` block over its [store](https://github.com/opwerm/atoom/blob/master/store/docs/store-port.md) and [source](https://github.com/opwerm/atoom/blob/master/source/docs/source-port.md) ports; any product extends the registry, and audit declares its own kinds in it. This page explains what sluis declares and decides.
 
 ## Kinds
 
@@ -152,7 +152,7 @@ sluis is a store of static secrets and not a general secrets engine. **KV** is a
 
 ## Export
 
-**exporter@** publishes the kinds marked exportable to destinations outside sluis ([ADR 0009](/decisions/0009-export/)). It hosts atoom's `export` block (planned) over atoom's destination port; sluis plugs in the kinds, the rules and the credentials.
+**exporter@** publishes the kinds marked exportable to destinations outside sluis ([ADR 0009](/decisions/0009-export/)). Today it is sluis's own code over atoom's destination port, with the kinds, the rules and the credentials of sluis; hosting atoom's `export` block is planned.
 
 - **Six kinds are exportable, all public material:** `SigningRing`, `KeyCertificate`, `TrustAnchors`, `Crl`, `Krl` and `TrustBundle`. The mark is set in review, and exporter@ refuses any other kind. `ClientSecretExport` is retired; a generated secret that a consumer reads is a KV entry ([ADR 0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/#secrets-that-sluis-generates-live-in-kv)).
 - **A destination** is a config kind, `ExportDestination`: a bucket for public material, a store that a cluster reads through External Secrets, or, when an installation chooses it, a Kubernetes Secret written directly. A destination may not overlap a secret source.

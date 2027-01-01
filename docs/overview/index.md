@@ -21,7 +21,7 @@ sluis is an open-source identity and access broker. People, programs and AI agen
 
 ### What sluis hands out and connects to
 
-State of 26 December 2026. "In service" means that it does real work today. "In test" means that it runs, but not yet for work you depend on, and with test data only. A stage is one of the [roadmap](/roadmap/#delivery-order), and it has no date.
+State of 1 January 2027. "In service" means that it does real work today. "In test" means that it runs, but not yet for work you depend on, and with test data only. A step is one of the [roadmap](/roadmap/#what-comes-next), and it has no date.
 
 | | Version 1 | Version 2 |
 |---|---|---|
@@ -29,16 +29,16 @@ State of 26 December 2026. "In service" means that it does real work today. "In 
 | Sign-in through any OpenID Connect provider | no, Google Workspace only | in test |
 | Access to Kubernetes from such a token | in service | in test, against a real API server |
 | Access to AWS from such a token | in service | in test, against a stand-in for AWS |
-| Credentials for programs and CI jobs, from a proof of who they are, with no stored secret | in service | planned, stage 6 |
-| Short-lived Cloudflare API tokens and R2 credentials | in service | planned, stage 6 |
-| GitHub App tokens, limited to repositories and permissions | in service | planned, stage 6 |
-| Sign-in of AI agents to MCP servers, with no registration by hand (client ID metadata documents) | in service | designed; planned, stage 5 |
-| Google Workspace: sign-in and directory | in service | planned, stage 6; sign-in with live accounts in stage 8 |
-| Membership of GitHub teams, from groups | in service | planned, stage 6 |
+| Credentials for programs and CI jobs, from a proof of who they are, with no stored secret | in service | the proof of a job is checked and gets nothing yet; planned, step 5 |
+| Short-lived Cloudflare API tokens and R2 credentials | in service | R2 credentials built, not yet part of the program; API tokens planned; no step of their own |
+| GitHub App tokens, limited to repositories and permissions | in service | designed; no step yet |
+| Sign-in of AI agents to MCP servers, with no registration by hand (client ID metadata documents) | in service | designed, not built; an agent named in the configuration signs in, in test |
+| Google Workspace: sign-in and directory | in service | sign-in as with any OpenID Connect provider, in test; live accounts in step 5; directory designed, no step yet |
+| Membership of GitHub teams, from groups | in service | designed; no step yet |
 | Membership of Slack channels, from groups | in service | planned, before version 2 replaces version 1 |
 | Microsoft Entra | no | no plan yet |
-| KV: a store for secrets, with versions, rules by path and a record of every read | no | in test for people; reading by Kubernetes planned, stage 6 |
-| Keys for other programs: a program locks its data with a key that never leaves sluis | no | in test, with test keys; no stage of its own |
+| KV: a store for secrets, with versions, rules by path and a record of every read | no | in test for people; reading by Kubernetes planned, step 6 |
+| Keys for other programs: a program locks its data with a key that never leaves sluis | no | in test, with test keys; real use from step 4 |
 
 sluis is not one program. The part that holds a key is small and parses no internet input, the part that decides is separate from the part that signs, and only the parts for storage and for keys hold a credential ([Families](/architecture/components/#the-three-families)).
 
@@ -59,7 +59,7 @@ The people who work with an installation are these.
 
 ## v1 and v2
 
-v1 is the sluis in service today, a set of AWS Lambda functions on the `master` branch of [truvity/sluis](https://github.com/truvity/sluis). v2 is a new program that shares no history with v1; its latest release is the alpha [`v0.1.0-alpha.1`](https://github.com/opwerm/sluis/releases/tag/v0.1.0-alpha.1) of 2026-12-25. The releases of v2 are numbered from 0.1.0 ([ADR 0087](/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0/)). The first goal of v2 is one real installation that runs on it instead of v1, a self-hosted one on three boards; other installations, the rest of the [v1 features](/features/) and the PKI, SSH and database add-on come after it. The two lines coexist until v2 does everything the installations need from v1 and the applications that trust v1 have moved, one at a time ([ADR 0001](/decisions/0001-v1-and-v2-lines/)). The stages, and what each milestone is done when, are on the [roadmap](/roadmap/), and [Project status](/status/) shows how far each has got. The v1 documentation is at [/v1/](/v1/).
+v1 is the sluis in service today, a set of AWS Lambda functions on the `master` branch of [truvity/sluis](https://github.com/truvity/sluis). v2 is a new program that shares no history with v1; its latest release is the alpha [`v0.1.0-alpha.2`](https://github.com/opwerm/sluis/releases/tag/v0.1.0-alpha.2) of 2027-01-01. The releases of v2 are numbered from 0.1.0 ([ADR 0087](/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0/)). The first goal of v2 is one real installation that runs on it instead of v1, a self-hosted one on three boards; other installations, the rest of the [v1 features](/features/) and most of the PKI, SSH and database add-on come after it. The two lines coexist until v2 does everything the installations need from v1 and the applications that trust v1 have moved, one at a time ([ADR 0001](/decisions/0001-v1-and-v2-lines/)). The order of the work, and what each milestone is done when, are on the [roadmap](/roadmap/), and [Project status](/status/) shows how far each has got. The v1 documentation is at [/v1/](/v1/).
 
 ## The layers
 
@@ -68,7 +68,7 @@ This is how sluis is put together. You do not need it to follow the rest of the 
 sluis v2 is a **core** and **add-ons** ([ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/)).
 
 - The **core** is what every installation runs: sign-in and tokens, the exchange of a subject's token for a resource client ([ADR 0051](/decisions/0051-exchange-targets-resource-clients-only-and-policy-decides-who-gets-what/)), grants, the hosts of atoom's blocks, KV, the console and the hardening of the issuer. It installs and runs without any add-on.
-- **Add-ons** are optional, and no core actor calls one: Cloudflare and GitHub, which the first installation needs, and PKI with SSH and database access, which comes last.
+- **Add-ons** are optional, and no core actor calls one: Cloudflare and GitHub, which the first installation needs, and PKI with SSH and database access, whose certificate authority comes before AWS Lambda ([roadmap](/roadmap/#what-comes-next)).
 
 ```mermaid
 flowchart TB
@@ -86,7 +86,7 @@ flowchart TB
   addons -.-> ritueel["ritueel: root keys"]
 ```
 
-The console is part of the core. The program of a small first console is built, and its pages are not yet ([ADR 0111](/decisions/0111-a-small-console-shows-the-people-and-ends-access/)). The order in which the layers are built is on the [roadmap](/roadmap/).
+The console is part of the core. A small first console is built, with its pages: it shows the people and ends their access ([ADR 0111](/decisions/0111-a-small-console-shows-the-people-and-ends-access/)). The rest of the console is not built. The order of the work is on the [roadmap](/roadmap/).
 
 An installation serves one environment, its [boundary](/concepts/boundaries/). Its staff and operators sign in at an upstream identity provider, with a passkey that sluis checks as the faster way; the customers of a product sign in at an identity provider outside sluis, whose tokens the product uses. sluis takes such a token only as the subject of an exchange for a resource client (an AWS role, Kubernetes, a database, SSH, a minter or KV), gives customers no sign-in session, and issues no token with a customer, an organisation or a product ([ADR 0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/), [ADR 0051](/decisions/0051-exchange-targets-resource-clients-only-and-policy-decides-who-gets-what/)).
 

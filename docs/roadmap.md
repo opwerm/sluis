@@ -10,9 +10,11 @@ v1 keeps its own roadmap on the [sluis v1 board](https://github.com/orgs/truvity
 
 ## Delivery order
 
-The first goal is one real installation that runs on v2 instead of v1: a self-hosted one on three boards ([ADR 0077](/decisions/0077-the-boards-installation-is-brought-up-before-the-lambda-installation/)). The stages below lead there. Each ends with a test on a board, and each takes from the milestones only what that installation needs. A stage has no date.
+The first goal is one real installation that runs on v2 instead of v1: a self-hosted one on three boards ([ADR 0077](/decisions/0077-the-boards-installation-is-brought-up-before-the-lambda-installation/)). Stages 1 to 5 built what that installation needs first. The [steps that come next](#what-comes-next) are in order. No stage and no step has a date, and the order is a plan, not a promise.
 
-The numbers are not the whole order. Since 2026-12-29 the keys come first: [the keys for other programs](#later) and stage 7 are worked on before stage 6. Of stage 6, a small console comes first (people, sign-ins, agents, holds and passkeys), and the rest follows.
+**Nothing of v2 is ready for real use before step 4.** Until then it runs with test data and test keys.
+
+### Stages 1 to 5
 
 | Stage | What it brings | State |
 |---|---|---|
@@ -20,13 +22,30 @@ The numbers are not the whole order. Since 2026-12-29 the keys come first: [the 
 | **2. Sign-in** | A person signs in through an upstream identity provider, with a passkey as the second way; confidential clients; the OpenID test plans | Done |
 | **3. Operator access** | Device login, the CLI, token exchange, `kubectl` and AWS, signing out of the browser | Done |
 | **4. Secrets and recovery** | The key-value store; backup and restore; the audit log copied off the board | Done |
-| **5. Web apps and MCP** | Sign-out started by an app, back-channel logout and a page of one's own sign-ins, which work; an operator who lists and ends them; agent sessions with consent, MCP clients | **Being built** |
-| **6. Console and controllers** | The console; the Cloudflare and Slack add-ons; tokens for CI jobs; External Secrets reading KV | Planned |
-| **7. Production boards** | Keys on hardware, the network between the boards closed, and drills for a lost board and for a restore | Planned |
-| **8. Public endpoints** | The discovery document and the key set reachable from outside, sign-in with live Google accounts, live AWS roles | Planned |
-| **9. Cutover** | Every client of that installation moved, one at a time, and its v1 switched off | Planned |
+| **5. Web apps and MCP** | Sign-out started by an app, back-channel logout and a page of one's own sign-ins, which work; an operator who lists and ends them; agent sessions with consent, MCP clients | Built for a client that the configuration names. Open: an MCP client that nobody registered, known by its metadata document |
 
-After that come the Lambda and Kubernetes installations, the rest of the [milestones](#the-milestones), and last the PKI, SSH and database add-on.
+### What comes next
+
+| Step | What it brings | State |
+|---|---|---|
+| **1. A trial** | A release that you can [try on one computer](/runtimes/trial/) with one command | Done: released in `v0.1.0-alpha.2` |
+| **2. Three boards together** | Three boards run one installation with test keys, and a test cuts the power of all of them at once | Open. The deploy and the smoke test on three boards are built; the power test is not done |
+| **3. Release 0.1.0** | From this release on, every update works from the version before | Open |
+| **4. Real keys on the boards** | Real keys, after the loss of a board and a restore have been practised on the boards, and with the network between the boards closed | Open. Keys on a card, restore and the withdrawal of a stolen board are built. The practice on boards is not done, and the network is not closed yet |
+| **5. The move from v1** | Programs and people move from v1 to v2, one at a time, and v1 stops there. This needs the discovery document and the key set reachable from outside, sign-in with live accounts, live AWS roles and tokens for CI jobs | Open |
+| **6. Secrets and certificates** | The key-value store for secrets and the certificate authority take over from the tools used today. Both come before AWS Lambda | Built in part: people can use the key-value store, and the authority makes one certificate, for the token-signing key. Reading secrets from a cluster and issuing other certificates are not built |
+| **7. AWS Lambda** | The [Lambda installation](#the-core-is-done-when) | Planned |
+| **8. Kubernetes** | The [Kubernetes installation](#the-core-is-done-when) | Planned |
+
+Three things have no fixed place beside these steps.
+
+| What | State |
+|---|---|
+| **Short-lived keys for Cloudflare R2** | Decided and built, but the code is not merged yet: it is not part of the program |
+| **The rest of the console** | Open. The [small console](/decisions/0111-a-small-console-shows-the-people-and-ends-access/), which shows people and ends access, is built |
+| **Approvals by chat** | Open, not built |
+
+Older records speak of stage 7 of this page. That is step 4 now: the steps take the place of the earlier stages 6 to 9.
 
 ## The layers
 
@@ -36,7 +55,7 @@ The ports, drivers and blocks that the core hosts are [atoom](https://github.com
 
 ## What runs today
 
-The latest release of v2 is the alpha `v0.1.0-alpha.1` of 2026-12-25. The decision records, the requirements and the design pages are ahead of the code. What the code proves was read on 2026-11-18 from the CI workflows and the CHANGELOG. Each line is a proof you can run: `devbox run -- just <recipe>`, described on [The local test harness](/contributing/local-harness/#recipes) and [Bare metal](/runtimes/bare-metal/#deploy-and-prove-on-three-boards).
+The latest release of v2 is the alpha `v0.1.0-alpha.2` of 2027-01-01. The decision records, the requirements and the design pages are ahead of the code. Each line is a proof you can run: `devbox run -- just <recipe>`, described on [The local test harness](/contributing/local-harness/#recipes) and [Bare metal](/runtimes/bare-metal/#deploy-and-prove-on-three-boards).
 
 | Proof | State | Recipe |
 |---|---|---|
@@ -45,12 +64,16 @@ The latest release of v2 is the alpha `v0.1.0-alpha.1` of 2026-12-25. The decisi
 | **The person** | `signin` seals the facts of a sign-in session chain, `signin` and `exchange` alone open them ([ADR 0006](/decisions/0006-keys-and-sealing/#data-keys)), `sluis login` signs a person in through an upstream identity provider, and `sluis token` exchanges the token for an audience (RFC 8693) | `local-up`, then `local-person-smoke` |
 | **Passkeys** | A person adds a passkey and signs in with it, in a real headless Chromium with a virtual authenticator | `local-up`, then `local-passkey-smoke` |
 | **Packages and the release candidate** | `.deb` and `.rpm` packages build, a throwaway apt and dnf repository installs from them, and the `Candidate` workflow builds the release once, so the tag run publishes the candidate's bytes and builds nothing | `release-packages`, `release-repo-smoke` |
+| **The key-value store** | A person runs each command of `sluis kv` on a secret, across a new generation of the store's key | `local-up`, then `local-kv-smoke` |
+| **Backup and restore** | A run makes a backup, loses its data and restores it; in a second proof a new node takes the place of a lost one | `local-up`, then `local-restore-smoke`, `local-lost-node-smoke` |
+| **The console** | In a real browser an operator ends sign-ins, blocks a person and removes a passkey | `local-up`, then `local-console-smoke` |
+| **The trial** | The release file of the trial starts with Docker and `openssl`, a person signs in with a browser, and it is removed again ([Try sluis](/runtimes/trial/)) | `deploy/trial/test.sh`, in the release candidate |
 
 The deny matrix of the local installation also runs (`local-deny`): every caller against every socket, at the socket and at the guard. CI runs it and the smokes of the local installation on every push to `main` and before a release. There is no Lambda installation and no Kubernetes installation yet.
 
 ## The milestones
 
-A milestone says what a part of the product is done when, for every installation. The stages say what is built next. The issues and the requirements are counted by milestone, so [Project status](/status/) shows milestones and not stages.
+A milestone says what a part of the product is done when, for every installation. The [delivery order](#delivery-order) says what is built next. The issues and the requirements are counted by milestone, so [Project status](/status/) shows milestones and not stages.
 
 1. **Core.** Everything an installation needs.
 2. **Customer identity and quota.** The exchange for resource clients, for every subject alike, and the usage record. The name is the one the board option carries; the layer of that name is withdrawn.
@@ -87,7 +110,7 @@ Every part below is done. The proof of each part is a command or a CI job, and t
 
 The core runs without an intermediate certificate: the token certificate is off, the key set carries no `x5c` chain, and a board needs no slot 9c ([0044](/decisions/0044-sluis-is-a-core-and-add-ons/), [0006](/decisions/0006-keys-and-sealing/#the-token-certificate)). Root custody reaches an installation through the hand-off to [ritueel](https://ritueel.id); the core does not wait for it.
 
-Out of the core, and still out: a key driver for a cluster without AWS, workload identity beyond the `k8s-sa-token` verifier ([#870](https://github.com/truvity/sluis/issues/870)), federation, the other proof verifiers, the signing API ([#890](https://github.com/truvity/sluis/issues/890)), the console (it is core and is built with Parity), `ca` beyond the token certificate, the Cloudflare and GitHub add-ons, and the mixed shape of [ADR 0011](/decisions/0011-runtimes-and-installations/) ([#1809](https://github.com/truvity/sluis/issues/1809)).
+Out of the core, and still out: a key driver for a cluster without AWS, workload identity beyond the `k8s-sa-token` verifier ([#870](https://github.com/truvity/sluis/issues/870)), federation, the other proof verifiers, the signing API ([#890](https://github.com/truvity/sluis/issues/890)), the console beyond [the small one](/decisions/0111-a-small-console-shows-the-people-and-ends-access/) (it is core and is built with Parity), `ca` beyond the token certificate, the Cloudflare and GitHub add-ons, and the mixed shape of [ADR 0011](/decisions/0011-runtimes-and-installations/) ([#1809](https://github.com/truvity/sluis/issues/1809)).
 
 ### Customer identity and quota
 
@@ -108,14 +131,14 @@ The console is part of the core layer and is counted in this milestone ([0027](/
 
 ### The PKI, SSH and database add-on
 
-After parity. The add-on replaces OpenBao.
+After parity. The add-on replaces OpenBao. Its certificate authority is wanted at [step 6](#what-comes-next), before the Lambda installation. Open: where its SSH and database parts stand in that order.
 
 - **The add-on.** Leaf profiles and the revocation list ([#913](https://github.com/truvity/sluis/issues/913)); `ssh-ca`, which turns a sluis token into a short-lived SSH user certificate and issues host certificates under the SSH CA that ritueel lists ([#925](https://github.com/truvity/sluis/issues/925), [0023](/decisions/0023-certificate-authorities/)); PostgreSQL client certificates for CloudNativePG ([#926](https://github.com/truvity/sluis/issues/926)). The token certificate and the `x5c` chain come on with it.
 - **Entry conditions.** A ritueel release candidate with a software root exists, and a cloud root is adopted. Until then the add-on runs on the test harness's root.
 
 **Done when** an operator gets an SSH certificate and a PostgreSQL client certificate from a sluis token.
 
-The Cloudflare and GitHub add-ons have no milestone: each is built when a consumer needs it ([ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/#the-add-ons)). The first installation needs Cloudflare, so that add-on is in [stage 6](#delivery-order). Slack is in stage 6 too, and nothing in that installation waits for it. The GitHub add-on left stage 6 on 2026-12-29: the CI jobs of that installation get their GitHub tokens [from GitHub itself](/integrations/github/#when-you-do-not-need-it). Reading people and groups from a directory, Google Workspace or Microsoft Entra, is in the design and has no stage. Google Workspace left stage 6 on 2026-12-29: that installation has a few people, who are [named in its configuration](/integrations/google-workspace/#when-you-do-not-need-the-directory). Signing in with a Google account does not need the directory and stays in stage 8.
+The Cloudflare and GitHub add-ons have no milestone: each is built when a consumer needs it ([ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/#the-add-ons)). The first installation needs Cloudflare. Short-lived keys for [R2](#what-comes-next) come first; the rest of that add-on is planned. Slack has no step, and nothing in that installation waits for it. The GitHub add-on has no step either: the CI jobs of that installation get their GitHub tokens [from GitHub itself](/integrations/github/#when-you-do-not-need-it). Reading people and groups from a directory, Google Workspace or Microsoft Entra, is in the design and has no step: that installation has a few people, who are [named in its configuration](/integrations/google-workspace/#when-you-do-not-need-the-directory). Signing in with a Google account does not need the directory, and sign-in with live accounts belongs to [step 5](#what-comes-next).
 
 ## Keys and signing, decided on 2026-11-30
 
@@ -145,7 +168,7 @@ These are not planned. Their records are superseded, and their requirement rows 
 
 **Staff keys** are Backlog: card binding per employee, and a company's own OpenPGP keys for its staff synced to their GitHub accounts ([0043](/decisions/0043-a-person-binds-their-own-keys-to-their-identity-in-sluis/), [0042](/decisions/0042-sluis-syncs-company-issued-openpgp-keys-to-staff-github-accounts/)). Binding is for staff and operators only: a customer has no sluis session ([0052](/decisions/0052-a-customer-has-no-sluis-session-so-0043-binds-staff-keys-only/)). No milestone waits for them. They need the hardware-attested sign-in, the directory and `adapter-github` first.
 
-**Keys for other programs** are in test, with test keys, and have no stage: a program locks its own data with a key that sluis keeps and never gives out. The decision is [ADR 0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them/). The service holds nothing real before stage 7, because that needs keys on hardware, a second board, and boards that cosign each other's audit log ([ADR 0094](/decisions/0094-the-audit-logs-key-stays-in-key-and-the-other-boards-must-cosign-the-log/), a proposal) or a written exception from that.
+**Keys for other programs** are in test, with test keys, and have no step of their own: a program locks its own data with a key that sluis keeps and never gives out. The decision is [ADR 0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them/). The service holds nothing real before [step 4](#what-comes-next), because that needs keys on hardware, a second board, and boards that cosign each other's audit log ([ADR 0094](/decisions/0094-the-audit-logs-key-stays-in-key-and-the-other-boards-must-cosign-the-log/), a proposal) or a written exception from that.
 
 **An SSH agent in the `sluis` command,** so that `ssh` and `git` use a short-lived certificate without a key file, is planned with the [SSH add-on](#the-pki-ssh-and-database-add-on), which issues the certificates. An agent for OpenPGP signatures is a later idea with no design.
 
