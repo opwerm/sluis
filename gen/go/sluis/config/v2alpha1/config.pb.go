@@ -71,6 +71,10 @@ type Boundary struct {
 	// host, which is not the issuer's and has no address of another client. `session` gives this client no token, only the cookie of
 	// the console, and asks more of its operators than of any other client's. Empty, which is the default: there is no console.
 	ConsoleClient string `protobuf:"bytes,14,opt,name=console_client,json=consoleClient,proto3" json:"console_client,omitempty"`
+	// What stands in front of the boundary (0061). "cloudflare": `entry` has a second socket for the edge connector, which serves
+	// the routes that may be reached from the internet and takes the client address from CF-Connecting-IP. "forwarder", and
+	// empty, which is the default: no such socket. `entry` reads it when it starts.
+	Edge          string `protobuf:"bytes,15,opt,name=edge,proto3" json:"edge,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -199,6 +203,13 @@ func (x *Boundary) GetTrustDomain() string {
 func (x *Boundary) GetConsoleClient() string {
 	if x != nil {
 		return x.ConsoleClient
+	}
+	return ""
+}
+
+func (x *Boundary) GetEdge() string {
+	if x != nil {
+		return x.Edge
 	}
 	return ""
 }
@@ -3312,7 +3323,7 @@ var File_sluis_config_v2alpha1_config_proto protoreflect.FileDescriptor
 
 const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\n" +
-	"\"sluis/config/v2alpha1/config.proto\x12\x15sluis.config.v2alpha1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\xe3\x06\n" +
+	"\"sluis/config/v2alpha1/config.proto\x12\x15sluis.config.v2alpha1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\x97\a\n" +
 	"\bBoundary\x12\x1a\n" +
 	"\x04name\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x04name\x12\x1a\n" +
 	"\x04kind\x18\x02 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x04kind\x12\x1c\n" +
@@ -3330,7 +3341,9 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\x1adevice_verification_client\x18\v \x01(\tB\x1e\xbaH\x1br\x192\x17^$|^[a-z0-9._-]{1,128}$R\x18deviceVerificationClient\x129\n" +
 	"\x19agent_sessions_per_client\x18\f \x01(\rR\x16agentSessionsPerClient\x12A\n" +
 	"\ftrust_domain\x18\r \x01(\tB\x1e\xbaH\x1br\x192\x17^$|^[a-z0-9._-]{1,255}$R\vtrustDomain\x12E\n" +
-	"\x0econsole_client\x18\x0e \x01(\tB\x1e\xbaH\x1br\x192\x17^$|^[a-z0-9._-]{1,128}$R\rconsoleClient\"\xe8\x03\n" +
+	"\x0econsole_client\x18\x0e \x01(\tB\x1e\xbaH\x1br\x192\x17^$|^[a-z0-9._-]{1,128}$R\rconsoleClient\x122\n" +
+	"\x04edge\x18\x0f \x01(\tB\x1e\xbaH\x1br\x19R\x00R\n" +
+	"cloudflareR\tforwarderR\x04edge\"\xe8\x03\n" +
 	"\aKeyPlan\x12A\n" +
 	"\bpurposes\x18\x01 \x03(\v2%.sluis.config.v2alpha1.KeyPurposePlanR\bpurposes\x12>\n" +
 	"\tcache_ttl\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\bcacheTtl\x12P\n" +

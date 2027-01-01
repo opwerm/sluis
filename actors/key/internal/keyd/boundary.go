@@ -30,7 +30,7 @@ func validPart(p string) bool { return pinrelease.ValidPart(p) }
 // decodeBoundary reads the payload of a Boundary document as store@ reads it (payload.rs `boundary`; the vectors in
 // tests/testdata/signed-config/boundary-payloads.json hold the two readers together): the item `default` with the name,
 // kind, level, environment and issuer, an optional uid_block, declared_kinds, default_tenant, device_verification_client,
-// console_client, trust_domain, agent_sessions_per_client, acr_values_supported and token_certificate, and no other key.
+// console_client, trust_domain, agent_sessions_per_client, acr_values_supported, token_certificate and edge, and no other key.
 func decodeBoundary(payload []byte) (*configv2alpha1.Boundary, error) {
 	root, err := configpayload.StrictYAML(payload)
 	if err != nil {
@@ -165,6 +165,15 @@ func readBoundary(root *yaml.Node) (*configv2alpha1.Boundary, error) {
 	}
 	if b.TokenCertificate, err = o.boolean("token_certificate"); err != nil {
 		return nil, err
+	}
+	// What stands between the installation and the internet (ADR 0061): read for the same reason.
+	if b.Edge, err = o.str("edge"); err != nil {
+		return nil, err
+	}
+	switch b.Edge {
+	case "", "cloudflare", "forwarder":
+	default:
+		return nil, fmt.Errorf("%s: not one of the values of the schema", o.at("edge"))
 	}
 	if err := o.done(); err != nil {
 		return nil, err

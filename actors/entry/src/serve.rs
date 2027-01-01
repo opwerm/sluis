@@ -1,4 +1,5 @@
-//! The listener: one Unix socket, HTTP/1.1 and h2c, with the timeouts and limits of an edge.
+//! The listeners: a Unix socket, HTTP/1.1 and h2c, with the timeouts and limits of an edge. The identity front of a boundary
+//! behind an edge has a second one, for the edge connector alone (ADR 0061).
 
 use std::future::Future;
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
@@ -15,7 +16,7 @@ use tokio::net::{UnixListener, UnixStream};
 use crate::audit::Auditor;
 use crate::bundle::Bundle;
 use crate::handler::{State, handle};
-use crate::routes::Front;
+use crate::routes::{Front, Socket};
 
 /// The sockets of the actors `entry` calls (PLAN.md "Socket layout"; each only where the registry's
 /// call graph allows it).
@@ -80,9 +81,22 @@ pub struct Config {
     pub sockets: Sockets,
     /// The directory of the console's pages: for [`Front::Console`], and for no other front.
     pub bundle: Option<PathBuf>,
+    /// The socket of the edge connector, `<boundary>-outside.sock` beside [`Config::socket`] and with its mode: made when this
+    /// is set and the `Boundary` declares `edge: cloudflare`. For [`Front::Identity`] alone.
+    pub outside: Option<Outside>,
     /// The release, for the audit record (`sluis_version`).
     pub release: String,
 }
+
+/// What the socket of the edge connector needs.
+#[derive(Clone, Copy, Debug)]
+pub struct Outside {
+    /// The group of the socket file, the connector's, as [`Config::socket_gid`] is the forwarder's.
+    pub socket_gid: Option<u32>,
+}
+
+/// How long `entry` waits before it asks store@ again which edge the boundary declares.
+const EDGE_RETRY: Duration = Duration::from_secs(1);
 
 /// Longest wait for the request head, then for an idle connection (docs/reference/sluis/endpoints.md
 /// "Hardening": headers 10 s; idle 2 min).
@@ -92,13 +106,10 @@ const HEADER_MAX: usize = 64 * 1024;
 /// How long a graceful shutdown waits for requests in flight.
 const GRACE: Duration = Duration::from_secs(5);
 
-/// The registry name of the only caller `entry` serves: the forwarder that ends TLS.
-pub(crate) const FORWARDER: &str = "harness-forwarder";
-
 type Resolve = Arc<dyn Fn(u32) -> Option<(&'static str, u32)> + Send + Sync>;
 
-/// Who may be served: the forwarder's uid in the uid block of this boundary (REQ-ISO-072), read
-/// from `SO_PEERCRED` once per connection. A uid of another name or of another boundary's block
+/// Who may be served: on each socket the uid of its one peer ([`Socket::caller`]) in the uid block of this boundary
+/// (REQ-ISO-072), read from `SO_PEERCRED` once per connection. A uid of another name or of another boundary's block
 /// is refused before a byte is read.
 struct Peers {
     resolve: Resolve,
@@ -106,8 +117,8 @@ struct Peers {
 }
 
 impl Peers {
-    fn admits(&self, uid: u32) -> bool {
-        (self.resolve)(uid) == Some((FORWARDER, self.own_block))
+    fn admits(&self, socket: Socket, uid: u32) -> bool {
+        (self.resolve)(uid) == Some((socket.caller(), self.own_block))
     }
 }
 
@@ -151,7 +162,7 @@ pub async fn check_console(cfg: &Config) -> Result<(), String> {
 
 /// Serves until `shutdown` resolves, then drains for at most 5 s.
 ///
-/// Each connection must come from the forwarder's uid in this boundary's block: `SO_PEERCRED`
+/// Each connection must come from the uid that its socket admits, in this boundary's block: `SO_PEERCRED`
 /// is read on accept, any other peer is dropped and audited (ADR 0003 "Listeners").
 ///
 /// # Errors
@@ -224,10 +235,22 @@ async fn serve_inner(
         (_, Some(_)) => bail!("only the front console serves pages: --bundle is refused"),
         (_, None) => None,
     };
+    if cfg.outside.is_some() && cfg.front != Front::Identity {
+        bail!("only the identity front has a socket for the edge connector: it is refused");
+    }
     let state = Arc::new(State::new(cfg.front, &cfg.sockets, bundle, audit));
     let peers = Arc::new(peers);
     let listener = listen(&cfg.socket, cfg.socket_mode, cfg.socket_gid)?;
     tracing::info!(actor = "entry", boundary = %cfg.boundary, "listening");
+    // The socket of the edge connector waits for the Boundary, which store@ may not serve yet; the first socket does not
+    // wait for it. Until the answer there is no second socket, so nothing is served that should not be.
+    let outside_path = cfg
+        .socket
+        .with_file_name(format!("{}-outside.sock", cfg.boundary));
+    let declared = declared_outside(Arc::clone(&state));
+    tokio::pin!(declared);
+    let mut asking = cfg.outside.is_some();
+    let mut outside: Option<UnixListener> = None;
 
     let graceful = GracefulShutdown::new();
     tokio::pin!(shutdown);
@@ -240,14 +263,31 @@ async fn serve_inner(
                 let state = Arc::clone(&state);
                 tokio::spawn(async move { state.end_refusals(window).await });
             }
+            cloudflare = &mut declared, if asking => {
+                asking = false;
+                if let (true, Some(o)) = (cloudflare, cfg.outside) {
+                    match listen(&outside_path, cfg.socket_mode, o.socket_gid) {
+                        Ok(l) => outside = Some(l),
+                        Err(e) => break Err(e).context("the socket of the edge connector"),
+                    }
+                    tracing::info!(actor = "entry", boundary = %cfg.boundary, "listening for the edge connector");
+                }
+            }
             accepted = listener.accept() => match accepted {
-                Ok((stream, _)) => accept(stream, &state, &peers, &graceful),
+                Ok((stream, _)) => accept(stream, Socket::Forwarder, &state, &peers, &graceful),
                 Err(e) => break Err(e).context("accept"),
+            },
+            accepted = accept_on(outside.as_ref()) => match accepted {
+                Ok(stream) => accept(stream, Socket::Outside, &state, &peers, &graceful),
+                Err(e) => break Err(e).context("accept on the socket of the edge connector"),
             },
         }
     };
     drop(listener);
     let _ = std::fs::remove_file(&cfg.socket);
+    if outside.take().is_some() {
+        let _ = std::fs::remove_file(&outside_path);
+    }
     if tokio::time::timeout(GRACE, graceful.shutdown())
         .await
         .is_err()
@@ -264,11 +304,39 @@ async fn serve_inner(
     result
 }
 
-fn accept(stream: UnixStream, state: &Arc<State>, peers: &Peers, graceful: &GracefulShutdown) {
+/// Asks store@, until it answers, whether the boundary declares `edge: cloudflare`. It is asked once: a change of the field
+/// takes effect at the next start.
+async fn declared_outside(state: Arc<State>) -> bool {
+    loop {
+        match state.edge_is_cloudflare().await {
+            Ok(cloudflare) => return cloudflare,
+            Err(_) => {
+                tracing::warn!("the Boundary cannot be read yet: no socket for the edge connector");
+                tokio::time::sleep(EDGE_RETRY).await;
+            }
+        }
+    }
+}
+
+/// The next connection of the listener; with no listener, none ever.
+async fn accept_on(listener: Option<&UnixListener>) -> std::io::Result<UnixStream> {
+    match listener {
+        Some(l) => l.accept().await.map(|(stream, _)| stream),
+        None => std::future::pending().await,
+    }
+}
+
+fn accept(
+    stream: UnixStream,
+    socket: Socket,
+    state: &Arc<State>,
+    peers: &Peers,
+    graceful: &GracefulShutdown,
+) {
     let state = Arc::clone(state);
     // Without credentials, or from any other uid, the connection is not served.
     let cred = stream.peer_cred().ok();
-    if !cred.is_some_and(|c| peers.admits(c.uid())) {
+    if !cred.is_some_and(|c| peers.admits(socket, c.uid())) {
         // The refusal names the peer by the registry name of its uid, a closed set of actors and drivers, or `unknown`
         // for a uid the registry does not know or credentials that could not be read; never an address.
         let who = cred
@@ -280,7 +348,7 @@ fn accept(stream: UnixStream, state: &Arc<State>, peers: &Peers, graceful: &Grac
     }
     let svc = hyper::service::service_fn(move |req: http::Request<hyper::body::Incoming>| {
         let state = Arc::clone(&state);
-        async move { Ok::<_, std::convert::Infallible>(handle(&state, req).await) }
+        async move { Ok::<_, std::convert::Infallible>(handle(&state, socket, req).await) }
     });
     let mut builder = AutoBuilder::new(TokioExecutor::new());
     builder
@@ -380,6 +448,7 @@ mod tests {
             socket_gid: None,
             sockets,
             bundle: Some(pages.clone()),
+            outside: None,
             release: "test".to_owned(),
         };
         let why = check_console(&cfg).await.unwrap_err();

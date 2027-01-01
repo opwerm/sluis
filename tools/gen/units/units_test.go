@@ -839,8 +839,9 @@ func TestEntryListenerBelongsToTheForwarder(t *testing.T) {
 	}
 	e := files["sluis-entry@.service"]
 	for _, w := range []string{
-		"ExecStart=/usr/libexec/sluis/actors/entry serve --boundary %i --socket /run/sluis/entry/%i.sock --socket-gid ${SLUIS_UID_HARNESS_FORWARDER}\n",
+		"ExecStart=/usr/libexec/sluis/actors/entry serve --boundary %i --socket /run/sluis/entry/%i.sock --socket-gid ${SLUIS_UID_HARNESS_FORWARDER} --outside-socket-gid ${SLUIS_UID_EDGE_CONNECTOR}\n",
 		" sluis-harness-forwarder-%i ",
+		" sluis-edge-connector-%i ",
 		"\nPrivateNetwork=yes\n", "\nRestrictAddressFamilies=AF_UNIX\n",
 	} {
 		if !strings.Contains(e, w) {
@@ -852,6 +853,12 @@ func TestEntryListenerBelongsToTheForwarder(t *testing.T) {
 	}
 	if !strings.Contains(files["index.tsv"], "sluis-harness-forwarder") {
 		t.Error("the index does not say that entry needs the forwarder's group")
+	}
+	// The second listener is the identity front's alone: no other front is told to make one.
+	for _, front := range []string{"sluis-entry-audit@.service", "sluis-entry-console@.service"} {
+		if strings.Contains(files[front], "--outside-socket-gid") || strings.Contains(files[front], "edge-connector") {
+			t.Errorf("%s has a part of the edge's listener:\n%s", front, files[front])
+		}
 	}
 }
 
