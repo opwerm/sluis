@@ -4,7 +4,8 @@
 # the same accounts, three kills of the containers and `up`, `disallow`, then `down --delete-data --images` with the folder
 # state gone, and see that nothing is left and that only the images that the trial downloaded went. Before the start: an
 # Engine that is too old or not to be read is refused, and so is a second run while one holds the lock. A taken port stops
-# `up` before it makes, downloads or starts anything, at the first start and after a `down`.
+# `up` before it makes, downloads or starts anything, at the first start and after a `down`. An address that accepts and
+# never answers is reported (reach-test.sh, which needs no trial).
 #
 #   deploy/trial/test.sh ARCHIVE
 #
@@ -61,6 +62,8 @@ cleanup() {
 	rm -rf "$work"
 }
 trap cleanup EXIT
+
+"$root/deploy/trial/reach-test.sh"
 
 # An Engine older than 28, or one whose version cannot be read, is refused before anything is made. A stand-in for docker
 # answers; with a new enough version the script goes on and stops at the project that the stand-in says another folder made.
