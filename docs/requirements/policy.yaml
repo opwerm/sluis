@@ -357,3 +357,17 @@ requirements:
     verification:
       - {kind: test-vectors, ref: "grant-name-vectors.json: three and five segments read into scope, thing and role; two, four, six or more, an empty segment and a wildcard refused"}
       - {kind: integration-test, ref: "a five-segment name is declared, bound, required and named by its thing like one of three; an undeclared one is refused with the path"}
+  - id: REQ-POLICY-026
+    area: POLICY
+    statement: "Where it has the `policy` executable of its release, `sluis config check` MUST refuse a set of config documents whose access rules `policy` would refuse at its start or at a reload."
+    rationale: "A set that passes the check and that `policy` then refuses leaves the old rules in force at a reload and stops the next start of `policy`, so the fault must show before the set is loaded."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    tests:
+      - cli/sluis/configcheckpolicy_test.go
+    verification:
+      - {kind: integration-test, ref: "a rule that does not fit the schema, and a permit of everybody beside a target of a storage key, are refused with the words of policy; a rule that names the target passes"}
