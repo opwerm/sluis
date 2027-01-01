@@ -22,6 +22,9 @@ const (
 	rulesNotCheckedSet    = "rules not checked: the set did not pass the checks above"
 	rulesNotCheckedNoHelp = "rules not checked: there is no policy executable beside the store helper; install the policy actor " +
 		"of this release, or run config check where it is installed"
+	// rulesNotCheckedWarning goes to stderr when the policy executable is missing.
+	rulesNotCheckedWarning = "sluis: warning: the access rules were not checked: install the policy actor of this release " +
+		"beside the store executable"
 )
 
 // policyLine is the line `policy` of `config check`, with the exit code that goes with it. store@'s rules do not judge the
@@ -38,6 +41,8 @@ func (a *app) policyLine(ctx context.Context, dir, bootstrap, store string, chec
 	path := filepath.Join(filepath.Dir(store), "policy")
 	if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() || fi.Mode()&0o111 == 0 {
 		line.Rule = rulesNotCheckedNoHelp
+		// Said on stderr too: in the log of a pipeline that passes, one not-run line among the checks is easy to miss.
+		a.say(rulesNotCheckedWarning)
 		return line, code, nil
 	}
 	if err := a.sameRelease(ctx, path, "policy"); err != nil {
