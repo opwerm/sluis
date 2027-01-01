@@ -225,7 +225,9 @@ pub(crate) async fn handle(
     mut req: http::Request<Incoming>,
 ) -> Reply {
     // Before anything reads an address: on the outside socket it is the edge's word and nobody else's. There a request is
-    // refused before its route is looked for when it has no such address, or when its source has sent too much.
+    // refused before its route is looked for when it has no such address, when its source has sent too much, or when its
+    // source has too many requests open. The place of a request is held until this function ends.
+    let mut _open = None;
     let early = match socket {
         Socket::Forwarder => None,
         Socket::Outside if !take_edge_address(req.headers_mut()) => {
@@ -234,7 +236,12 @@ pub(crate) async fn handle(
         Socket::Outside if !state.sources.admit(req.headers()) => {
             Some(Refuse::new(429, "rate_outside_address"))
         }
-        Socket::Outside => None,
+        Socket::Outside => {
+            _open = state.sources.open(req.headers());
+            _open
+                .is_none()
+                .then(|| Refuse::new(429, "open_outside_address"))
+        }
     };
     // contracts.md "Every call": entry makes the id and a client cannot choose it.
     let id = crate::ids::new_correlation_id();
@@ -468,6 +475,26 @@ fn no_body(body: &Incoming) -> Result<(), Refuse> {
     }
 }
 
+/// The bounds of the edge connector's socket on what it passes on to an actor, before a bucket is written or an actor is
+/// called. The public documents come from what `entry` holds and are not counted.
+fn outside_bounds(
+    state: &State,
+    route: Route,
+    method: &Method,
+    headers: &HeaderMap,
+) -> Result<(), Refuse> {
+    if matches!(route, Route::Health | Route::Discovery | Route::Jwks) {
+        return Ok(());
+    }
+    // A request of a method that the route does not serve goes nowhere, and takes nothing of what all share.
+    method_ok(method, route)?;
+    let direct = matches!(route, Route::Callback | Route::Revoke | Route::Userinfo);
+    state
+        .sources
+        .admit_call(headers, direct)
+        .map_err(|reason| Refuse::new(429, reason))
+}
+
 async fn route(
     state: &State,
     socket: Socket,
@@ -480,6 +507,9 @@ async fn route(
     // The table of routes says which paths there are and which the socket serves (`routes::Route`); what each does is here.
     let route = Route::find(socket, state.front, path).ok_or(Refuse::new(404, "route"))?;
     trace.route = route.row().name;
+    if socket == Socket::Outside {
+        outside_bounds(state, route, &parts.method, &parts.headers)?;
+    }
     match route {
         Route::Authorize => {
             // GET with the parameters in the query, or POST with them in a form body (OpenID Connect Core section

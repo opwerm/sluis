@@ -852,3 +852,31 @@ requirements:
     tests: [actors/entry/tests/edge.rs, actors/entry/tests/accept.rs]
     verification:
       - {kind: integration-test, ref: "a client's limit used up outside, no free file descriptor, the connections outside at their cap, a socket that cannot be made and one source that sends too much"}
+  - id: REQ-SEC-059
+    area: SEC
+    statement: "The entry actor MUST bound what the edge connector's socket passes on to another actor, for each source and for all sources together."
+    rationale: "What arrives from the internet costs records, signatures and writes that sign-in at home needs too; past a bound the outside is answered 429 and home goes on (ADR 0036, ADR 0061)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: [bare-metal]
+    actors: [entry]
+    standards: []
+    tests: [actors/entry/tests/edge.rs]
+    verification:
+      - {kind: integration-test, ref: "the calls of many sources past the total are refused with 429 outside while the same client is served at home"}
+  - id: REQ-SEC-060
+    area: SEC
+    statement: "The entry actor MUST bound the requests of one source that are open at once on the edge connector's socket."
+    rationale: "A source that sends slowly would otherwise hold the connections that the others need."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: [bare-metal]
+    actors: [entry]
+    standards: []
+    tests: [actors/entry/tests/edge.rs]
+    verification:
+      - {kind: integration-test, ref: "a source with sixteen requests whose bodies do not come is refused and another source is served"}
