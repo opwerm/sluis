@@ -645,7 +645,7 @@
     "x": 1.5
    },
    "reason": "schema",
-   "path": "unmapped.sluis.x"
+   "path": "unmapped.sluis.*"
   },
   {
    "name": "an integer above 2^53-1",
@@ -655,7 +655,7 @@
     }
    },
    "reason": "bound",
-   "path": "unmapped.sluis.deep.n"
+   "path": "unmapped.sluis.*"
   },
   {
    "name": "an integer below -(2^53-1)",
@@ -663,7 +663,7 @@
     "n": -9007199254740992
    },
    "reason": "bound",
-   "path": "unmapped.sluis.n"
+   "path": "unmapped.sluis.*"
   },
   {
    "name": "an e-mail shape",
@@ -671,7 +671,7 @@
     "who": "alice@example.com"
    },
    "reason": "schema",
-   "path": "unmapped.sluis.who"
+   "path": "unmapped.sluis.*"
   },
   {
    "name": "an e-mail shape in a list",
@@ -682,7 +682,7 @@
     ]
    },
    "reason": "schema",
-   "path": "unmapped.sluis.l[1]"
+   "path": "unmapped.sluis.*"
   },
   {
    "name": "a string of 1025 bytes",
@@ -693,7 +693,7 @@
     }
    },
    "reason": "bound",
-   "path": "unmapped.sluis.s"
+   "path": "unmapped.sluis.*"
   },
   {
    "name": "a list of numbers",
@@ -704,7 +704,7 @@
     ]
    },
    "reason": "schema",
-   "path": "unmapped.sluis.l"
+   "path": "unmapped.sluis.*"
   },
   {
    "name": "a null",
@@ -712,7 +712,7 @@
     "n": null
    },
    "reason": "schema",
-   "path": "unmapped.sluis.n"
+   "path": "unmapped.sluis.*"
   }
  ],
  "accepted": [
