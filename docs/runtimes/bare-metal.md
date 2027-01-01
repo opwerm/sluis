@@ -112,11 +112,13 @@ The units read their credentials with `LoadCredentialEncrypted=` (the systemd fl
 
 The packaged unit `sluis-drv-store-credential@.service` names the credentials of the [local installation](/runtimes/local/) only. A confidential client that you add, or an upstream, needs a drop-in for that unit beside its encrypted credential. Without the drop-in the driver does not hold the secret, and the token endpoint refuses the client with `invalid_client`.
 
-1. **Encrypt the secret on the board** under its name, `installation-client-secret--<client id>` or `upstream-secret--<upstream id>` ([the names](/reference/bootstrap-file/)). The command reads the secret from standard input:
+1. **Encrypt the secret on the board** under its name, `installation-client-secret--<client id>` or `upstream-secret--<upstream id>` ([the names](/reference/bootstrap-file/)). The command reads the secret from standard input, and the credential holds **every byte it reads**. A client secret is compared as it is stored, so it must have no line end: with one, the token endpoint answers the client `invalid_client`, and no log line says why. `echo`, a here-string and a file that an editor saved all add one. Type the secret at the prompt of this command (bash), which passes it on without one:
 
    ```sh
-   systemd-creds encrypt --with-key=host --name=installation-client-secret--reports - \
-     /etc/sluis/credentials/dev/sluis-drv-store-credential/installation-client-secret--reports
+   IFS= read -rsp 'secret: ' secret && printf '%s' "$secret" |
+     systemd-creds encrypt --with-key=host --name=installation-client-secret--reports - \
+       /etc/sluis/credentials/dev/sluis-drv-store-credential/installation-client-secret--reports
+   unset secret
    ```
 
 2. **Name it in a drop-in**, `/etc/systemd/system/sluis-drv-store-credential@.service.d/50-clients.conf`, with one line for each secret:
