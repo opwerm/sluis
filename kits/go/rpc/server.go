@@ -20,6 +20,17 @@ import (
 // contracts. The peer may be the adversary (key@ reads a signed document from store@), so no reader buffers more.
 const readMaxBytes = 4 << 20
 
+// The limits of a connection of every socket (atoom.id/socket, "The limits of a connection"), set here and in sluis-kit (Rust),
+// so that a default of atoom's is not what holds.
+const (
+	// maxStreams is how many streams one connection has open at once: one connection carries the calls of many people.
+	maxStreams = 250
+	// maxFrame is the largest HTTP/2 frame that is read.
+	maxFrame = 16 << 10
+	// answerTimeout is how long an answer may make no progress before it is ended.
+	answerTimeout = 2 * time.Minute
+)
+
 // ServerConfig is the configuration of one server: one actor or driver, on one socket.
 type ServerConfig struct {
 	Actor    string // the callee's registry name, e.g. "store"
@@ -163,6 +174,10 @@ func Serve(ctx context.Context, cfg ServerConfig, handlers ...Handler) error {
 		OnRefused:       g.onRefused,
 		DefaultDeadline: cfg.deadline(),
 		ReadMaxBytes:    int64(cfg.readMax()),
+
+		MaxConcurrentStreams: maxStreams,
+		MaxReadFrameSize:     maxFrame,
+		AnswerTimeout:        answerTimeout,
 	}, "/", g.named(mux))
 	if err != nil {
 		return fmt.Errorf("rpc: serve %s: %w", cfg.Actor, err)

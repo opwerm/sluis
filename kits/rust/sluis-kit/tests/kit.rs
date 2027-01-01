@@ -5,6 +5,7 @@
 #![allow(refining_impl_trait)] // the generated trait returns `impl Encodable`; a concrete type is fine
 #![allow(clippy::unwrap_used, clippy::expect_used)] // a failed unwrap in a test is the failure
 
+use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -281,6 +282,50 @@ async fn an_unreadable_json_request_is_not_echoed() {
         .unwrap();
     assert_eq!(r.calls.load(Ordering::SeqCst), 0);
     r.stop().await;
+}
+
+#[tokio::test]
+async fn a_socket_has_its_limits() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = sock(&dir, "store.sock");
+    let r = start(
+        &s,
+        "store",
+        Allow::Exact("policy"),
+        Some(("policy", 0)),
+        0,
+        Duration::from_secs(5),
+        None,
+    );
+    wait_for(&s).await;
+    let settings = tokio::task::spawn_blocking(move || server_settings(&s))
+        .await
+        .unwrap();
+    // The identifiers of RFC 9113 section 6.5.2: streams at once, and the largest frame.
+    assert_eq!(settings.get(&3), Some(&250));
+    assert_eq!(settings.get(&5), Some(&(16 << 10)));
+    r.stop().await;
+}
+
+/// Opens an HTTP/2 connection and reads the SETTINGS that the server says first.
+fn server_settings(socket: &Path) -> std::collections::HashMap<u16, u32> {
+    let mut c = std::os::unix::net::UnixStream::connect(socket).unwrap();
+    c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    c.write_all(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0")
+        .unwrap();
+    let mut head = [0u8; 9];
+    c.read_exact(&mut head).unwrap();
+    assert_eq!(head[3], 4, "the first frame is SETTINGS");
+    let mut body = vec![0u8; u32::from_be_bytes([0, head[0], head[1], head[2]]) as usize];
+    c.read_exact(&mut body).unwrap();
+    body.as_chunks::<6>()
+        .0
+        .iter()
+        .map(|s| {
+            let value = u32::from_be_bytes([s[2], s[3], s[4], s[5]]);
+            (u16::from_be_bytes([s[0], s[1]]), value)
+        })
+        .collect()
 }
 
 #[tokio::test]

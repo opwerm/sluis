@@ -18,6 +18,23 @@ const (
 	defaultDeadline = callTime
 )
 
+// The limits of a connection of the port (atoom.id/socket, "The limits of a connection"). All are set here, so that a default of
+// atoom's is not what holds.
+const (
+	// maxStreams is how many streams one connection has open at once. A program makes callsAtOnce calls at most.
+	maxStreams = 16
+	// maxFrame is the largest HTTP/2 frame that is read.
+	maxFrame = 16 << 10
+	// receiveWindow is what is held of the messages of one connection before they are read.
+	receiveWindow = 256 << 10
+	// answerTimeout is how long an answer may make no progress before it is ended.
+	answerTimeout = 30 * time.Second
+	// maxUnaccepted is how many connections without an accepted token have a place at once.
+	maxUnaccepted = 32
+	// acceptTimeout is how long a connection has to be accepted.
+	acceptTimeout = 10 * time.Second
+)
+
 // Listen is where the actor listens, and with which certificate. The files are read again while it runs.
 type Listen struct {
 	Address           string // host:port
@@ -42,17 +59,30 @@ func listen(l Listen, auth socket.Authenticator, lines *rpc.Limiter) (*socket.Bo
 	if l.Missing() {
 		return nil, errors.New("programs needs an address, a certificate and its key")
 	}
-	return socket.ListenTLS(socket.TLSConfig{
+	return socket.ListenTLS(tlsConfig(l, auth, lines))
+}
+
+// tlsConfig is the configuration of the port.
+func tlsConfig(l Listen, auth socket.Authenticator, lines *rpc.Limiter) socket.TLSConfig {
+	return socket.TLSConfig{
 		Listen: l.Address, CertFile: l.CertFile, KeyFile: l.KeyFile,
 		Authenticator:   auth,
 		Allow:           socket.AllowCaller(func(socket.Caller, string) string { return "" }),
 		DefaultDeadline: defaultDeadline,
 		ReadMaxBytes:    maxMessage,
+
+		MaxConcurrentStreams: maxStreams,
+		MaxReadFrameSize:     maxFrame,
+		ReceiveWindow:        receiveWindow,
+		AnswerTimeout:        answerTimeout,
+		MaxUnaccepted:        maxUnaccepted,
+		AcceptTimeout:        acceptTimeout,
+
 		OnRefused: func(r socket.Refused) {
 			lines.Note("token/"+r.Detail, logLine{"a caller was not let in", []any{"why", r.Detail, "source", sourceOf(r.Caller.Remote)}})
 		},
 		Logger: slog.New(quiet{slog.Default().Handler()}),
-	})
+	}
 }
 
 // quiet drops the listener's own line for each refused call: whoever reaches the port could fill the journal with it. OnRefused
