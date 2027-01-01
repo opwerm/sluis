@@ -307,6 +307,18 @@ On a board with SELinux enforcing (Rocky 10) the deploy ends its file work with 
 - **To turn it off,** remove the file and stop the unit.
 - **The journal has a line for a caller that is not let in,** with its source and the cause, at most a few a minute. Everything a known program does is in the audit log: `program.open`, `program.seal` and `program.deny`.
 
+### The limits of a connection
+
+The port of `programs` and the Unix sockets on which actors and drivers answer each other are atoom's listeners, and sluis sets their limits itself ([the limits of a connection](https://github.com/opwerm/atoom/blob/v0.44.0/docs/socket-guard.md#the-limits-of-a-connection)). No flag or setting changes them.
+
+| | The port of `programs` | A Unix socket |
+|---|---|---|
+| Streams on one connection at once | 16 | 250 |
+| Largest HTTP/2 frame that is read | 16 KiB | 16 KiB |
+| Of the messages on one connection, held before they are read | 256 KiB | no setting |
+| An answer that makes no progress is ended after | 30 seconds | 2 minutes |
+| Connections with no accepted call that have a place at once | 32, each for 10 seconds | no setting |
+
 ## The console
 
 The [small console](/decisions/0111-a-small-console-shows-the-people-and-ends-access/) has a host of its own, with a front of `entry` of its own. **It is off until you install it and name its client.** A board without it runs as before.

@@ -19,6 +19,15 @@ const REASON_CALLER: &str = atoom_socket::REASON_CALLER;
 /// The reason of a refusal of a known caller that the call graph does not allow.
 const REASON_CALL_GRAPH: &str = "call_graph";
 
+// The limits of a connection of every socket (atoom, "The limits of a connection"), set here and in the Go kit
+// (kits/go/rpc), so that a default of atoom's is not what holds.
+/// The streams one connection has open at once: one connection carries the calls of many people.
+const MAX_STREAMS: u32 = 250;
+/// The largest HTTP/2 frame that is read.
+const MAX_FRAME: u32 = 16 << 10;
+/// How long an answer may make no progress before it is ended.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// Who may call this server.
 #[derive(Clone, Debug)]
 pub enum Allow {
@@ -146,6 +155,9 @@ async fn serve_inner(
     socket.mode = cfg.mode;
     socket.socket_gid = cfg.socket_gid;
     socket.default_deadline = cfg.default_deadline;
+    socket.max_concurrent_streams = MAX_STREAMS;
+    socket.max_frame_size = MAX_FRAME;
+    socket.answer_timeout = ANSWER_TIMEOUT;
     if let Some(n) = read_max_bytes {
         socket = socket.with_read_max_bytes(n);
     }
