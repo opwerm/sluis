@@ -52,16 +52,24 @@ STUB
 }
 os_env() { export OS_CONTAINER="$ct"; }
 
+# The image and the packages come from the network, so a failed download is tried again (tools/ci/retry.sh).
+# shellcheck source=tools/ci/retry.sh
+. "$root/tools/ci/retry.sh"
+retrying=$(declare -f retry dnf_try)
+retry_pull "$image"
+
 # The container: systemd is its init. The base packages come first and the card packages later, so that the refusal can be checked.
 case "$fam" in
-deb) base='export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq --no-install-recommends systemd systemd-sysv dbus python3 util-linux procps ca-certificates nftables >/dev/null' ;;
-rpm) base='dnf -y -q install systemd dbus-daemon python3 util-linux procps-ng nftables >/dev/null' ;;
+deb) base='export DEBIAN_FRONTEND=noninteractive; pkgs() { apt-get update -qq && apt-get install -y -qq --no-install-recommends systemd systemd-sysv dbus python3 util-linux procps ca-certificates nftables >/dev/null; }; retry pkgs' ;;
+rpm) base='retry dnf_try dnf -y -q install systemd dbus-daemon python3 util-linux procps-ng nftables >/dev/null' ;;
 esac
 docker run -d --name "$ct" --privileged --cgroupns=host --tmpfs /run --tmpfs /run/lock -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
-	--stop-signal SIGRTMIN+3 "$image" bash -c "set -e; $base; exec /usr/lib/systemd/systemd" >/dev/null
-for _ in $(seq 1 90); do
+	--stop-signal SIGRTMIN+3 "$image" bash -c "set -e; $retrying; $base; exec /usr/lib/systemd/systemd" >/dev/null
+# The wait covers the packages with their tries; it ends at once where the container has ended (the packages failed).
+for _ in $(seq 1 300); do
 	state=$(docker exec "$ct" systemctl is-system-running 2>/dev/null || true)
 	case "$state" in running | degraded) break ;; esac
+	[ "$(docker inspect -f '{{.State.Running}}' "$ct")" = true ] || break
 	sleep 2
 done
 case "$state" in running | degraded) ok "systemd is up in $image ($state)" ;; *) docker logs "$ct" 2>&1 | tail -20; bad "systemd did not come up ($state)"; exit 1 ;; esac
@@ -87,7 +95,8 @@ else
 fi
 os_prepare_repo
 os_check_refusal
-x "$(os_card_packages)"
+case "$fam" in deb) once= ;; rpm) once=dnf_try ;; esac
+x "$retrying; card() { $(os_card_packages); }; retry $once card"
 # The packages were installed after boot, so the running bus is told of the policy they ship (an image has it from the start).
 x 'systemctl reload dbus.service'
 os_check_deploy

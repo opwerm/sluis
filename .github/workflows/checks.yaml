@@ -473,11 +473,13 @@ jobs:
           set -euo pipefail
           admin=$(openssl rand -hex 16)
           echo "::add-mask::$admin"
+          image=quay.io/keycloak/keycloak@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332
+          tools/ci/retry.sh retry_pull "$image"
           docker run -d --name idp -p 8180:8080 \
             -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$admin" \
             -e KC_HTTP_ENABLED=true -e KC_HOSTNAME_STRICT=false \
             -v "$PWD/tests/deny/upstream-realm.json:/opt/keycloak/data/import/realm.json:ro" \
-            quay.io/keycloak/keycloak@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332 \
+            "$image" \
             start-dev --import-realm >/dev/null
           for _ in $(seq 1 90); do
             if curl -fsS --max-time 5 -o /dev/null http://127.0.0.1:8180/realms/sluis-test/.well-known/openid-configuration; then exit 0; fi
@@ -756,7 +758,7 @@ jobs:
                 .goreleaser.yaml | Justfile | devbox.json | devbox.lock | rust-toolchain.toml | Cargo.toml | Cargo.lock | go.mod | go.sum) run=true ;;
                 .cargo/* | */Cargo.toml | */go.mod) run=true ;;
                 deploy/release/* | deploy/vendor/* | deploy/local/* | deploy/trial/* | deploy/boards/native*) run=true ;;
-                tools/release/* | tools/gen/release/* | tools/gen/compose/*) run=true ;;
+                tools/release/* | tools/gen/release/* | tools/gen/compose/* | tools/ci/retry.sh) run=true ;;
                 tests/e2e/* | tests/installations/local/*) run=true ;;
                 kits/go/version/* | kits/rust/sluis-version/*) run=true ;;
                 console/scripts/* | console/package.json | console/yarn.lock | console/.yarnrc.yml) run=true ;;

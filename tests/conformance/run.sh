@@ -120,6 +120,10 @@ if [ -z "$remote" ]; then
 	go run ./tools/harness/ca -dir "$tls" -host oidf-suite.local.test
 	chmod 0644 "$tls/ca.pem" # session reads it as a uid of its own
 fi
+# The images come from two registries: a download that fails is tried again (tools/ci/retry.sh). All are pinned by digest.
+# shellcheck source=tools/ci/retry.sh
+. tools/ci/retry.sh
+retry "${compose[@]}" --profile tools pull --quiet
 # The JDK's trust store of the suite's image, with the harness CA added: the suite trusts the installation's forwarder.
 "${compose[@]}" --profile tools run --rm truststore
 "${compose[@]}" up -d
