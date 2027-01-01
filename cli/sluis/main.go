@@ -43,6 +43,8 @@ type app struct {
 	secretFd func(fd int) io.Reader
 	// boundary is the --boundary flag of the running command.
 	boundary string
+	// hostname is what `key request` names its files by; nil is os.Hostname.
+	hostname func() (string, error)
 	// jsonOut is true when the running command prints the one JSON object of cli.md.
 	jsonOut bool
 	// selfPath is where this executable is, for the store helper beside it; nil is os.Executable.
@@ -128,7 +130,7 @@ commands:
   node unlock NODE         give the locked card driver of this node its PIN (standard input or --secret-fd)
   node status NODE         say whether the card driver of this node holds its PIN: locked or unlocked (no PIN is read)
   key request              make the request of the boundary's intermediate (--trust-domain, --dns-zone, --out) for root custody
-  key install DIR          check the answer in DIR (--ca-bundle, --root-list) and hand its certificate to key@
+  key install DIR          check the answers in DIR (--ca-bundle, --root-list) and hand one certificate to key@, for the key of --boundary on this node
   key status               list the keys key@ holds on this node with their store, fingerprint and certificate expiry; exit 10, 11 or 12
                            for a notice (60 days), an alert (30) or a critical alert (14 days or expired)
   key revoke               write a key revocation declaration (--kid, --reason), or deliver a signed one to key@

@@ -953,3 +953,31 @@ requirements:
     verification:
       - {kind: manual, ref: "the rotation runbook of the installation: no server chains to the root on the day it leaves the bundle"}
     manual_reason: "The rule governs when an operator retires a root, which no test of sluis observes."
+  - id: REQ-PKI-067
+    area: PKI
+    statement: "The key request command MUST give every request a file name of its own unless the operator names it with --stem, refuse a name outside the contract's stem pattern, and refuse --replace without --stem."
+    rationale: "A certifier takes a request only under a new name, so a fixed name makes a renewal and a second node collide."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    features: ["design"]
+    tests: [cli/sluis/keystem_test.go]
+    verification:
+      - {kind: integration-test, ref: "two requests get two names of boundary, host and digest; a long or bad name is a usage error before key@ is asked"}
+  - id: REQ-PKI-068
+    area: PKI
+    statement: "The key install command MUST take only requests for the key that key@ holds for the boundary on the node, hand key@ only the certificate of the newest answer that passes the checks, none when it cannot choose, and fail on a failed answer that may be newer."
+    rationale: "Folders keep the files of earlier rounds, other nodes and other boundaries; none of them may replace a newer certificate or stop a renewal."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    features: ["design"]
+    tests: [cli/sluis/keystem_test.go]
+    verification:
+      - {kind: integration-test, ref: "renewal installs the newest; other keys skipped; a failed answer that may be newer or cannot be read exits 3; differing requests or a tie ask for --stem"}

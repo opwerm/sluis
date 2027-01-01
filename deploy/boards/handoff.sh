@@ -105,7 +105,7 @@ cmd_plan() {
 # The files that move are public.
 #
 # 1. At the board: ask key@ for the request (it signs through the card; the PIN is released as at any start).
-ssh $user@$board 'sudo -n /usr/bin/sluis key request --boundary dev --trust-domain $names --dns-zone $names --out /var/lib/sluis/keys/request'
+ssh $user@$board 'sudo -n /usr/bin/sluis key request --boundary dev --trust-domain $names --dns-zone $names --out /var/lib/sluis/keys/request --stem $stem'
 # 2. Bring the request and its proof to the admin host.
 mkdir -p $dir/requests/$board
 for f in $stem.csr.pem $stem.proof.json; do ssh $user@$board "sudo -n cat /var/lib/sluis/keys/request/\$f" >$dir/requests/$board/\$f; done

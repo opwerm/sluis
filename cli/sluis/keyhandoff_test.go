@@ -123,7 +123,7 @@ func newFakeHandoff(t *testing.T) *fakeHandoff {
 var reqNames = []string{"--trust-domain", "dev.example.org", "--dns-zone", "dev.example.org", "--dns-zone", "dev.example.internal"}
 
 func doRequest(ta *testApp, sock, out string, extra ...string) int {
-	args := append([]string{"key", "request", "--boundary", "dev", "--socket", sock, "--out", out}, reqNames...)
+	args := append([]string{"key", "request", "--boundary", "dev", "--socket", sock, "--out", out, "--stem", "dev-x509-intermediate"}, reqNames...)
 	return ta.do(append(args, extra...)...)
 }
 
@@ -751,8 +751,8 @@ func TestKeyInstallChecksTheTrustSequenceAgainstTheRootList(t *testing.T) {
 }
 
 // An answer that cannot be read is a failure and is never taken for an answer on the floor: a result file that is a
-// symbolic link, or is above the size cap, or a certificate file that is a directory, installs nothing and exits 1; so does
-// a CA bundle that is a symbolic link.
+// symbolic link, or is above the size cap, or a certificate file that is a directory, installs nothing and exits 3; a CA
+// bundle that is a symbolic link installs nothing and exits 1.
 func TestKeyInstallReadsWithoutFollowingLinksAndFailsOnWhatItCannotRead(t *testing.T) {
 	for name, tc := range map[string]func(s *answerSet, t *testing.T){
 		"a result file that is a symbolic link": func(s *answerSet, t *testing.T) {
@@ -798,7 +798,11 @@ func TestKeyInstallReadsWithoutFollowingLinksAndFailsOnWhatItCannotRead(t *testi
 			ta := newTestApp(t)
 			s := newAnswers(t, ta, f, sock, false)
 			tc(s, t)
-			if code := s.install(ta, sock); code != 1 || f.count() != 0 {
+			want := 3
+			if name == "a CA bundle that is a symbolic link" {
+				want = 1
+			}
+			if code := s.install(ta, sock); code != want || f.count() != 0 {
 				t.Fatalf("exit %d, installs %d; %s", code, f.count(), ta.err.String())
 			}
 		})

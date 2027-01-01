@@ -605,7 +605,7 @@ cmd_handoff() {
 	go run ./tools/harness/certifier init -dir "$root_dir" || return 1
 	pin=$(<"$root_dir/trust/root.pin")
 	if [ ! -s "$handoff_dir/requests/$handoff_stem.csr.pem" ]; then
-		handoff_cli key request --boundary dev --trust-domain dev.local.test --dns-zone dev.local.test --out /requests ||
+		handoff_cli key request --boundary dev --trust-domain dev.local.test --dns-zone dev.local.test --out /requests --stem "$handoff_stem" ||
 			{ echo "local: sluis key request failed; see 'just local-logs key'" >&2; return 1; }
 		printf '%s' "$vol_now" >"$handoff_dir/key-volume"
 	fi
