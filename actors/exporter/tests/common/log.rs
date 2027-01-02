@@ -195,7 +195,11 @@ pub struct Faults {
     pub refuse: Mutex<Option<ErrorCode>>,
     /// Creates that still pass; after them the destination is gone. `None`: all pass.
     pub left: Mutex<Option<u64>>,
-    /// The next create is stored and its answer lost.
+    /// Creates that still answer; the next is stored and never answered, so that the caller can be ended there.
+    pub stall: Mutex<Option<u64>>,
+    /// The next create makes this folder read-only before it answers.
+    pub lock: Mutex<Option<PathBuf>>,
+    /// The next create reaches the store and its answer is lost.
     pub lose: AtomicBool,
     /// Answer with another tag than the object's.
     pub wrong_tag: AtomicBool,
@@ -242,10 +246,29 @@ impl BlobService for Stand {
                 *n -= 1;
             }
         }
-        let etag = self.driver.create(request).await?.into_owned().etag;
+        let stall = {
+            let mut stall = self.faults.stall.lock().unwrap();
+            match stall.as_mut() {
+                Some(0) => true,
+                Some(n) => {
+                    *n -= 1;
+                    false
+                }
+                None => false,
+            }
+        };
+        if let Some(folder) = self.faults.lock.lock().unwrap().take() {
+            let read_only = std::os::unix::fs::PermissionsExt::from_mode(0o500);
+            std::fs::set_permissions(folder, read_only).unwrap();
+        }
+        let created = self.driver.create(request).await;
+        if stall {
+            std::future::pending::<()>().await;
+        }
         if self.faults.lose.swap(false, Ordering::SeqCst) {
             return Err(refusal(ErrorCode::Unavailable, "engine", ""));
         }
+        let etag = created?.into_owned().etag;
         let etag = if self.faults.wrong_tag.load(Ordering::SeqCst) {
             "00".to_owned()
         } else {

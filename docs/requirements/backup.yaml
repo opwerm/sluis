@@ -1787,3 +1787,17 @@ requirements:
       - tools/gen/units/boards_scripts_test.go
     verification:
       - {kind: integration-test, ref: "boards-test.sh: no, older, same-second, unannounced and unreadable records warn with exit 0; a later one does not"}
+  - id: REQ-BACKUP-123
+    area: BACKUP
+    statement: "The copy of the audit log MUST end, and send nothing more, when the destination holds an object that the copy has no record of sending."
+    rationale: "The destination is never read, so an object that something else put there cannot be told from the one the copy would send."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [exporter]
+    standards: []
+    tests: [actors/exporter/tests/logcopy.rs]
+    verification:
+      - {kind: integration-test, ref: "another log in the same place and a lost or older state stop at the first object; a crash, a lost answer and a state of an earlier release go on"}

@@ -549,6 +549,7 @@ impl Job {
                 tracing::info!(
                     entries = c.entries,
                     created = c.created,
+                    existed = c.existed,
                     "the audit log was copied"
                 );
                 return outcome;
@@ -557,7 +558,8 @@ impl Job {
                 alert = "audit-log-copy-diverged",
                 reason = why,
                 age_seconds = age,
-                "the audit log is not the one that was copied: nothing was sent"
+                "the copy of the audit log stopped: the source or the destination is not what the copy expects, and an \
+                 operator has to look"
             ),
             CopyOutcome::Failed(why) => tracing::error!(
                 alert = "audit-log-copy-failed",

@@ -143,6 +143,11 @@ impl World {
         self.run.path().join("state/log-copy.json")
     }
 
+    /// The record of what the copy under way has sent.
+    fn journal(&self) -> PathBuf {
+        self.run.path().join("state/log-copy.sending")
+    }
+
     async fn copy(&self) -> Result<Copied, Fail> {
         self.copier.run(1_000).await
     }
@@ -178,6 +183,19 @@ impl World {
         assert!(!self.drivers.holds("audit/audit/checkpoint"));
         assert!(!self.drivers.holds("state/writer-state"));
         assert_eq!(self.drivers.faults.reads.load(Ordering::SeqCst), 0);
+    }
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            std::fs::create_dir_all(&target).unwrap();
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
     }
 }
 
@@ -242,6 +260,7 @@ async fn a_second_run_sends_only_what_is_new() {
     assert_eq!(
         w.drivers.faults.creates(),
         [
+            "audit/audit/checkpoints/300",
             "audit/audit/tile/entries/001",
             "audit/audit/tile/0/001",
             "audit/audit/tile/entries/002.p/88",
@@ -274,7 +293,11 @@ async fn an_object_that_sorts_before_those_sent_is_still_sent() {
     w.copy().await.unwrap();
     assert_eq!(
         w.drivers.faults.creates(),
-        ["state/seen/0-zz", "quarantine/aa"]
+        [
+            "audit/audit/checkpoints/300",
+            "state/seen/0-zz",
+            "quarantine/aa"
+        ]
     );
 }
 
@@ -312,35 +335,395 @@ async fn a_copy_that_stops_anywhere_is_finished_by_the_next() {
     }
 }
 
-/// The object is stored and the answer does not arrive, for the first object and for the checkpoint; and the process ends
-/// after the checkpoint and before the state is saved.
+/// The object is stored and the answer does not arrive, for the first object and for the checkpoint. The next run goes on.
 ///
-/// verifies: REQ-BACKUP-078
+/// verifies: REQ-BACKUP-078, REQ-BACKUP-123
 #[tokio::test]
-async fn a_lost_answer_or_a_state_not_saved_is_repaired() {
+async fn a_lost_answer_is_repaired() {
     let w = World::new(300).await;
     w.drivers.faults.lose.store(true, Ordering::SeqCst);
     assert_eq!(w.copy().await, Err(Fail::Failed(reason::UNAVAILABLE)));
-    let before = std::fs::read(w.state()).unwrap();
     assert_eq!(w.copy().await.unwrap().existed, 1);
-    // The state as it was before the checkpoint went: only the target.
-    std::fs::write(w.state(), before).unwrap();
-    let again = w.copy().await.unwrap();
-    assert_eq!((again.created, again.existed), (0, FIRST));
     w.verify();
 }
 
-/// verifies: REQ-BACKUP-077
+/// The copy ends after an object arrived and before anything records the answer, at each object in turn: the process
+/// died, or the lease was lost. The next run knows it was sending the object and goes on.
+///
+/// verifies: REQ-BACKUP-078, REQ-BACKUP-123
 #[tokio::test]
-async fn a_lost_cursor_sends_everything_again() {
-    let w = World::new(300).await;
+async fn a_copy_that_ends_after_a_send_goes_on() {
+    for passed in 0..FIRST {
+        let w = World::new(300).await;
+        *w.drivers.faults.stall.lock().unwrap() = Some(passed);
+        // The copy is dropped once the create that gets no answer is in the store.
+        let stored = async {
+            loop {
+                let asked = w.drivers.faults.creates();
+                let last = asked.len() as u64 == passed + 1;
+                if last && w.drivers.holds(asked.last().unwrap()) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        tokio::select! {
+            done = w.copy() => panic!("after {passed}: the copy ended: {done:?}"),
+            () = stored => {}
+        }
+        *w.drivers.faults.stall.lock().unwrap() = None;
+        let copied = w.copy().await.unwrap();
+        // With only the checkpoint left, the segment and the quarantine object are recorded as sent and are not tried.
+        let tried = if passed == FIRST - 1 {
+            FIRST - 2
+        } else {
+            FIRST
+        };
+        assert_eq!(copied.created + copied.existed, tried, "after {passed}");
+        w.verify();
+        assert!(!w.journal().exists(), "a complete copy keeps no record");
+    }
+}
+
+/// Another log in the same place, as with one prefix for two logs: the first object that is there ends the copy, and a
+/// later run asks nothing of the destination. Nothing of the other log changes.
+///
+/// verifies: REQ-BACKUP-123
+#[tokio::test]
+async fn another_log_in_the_same_place_stops_at_the_first_object() {
+    let first = World::new(300).await;
+    first.copy().await.unwrap();
+    let mut second = World::new(0).await;
+    second.log.grow(300);
+    second.log.rewrite(0);
+    copy_tree(first.drivers.destination(), second.drivers.destination());
+    assert_eq!(second.copy().await, Err(Fail::Diverged(reason::FOREIGN)));
+    assert_eq!(
+        second.drivers.faults.creates(),
+        ["audit/audit/tile/entries/000"]
+    );
+    second.drivers.faults.forget();
+    for _ in 0..2 {
+        assert_eq!(second.copy().await, Err(Fail::Diverged(reason::FOREIGN)));
+    }
+    assert!(second.drivers.faults.creates().is_empty());
+    assert_eq!(second.copier.completed_at(), None);
+    first.verify();
+}
+
+/// A log-copy.json that is gone or older than the destination stops the copy until the operator gives it an empty
+/// destination.
+///
+/// verifies: REQ-BACKUP-123
+#[tokio::test]
+async fn a_lost_or_older_record_stops_the_copy() {
+    let mut w = World::new(300).await;
     w.copy().await.unwrap();
-    std::fs::remove_file(w.state()).unwrap();
+    let older = std::fs::read(w.state()).unwrap();
+
+    w.log.grow(600);
+    w.copy().await.unwrap();
+    std::fs::write(w.state(), &older).unwrap();
     w.drivers.faults.forget();
-    let copied = w.copy().await.unwrap();
-    assert_eq!((copied.created, copied.existed), (0, FIRST));
-    assert_eq!(w.drivers.faults.creates().len(), 8);
+    assert_eq!(
+        w.copy().await,
+        Err(Fail::Diverged(reason::FOREIGN)),
+        "older"
+    );
+    // The checkpoint that the older record names is there, so the first new object tells.
+    assert_eq!(
+        w.drivers.faults.creates(),
+        [
+            "audit/audit/checkpoints/300",
+            "audit/audit/tile/entries/001"
+        ]
+    );
+
+    std::fs::remove_file(w.state()).unwrap();
+    assert_eq!(w.copy().await, Err(Fail::Diverged(reason::FOREIGN)), "lost");
+
+    for entry in std::fs::read_dir(w.drivers.destination()).unwrap() {
+        std::fs::remove_dir_all(entry.unwrap().path()).unwrap();
+    }
+    std::fs::remove_file(w.state()).unwrap();
+    w.copy().await.unwrap();
+    assert!(w.verify().contains("600 entries"));
+}
+
+/// A state of a release that recorded less: it named the checkpoint it was sending towards and saved the segments only
+/// now and then. What that covers counts as sent, and the first complete copy ends the allowance.
+///
+/// verifies: REQ-BACKUP-123
+#[tokio::test]
+async fn a_state_of_an_earlier_release_goes_on() {
+    // Cut before the checkpoint: a target, and none of the segments saved.
+    let mut w = World::new(300).await;
+    w.copy().await.unwrap();
+    let mut old: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(w.state()).unwrap()).unwrap();
+    let copied = old["logs"]["audit"]["copied"].take();
+    old["logs"]["audit"] = serde_json::json!({"origin": w.log.origin, "target": copied});
+    old["sent"] = serde_json::json!([]);
+    old.as_object_mut().unwrap().remove("version");
+    old.as_object_mut().unwrap().remove("completed_at");
+    std::fs::write(w.state(), serde_json::to_vec(&old).unwrap()).unwrap();
+    std::fs::remove_file(w.drivers.destination().join("audit/audit/checkpoints/300")).unwrap();
+    w.log.grow(600);
+    w.copy().await.unwrap();
+    assert!(w.verify().contains("600 entries"));
+
+    // Cut among the segments of a log that had not grown: no target.
+    let mut old: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(w.state()).unwrap()).unwrap();
+    old["sent"] = serde_json::json!([]);
+    old.as_object_mut().unwrap().remove("version");
+    std::fs::write(w.state(), serde_json::to_vec(&old).unwrap()).unwrap();
+    assert_eq!(w.copy().await.unwrap().existed, 2);
+
+    // The allowance is over: an object that the state does not name stops the copy.
+    let mut new: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(w.state()).unwrap()).unwrap();
+    new["sent"] = serde_json::json!([]);
+    std::fs::write(w.state(), serde_json::to_vec(&new).unwrap()).unwrap();
+    assert_eq!(w.copy().await, Err(Fail::Diverged(reason::FOREIGN)));
+}
+
+/// A state of an earlier release allows only what it was sending: a later object that is there stops the copy.
+///
+/// verifies: REQ-BACKUP-123
+#[tokio::test]
+async fn a_state_of_an_earlier_release_allows_no_other_object() {
+    let mut w = World::new(300).await;
+    w.copy().await.unwrap();
+    let mut old: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(w.state()).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("version");
+    std::fs::write(w.state(), serde_json::to_vec(&old).unwrap()).unwrap();
+    w.log.grow(600);
+    let at = w.drivers.destination().join("audit/audit/tile/entries/001");
+    std::fs::write(at, b"another log's").unwrap();
+    w.drivers.faults.forget();
+    assert_eq!(w.copy().await, Err(Fail::Diverged(reason::FOREIGN)));
+    assert_eq!(
+        w.drivers.faults.creates(),
+        [
+            "audit/audit/checkpoints/300",
+            "audit/audit/tile/entries/001"
+        ]
+    );
+}
+
+/// A copier of the same state folder in a process that starts now.
+fn restarted(w: &World) -> Copier {
+    let store = w.run.path().join("store.sock");
+    Copier::new(&store, &w.drivers.sockets, w.run.path().join("state")).unwrap()
+}
+
+/// The stop is recorded: after a restart nothing is asked of the destination, also when the object is gone, until
+/// log-copy.json is removed.
+///
+/// verifies: REQ-BACKUP-123
+#[tokio::test]
+async fn a_stop_survives_a_restart() {
+    let w = World::new(300).await;
+    let object = w.drivers.destination().join("audit/audit/tile/entries/000");
+    std::fs::create_dir_all(object.parent().unwrap()).unwrap();
+    std::fs::write(&object, b"another log's").unwrap();
+    assert_eq!(w.copy().await, Err(Fail::Diverged(reason::FOREIGN)));
+    std::fs::remove_file(&object).unwrap();
+    w.drivers.faults.forget();
+    let copier = restarted(&w);
+    assert_eq!(copier.run(2).await, Err(Fail::Diverged(reason::FOREIGN)));
+    assert!(w.drivers.faults.creates().is_empty());
+    w.no_checkpoint(300);
+
+    std::fs::remove_file(w.state()).unwrap();
+    copier.run(3).await.unwrap();
     w.verify();
+}
+
+/// The state folder stops taking new files between the send and the answer: the copy still ends as diverged, and so does
+/// every later run.
+///
+/// verifies: REQ-BACKUP-123
+#[tokio::test]
+async fn a_stop_holds_when_the_state_folder_turns_read_only() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let w = World::new(300).await;
+    let object = w.drivers.destination().join("audit/audit/tile/entries/000");
+    std::fs::create_dir_all(object.parent().unwrap()).unwrap();
+    std::fs::write(&object, b"another log's").unwrap();
+    let folder = w.run.path().join("state");
+    *w.drivers.faults.lock.lock().unwrap() = Some(folder.clone());
+    assert_eq!(w.copy().await, Err(Fail::Diverged(reason::FOREIGN)));
+    w.drivers.faults.forget();
+    assert_eq!(w.copy().await, Err(Fail::Diverged(reason::FOREIGN)));
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(w.copy().await, Err(Fail::Diverged(reason::FOREIGN)));
+    assert_eq!(
+        restarted(&w).run(2).await,
+        Err(Fail::Diverged(reason::FOREIGN))
+    );
+    assert!(w.drivers.faults.creates().is_empty());
+    w.no_checkpoint(300);
+}
+
+/// A destination that answers with another tag than the object's holds something else: the copy stops there for good.
+///
+/// verifies: REQ-BACKUP-078, REQ-BACKUP-123
+#[tokio::test]
+async fn another_tag_than_the_objects_stops_the_copy() {
+    let w = World::new(300).await;
+    w.drivers.faults.wrong_tag.store(true, Ordering::SeqCst);
+    assert_eq!(w.copy().await, Err(Fail::Diverged(reason::DIGEST)));
+    w.drivers.faults.wrong_tag.store(false, Ordering::SeqCst);
+    w.drivers.faults.forget();
+    assert_eq!(w.copy().await, Err(Fail::Diverged(reason::DIGEST)));
+    assert_eq!(
+        restarted(&w).run(2).await,
+        Err(Fail::Diverged(reason::DIGEST))
+    );
+    assert!(w.drivers.faults.creates().is_empty());
+    w.no_checkpoint(300);
+}
+
+thread_local! {
+    static LINES: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Keeps the log lines of each thread apart. Each test runs its copy on its own thread.
+struct Lines;
+
+/// For the process, once: a thread's own subscriber misses callsites that another test reached first.
+fn capture() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        tracing::subscriber::set_global_default(
+            tracing_subscriber::fmt()
+                .with_ansi(false)
+                .with_writer(|| Lines)
+                .finish(),
+        )
+        .unwrap();
+    });
+}
+
+/// What this test's thread logged.
+fn logged() -> String {
+    LINES.with_borrow(|l| String::from_utf8_lossy(l).into_owned())
+}
+
+impl std::io::Write for Lines {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        LINES.with_borrow_mut(|l| l.extend_from_slice(b));
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A destination that takes the checkpoint recorded as copied is empty or another one: nothing else goes to it.
+///
+/// verifies: REQ-BACKUP-078
+#[tokio::test]
+async fn a_destination_without_the_copied_checkpoint_stops_the_copy() {
+    for grown in [600, 300] {
+        let mut w = World::new(300).await;
+        w.copy().await.unwrap();
+        for entry in std::fs::read_dir(w.drivers.destination()).unwrap() {
+            std::fs::remove_dir_all(entry.unwrap().path()).unwrap();
+        }
+        if grown == 300 {
+            w.log.put("state/seen/2-cc", b"segment two");
+        } else {
+            w.log.grow(grown);
+        }
+        w.drivers.faults.forget();
+        assert_eq!(w.copy().await, Err(Fail::Diverged(reason::ABSENT)));
+        assert_eq!(
+            w.drivers.faults.creates(),
+            ["audit/audit/checkpoints/300"],
+            "{grown}"
+        );
+        w.drivers.faults.forget();
+        assert_eq!(
+            restarted(&w).run(2).await,
+            Err(Fail::Diverged(reason::ABSENT))
+        );
+        assert!(w.drivers.faults.creates().is_empty());
+
+        std::fs::remove_dir_all(w.drivers.destination().join("audit")).unwrap();
+        std::fs::remove_file(w.state()).unwrap();
+        w.copy().await.unwrap();
+        w.verify();
+    }
+}
+
+/// The answer for the checkpoint asked again is lost: the next run cannot tell who put it there, says so and goes on.
+///
+/// verifies: REQ-BACKUP-078
+#[tokio::test]
+async fn a_lost_answer_for_the_copied_checkpoint_asks_for_a_verification() {
+    capture();
+    let mut w = World::new(300).await;
+    w.copy().await.unwrap();
+    w.log.grow(600);
+    w.drivers.faults.lose.store(true, Ordering::SeqCst);
+    assert_eq!(w.copy().await, Err(Fail::Failed(reason::UNAVAILABLE)));
+    assert!(!logged().contains("audit-log-copy-unverified"));
+    w.copy().await.unwrap();
+    assert!(logged().contains("audit-log-copy-unverified"));
+    assert!(w.verify().contains("600 entries"));
+}
+
+/// An answer that did arrive is not asked about again: a copy that is cut later goes on without a warning.
+///
+/// verifies: REQ-BACKUP-078
+#[tokio::test]
+async fn an_answered_checkpoint_raises_nothing_later() {
+    capture();
+    let mut w = World::new(300).await;
+    w.copy().await.unwrap();
+    w.log.grow(600);
+    *w.drivers.faults.left.lock().unwrap() = Some(2);
+    w.copy().await.unwrap_err();
+    *w.drivers.faults.left.lock().unwrap() = None;
+    w.copy().await.unwrap();
+    assert!(!logged().contains("audit-log-copy-unverified"));
+}
+
+/// The stop is looked for before the state is read: a state that changes at that moment does not lift it.
+///
+/// verifies: REQ-BACKUP-123
+#[tokio::test]
+async fn a_stop_is_looked_for_before_the_state_is_read() {
+    let w = World::new(300).await;
+    w.drivers.faults.wrong_tag.store(true, Ordering::SeqCst);
+    assert_eq!(w.copy().await, Err(Fail::Diverged(reason::DIGEST)));
+    std::fs::write(w.state(), b"{").unwrap();
+    assert_eq!(w.copy().await, Err(Fail::Diverged(reason::DIGEST)));
+    assert_eq!(
+        restarted(&w).run(2).await,
+        Err(Fail::Diverged(reason::DIGEST))
+    );
+}
+
+/// A first copy that did not finish and is resumed takes what is there as its own, and says so.
+///
+/// verifies: REQ-BACKUP-078
+#[tokio::test]
+async fn a_resumed_first_copy_asks_for_a_verification() {
+    capture();
+    let w = World::new(300).await;
+    w.drivers.faults.lose.store(true, Ordering::SeqCst);
+    w.copy().await.unwrap_err();
+    assert_eq!(w.copy().await.unwrap().existed, 1);
+    assert!(
+        logged().contains("audit-log-copy-unverified"),
+        "{}",
+        logged()
+    );
 }
 
 /// A state file that is not the copy's stops it: without it a fork would not be told.
@@ -367,9 +750,6 @@ async fn a_refused_or_absent_destination_fails_the_copy() {
         assert_eq!(w.copy().await, Err(Fail::Failed(why)));
     }
     *w.drivers.faults.refuse.lock().unwrap() = None;
-    w.drivers.faults.wrong_tag.store(true, Ordering::SeqCst);
-    assert_eq!(w.copy().await, Err(Fail::Failed(reason::DIGEST)));
-    w.drivers.faults.wrong_tag.store(false, Ordering::SeqCst);
     w.no_checkpoint(300);
     assert_eq!(w.copier.completed_at(), None);
 
