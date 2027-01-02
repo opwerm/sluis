@@ -151,7 +151,7 @@ The symmetric key's policy names key@'s role alone, and every signing key's poli
 
 ## Keys per board
 
-Each board has a card of its own, a YubiKey in PIV mode, and every key of the board is born on its card. A card belongs to one boundary, and a second card per board serves a further L1 boundary on the same engine. Data keys are not on the card: key@ wraps them for each card's key-agreement key. A lost board is replaced, not restored: a new key on a new card, a new certificate, and ritueel revokes the old one; the other boards rewrap every data key for the new card ([ADR 0041](/decisions/0041-a-compromised-key-is-revoked-then-replaced/)). The root cards are ritueel's and never sit in a board.
+Each board has a card of its own, a YubiKey in PIV mode, and every key of the board is born on its card. A card belongs to one boundary. For now a store serves one boundary, so a board serves one too ([ADR 0118](/decisions/0118-a-boundary-has-its-name-in-the-data-and-the-local-name-dev-on-a-board/)). Data keys are not on the card: key@ wraps them for each card's key-agreement key. A lost board is replaced, not restored: a new key on a new card and a new certificate; the other boards rewrap every data key for the new card ([ADR 0041](/decisions/0041-a-compromised-key-is-revoked-then-replaced/)). No revocation list is used for the old certificate: for the board's X.509 intermediate, the second root certifies the other intermediates again, and the first root leaves every trust file ([ADR 0023](/decisions/0023-certificate-authorities/)). The root cards are ritueel's and never sit in a board.
 
 ### The card slot map
 

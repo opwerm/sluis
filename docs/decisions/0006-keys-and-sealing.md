@@ -29,6 +29,10 @@ Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
 
 > **Amended 2027-01-01 by the note of that date in [0023](/decisions/0023-certificate-authorities/).** Under "On a board": for the X.509 intermediate of a lost or stolen board, the answer does not wait for the root's holder to revoke its certificate. The second root certifies the other intermediates again, and the first root leaves every trust file.
 
+> **Amended 2027-01-02.** Under "Keys per board" and "DataKeyWrap": nobody revokes the old certificate or card of a lost or stolen board with a revocation list, so "ritueel revokes the old one" and "its card is revoked" do not apply. The board's recipient and keys are still revoked in key@, and its wraps deleted. What happens to its X.509 intermediate is in the note of 2027-01-01 above: the second root certifies the other intermediates again, and the first root leaves every trust file.
+
+> **Amended 2027-01-02 by [0118](/decisions/0118-a-boundary-has-its-name-in-the-data-and-the-local-name-dev-on-a-board/).** Under "Key purposes" and "The slot plan": this record puts two boundaries on one engine, each with wrapping keys of its own, by a second card per board. For now a store serves one boundary, so this is not possible yet. The change that lets boundaries share an engine says how.
+
 ## Context
 
 Every token, certificate and signed log head that sluis makes is signed, and every secret it keeps is sealed. Three groups of readers constrain the algorithms: verifiers that do not belong to sluis (many OIDC libraries were written for RS256), standards that fix a set (the FAPI 2.0 Security Profile, section 5.4.1, names PS256, ES256 and EdDSA), and key stores (a cloud key service, a hardware key and a software key support different algorithms at very different speeds). The volume is low: a production installation of v1 saw about 25,000 tokens in 7 days, a peak of 0.8 a second, 95 % of them token exchange. Installations differ: AWS with a key service, small boards with a YubiKey in each board, a workstation with software keys for development.
