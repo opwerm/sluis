@@ -1787,3 +1787,19 @@ requirements:
       - tools/gen/units/boards_scripts_test.go
     verification:
       - {kind: integration-test, ref: "boards-test.sh: no, older, same-second, unannounced and unreadable records warn with exit 0; a later one does not"}
+  - id: REQ-BACKUP-122
+    area: BACKUP
+    statement: "exporter@ MUST refuse a configuration whose Boundary has another name than the one it serves."
+    rationale: "The name is in the name, the header and the key wrap of every archive."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    actors: [exporter]
+    standards: []
+    features: ["design"]
+    tests:
+      - actors/exporter/tests/backup.rs
+    verification:
+      - {kind: integration-test, ref: "a Boundary document of another name; refused, and no object was written"}

@@ -66,6 +66,12 @@ pub const LISTED: Duration = Duration::from_secs(60);
 const RESTART: Duration = Duration::from_secs(5);
 /// How long one attempt to reach a socket may take.
 const REACH: Duration = Duration::from_secs(2);
+/// The pause between two reads of the `Boundary` while `serve` waits for store@.
+const LOOK_AGAIN: Duration = Duration::from_secs(1);
+/// When the wait for store@ at the start is said as an error, by default.
+const WAIT_ALERT: Duration = Duration::from_secs(5 * 60);
+/// How often it is said again, by default.
+const WAIT_AGAIN: Duration = Duration::from_secs(15 * 60);
 /// How long the workers get to stop after a stop was asked for.
 const STOP: Duration = Duration::from_secs(5);
 
@@ -713,6 +719,26 @@ pub struct Settings {
     pub reconcile: Duration,
     /// exporter@'s own state directory, for the working files of the backup job; nothing else reads or writes it.
     pub state_dir: Option<PathBuf>,
+    /// When the wait for store@ at the start is said as an error.
+    pub waiting: Waiting,
+}
+
+/// exporter@ does nothing until it has read the `Boundary`, and its unit is "active" meanwhile: the wait is said.
+#[derive(Clone, Copy, Debug)]
+pub struct Waiting {
+    /// How long the wait is before the first error.
+    pub alert_after: Duration,
+    /// How long after it the next one is.
+    pub again: Duration,
+}
+
+impl Default for Waiting {
+    fn default() -> Self {
+        Self {
+            alert_after: WAIT_ALERT,
+            again: WAIT_AGAIN,
+        }
+    }
 }
 
 /// The client of the destination driver behind `socket`, dialled at the first call. atoom's client over atoom's dial: it sends the
@@ -740,6 +766,46 @@ fn load(file: Option<&Path>) -> anyhow::Result<config::Loaded> {
 /// When the destinations file is not usable, or the engine cannot be built.
 pub async fn serve(s: Settings, shutdown: impl Future<Output = ()>) -> anyhow::Result<()> {
     let loaded = load(s.destinations.as_deref())?;
+    // SIGUSR1 asks the backup job for a run: taken here, so that one that comes during the wait below is kept.
+    let signals = signal(SignalKind::user_defined1())?;
+    // Nothing is written before the configuration is known to be of this boundary. store@ may come up later.
+    let mut shutdown = std::pin::pin!(shutdown);
+    let mut told = false;
+    let started = Instant::now();
+    let mut alert_at = started + s.waiting.alert_after;
+    loop {
+        let read = tokio::select! {
+            () = &mut shutdown => return Ok(()),
+            r = tokio::time::timeout(REACH, crate::boundary::served(&s.sockets.store, &s.boundary)) => r,
+        };
+        let why = match read {
+            Ok(Ok(())) => break,
+            Ok(Err(crate::boundary::Fault::Other(why))) => return Err(Refused(why).into()),
+            Ok(Err(crate::boundary::Fault::Unread { why, .. })) => why,
+            Err(_) => "timed out".to_owned(),
+        };
+        if !told {
+            told = true;
+            tracing::warn!(
+                why,
+                "the Boundary cannot be read from store@ yet: waiting for it"
+            );
+        }
+        if Instant::now() >= alert_at {
+            alert_at = Instant::now() + s.waiting.again;
+            tracing::error!(
+                alert = "exporter-waiting",
+                socket = %s.sockets.store.display(),
+                waited_seconds = started.elapsed().as_secs(),
+                why,
+                "the Boundary cannot be read from store@: nothing is published, backed up or copied"
+            );
+        }
+        tokio::select! {
+            () = &mut shutdown => return Ok(()),
+            () = tokio::time::sleep(LOOK_AGAIN) => {}
+        }
+    }
     let targets = loaded
         .destinations
         .into_iter()
@@ -794,7 +860,7 @@ pub async fn serve(s: Settings, shutdown: impl Future<Output = ()>) -> anyhow::R
             )?;
             // SIGUSR1 asks for a run now: only root and exporter@'s own user can send it.
             let trigger = Arc::new(Notify::new());
-            let mut signals = signal(SignalKind::user_defined1())?;
+            let mut signals = signals;
             tokio::spawn({
                 let trigger = Arc::clone(&trigger);
                 async move {
@@ -885,6 +951,7 @@ fn settings(f: &Flags) -> anyhow::Result<Settings> {
         .filter(|s| (60..=RECONCILE.as_secs()).contains(s))
         .ok_or_else(|| anyhow::anyhow!("--reconcile-secs: a number of seconds from 60 to 86400"))?;
     Ok(Settings {
+        waiting: Waiting::default(),
         boundary: f.boundary.clone(),
         sockets,
         destinations,

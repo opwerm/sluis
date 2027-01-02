@@ -43,6 +43,7 @@ use sluis_store::lease::BackupLease;
 use tokio::sync::{Notify, oneshot, watch};
 
 use crate::audit::{Auditor, Backup};
+use crate::boundary;
 use crate::logcopy::{self, Copied, Copier};
 use read::{Fail, Reader};
 use state::{ARCHIVE, Dir, Last, Record, State};
@@ -324,7 +325,7 @@ impl Job {
 
     /// The plan, `None` when there is none. It is listed, not fetched: a `Get` of an absent item is a refusal that
     /// store@ audits, and a job with no plan looks every half minute.
-    async fn plan(&self) -> Option<Option<Plan>> {
+    async fn plan(&self) -> Result<Option<Plan>, boundary::Fault> {
         let listed = self
             .plans
             .list(ListRequest {
@@ -332,13 +333,20 @@ impl Job {
                 ..ListRequest::default()
             })
             .await
-            .ok()?
+            .map_err(|e| boundary::Fault::Unread {
+                document: "BackupPlan",
+                why: e.code.as_str().to_owned(),
+            })?
             .into_owned();
         let Some(item) = listed.items.iter().find(|i| i.address.id == "default") else {
-            return Some(None);
+            return Ok(None);
         };
-        let message = BackupPlan::decode_from_slice(&item.value).ok()?;
-        let boundary = self
+        let message =
+            BackupPlan::decode_from_slice(&item.value).map_err(|_| boundary::Fault::Unread {
+                document: "BackupPlan",
+                why: "it does not decode".to_owned(),
+            })?;
+        let item_of_boundary = self
             .plans
             .get(GetRequest {
                 address: Address {
@@ -350,10 +358,15 @@ impl Job {
                 ..GetRequest::default()
             })
             .await
-            .ok()?
+            .map_err(|e| boundary::Fault::Unread {
+                document: "Boundary",
+                why: e.code.as_str().to_owned(),
+            })?
             .into_owned();
-        let digest = sluis_backup::sluis::config_digest(&boundary.item.value, &item.value);
-        Some(Some(Plan {
+        // A run under another name would put it into an archive.
+        boundary::check(&item_of_boundary.item.value, &self.boundary)?;
+        let digest = sluis_backup::sluis::config_digest(&item_of_boundary.item.value, &item.value);
+        Ok(Some(Plan {
             interval: message
                 .interval
                 .as_option()
@@ -396,9 +409,19 @@ impl Job {
     /// One look: finishes an archive that is not announced, and runs when one is due or `forced`.
     pub async fn tick(&mut self, forced: bool) -> Outcome {
         self.began_run = false;
-        let Some(plan) = self.plan().await else {
-            tracing::warn!("the backup plan could not be read");
-            return Outcome::Unavailable;
+        let plan = match self.plan().await {
+            Ok(plan) => plan,
+            Err(boundary::Fault::Unread { document, why }) => {
+                // The copy of the audit log and its stale alarm go on with the plan that was read last.
+                tracing::warn!(document, why, "the backup plan could not be read");
+                return Outcome::Unavailable;
+            }
+            Err(boundary::Fault::Other(why)) => {
+                // Nothing is written under another name, a copy of the audit log neither.
+                self.copy_times.interval = None;
+                tracing::error!(alert = "backup-boundary", "{why}");
+                return Outcome::Unavailable;
+            }
         };
         self.copy_times.interval = plan
             .as_ref()

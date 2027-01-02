@@ -176,3 +176,66 @@ func TestStartFactNamesBothDocuments(t *testing.T) {
 	}
 	t.Fatal("no start fact")
 }
+
+// otherNamed is the Boundary of the environment under another name.
+func (e *testEnv) otherNamed(name string) *configv2alpha1.Boundary {
+	b := proto.Clone(e.boundary).(*configv2alpha1.Boundary)
+	b.Name = name
+	return b
+}
+
+// namesBoth reports whether err names the boundary of the document and the one key@ serves.
+func namesBoth(err error, document, serves string) bool {
+	return err != nil && strings.Contains(err.Error(), `"`+document+`"`) && strings.Contains(err.Error(), `"`+serves+`"`) &&
+		strings.Contains(err.Error(), "--boundary")
+}
+
+// verifies: REQ-KEYS-385
+// A Boundary that names another boundary than the one key@ serves stops the start and the check: no key is made, and no wrap
+// is written.
+func TestABoundaryOfAnotherNameStopsTheStart(t *testing.T) {
+	e := newTestEnv(t, "development")
+	d := newFakeDriver("software")
+	n := e.newNode(nodeOpts{driver: d})
+	e.putBoundary(e.otherNamed("prod-example"))
+	made := func() int {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return len(d.keys) + len(d.rsaKeys)
+	}
+	before := made() // the test's own: a node is listed by the key it has
+	err := n.srv.Init(context.Background())
+	if !namesBoth(err, "prod-example", testBoundary) {
+		t.Fatalf("Init = %v, want a refusal that names both boundaries and the remedy", err)
+	}
+	if err := n.srv.Check(context.Background()); !namesBoth(err, "prod-example", testBoundary) {
+		t.Fatalf("Check = %v, want the same refusal", err)
+	}
+	if after := made(); after != before {
+		t.Fatalf("keys were made: %d", after-before)
+	}
+}
+
+// verifies: REQ-KEYS-385
+// A Boundary that the source renames in a running process is refused like any other bad document: the held one stays, and
+// the refusal is audited once.
+func TestABoundaryRenamedAfterTheStartKeepsTheHeldOne(t *testing.T) {
+	e := newTestEnv(t, "development")
+	a := e.startedNode(nodeOpts{})
+	e.putBoundary(e.otherNamed("prod-example"))
+	for range 2 {
+		b, _, err := a.srv.loadConfig(context.Background())
+		if err != nil || b.GetName() != testBoundary {
+			t.Fatalf("loadConfig = %q, %v; want the held Boundary", b.GetName(), err)
+		}
+	}
+	refused := 0
+	for _, ev := range a.audit.all() {
+		if ev.Action == ActionRefuse && ev.Reason == reasonBoundary {
+			refused++
+		}
+	}
+	if refused != 1 {
+		t.Fatalf("audited refusals of the Boundary = %d, want 1", refused)
+	}
+}
