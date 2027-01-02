@@ -1,7 +1,7 @@
 ---
 title: Boundaries and federation
 description: "Boundaries in sluis: environment and customer kinds, the ladder from L0 to L4, tenants, the audit scope, example installations, federation and issuers."
-status: target
+status: partial
 sidebar:
   order: 4
 ---

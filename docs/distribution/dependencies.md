@@ -8,11 +8,11 @@ sidebar:
 
 A sluis executable is static or nearly so, but the host or the image around it is not: the card driver needs a card service, a deploy needs `tar` on the board, a package needs a systemd that knows encrypted credentials. This page is the **one list** of those dependencies and of how each distribution form satisfies each of them. Package metadata, image contents and layer contents are checked against it ([0013](/decisions/0013-release-train-packaging-and-distribution/#packaging-per-runtime), `REQ-DEPLOY-038`); a change that adds a dependency to the code or the deploy adds its row here in the same pull request.
 
-## What is built today
+## What is released
 
-Read on 2026-11-18, against `main` and the release `v2.0.0-alpha.1` of 2026-11-08. The package columns of the matrix are the specification for packages that are built but not published yet. They are not an inventory.
+Read on 2026-11-18, against `main` of that day. Two releases came after it; the newest is `v0.1.0-alpha.2`. The packages in the matrix are published since that release. They are not an inventory.
 
-| Form | Built today? | Where it is defined |
+| Form | Released? | Where it is defined |
 |---|---|---|
 | Packages (`.deb`, `.rpm`) | Partly. `tools/release/packages` builds and checks them for amd64 and arm64: the executables, the exact dependencies between the packages and the system dependencies of `sluis-cli` (`ca-certificates`, `xdg-utils`), `sluis` (`systemd`) and the card driver (the card service, polkit and glibc). The units, users and directories are in them, and an install tier proves them on Ubuntu 26.04 and Rocky Linux 10 (the CI job `install`); the meta-package is not in them yet, and the tree still packages its driver host executables until the switch to atoom's packages ([0013](/decisions/0013-release-train-packaging-and-distribution/#consequences)). `v2.0.0-alpha.1` predates the packages, so no release has published them: the release job does, from the bytes of a release candidate | [Packages](/distribution/packages/#how-the-packages-are-built) |
 | Boards deploy (executables, generated units and a stage over ssh) | Yes | `deploy/boards/`, [Bare-metal](/runtimes/bare-metal/#deploy-and-prove-on-three-boards) |
@@ -88,4 +88,4 @@ The package dependencies are declared in `tools/release/packages`: what the plan
 
 `tools/gen/units` holds a test (`REQ-DEPLOY-038`) that fails when the card packages, the systemd floor, the glibc floor or the rqlite version in those files differ from this page.
 
-Apart from [What is built today](#what-is-built-today), which has its own date, the facts on this page were read from the repository and from the pages it links on 2026-11-06. The tar, audit and policycoreutils-python-utils facts of the Rocky 10 image were measured on 2026-11-06 (Rocky 10.2); the absence of curl on Ubuntu 26.04 is UNVERIFIED here.
+Apart from [What is released](#what-is-released), which has its own date, the facts on this page were read from the repository and from the pages it links on 2026-11-06. The tar, audit and policycoreutils-python-utils facts of the Rocky 10 image were measured on 2026-11-06 (Rocky 10.2); the absence of curl on Ubuntu 26.04 is UNVERIFIED here.

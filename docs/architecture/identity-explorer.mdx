@@ -1,12 +1,14 @@
 ---
 title: Identity explorer
 description: An interactive map of the sluis core and its add-ons on the shared foundation (actors, drivers, sockets and flows) in each tested installation.
-status: target
+status: partial
 tableOfContents: false
 sidebar:
   order: 7
 ---
 import ArchExplorer from '../../site/src/components/explorer/ArchExplorer.astro';
+
+The names in this picture are older than the registry: `int-<name>` here is `adapter-<name>` in [Actors](/reference/actors/).
 
 This is the target state, not a running system. This page shows the actors of the core and its add-ons on the shared foundation (store@, exporter@ and key@), and the pieces of audit that still run from this repository. Audit is its own product; [audit's own documentation](https://github.com/truvity/audit/blob/master/README.md) shows its pieces. The map is drawn from `site/src/data/explorer/architecture.yaml`. Which actors exist, their families, their calls and their key purposes are the [actor registry](/reference/actors/)'s and the [key registry](/reference/keys/)'s; the data file adds the drawing, the flows and the installations, written by hand from the design. What each actor and driver is and does, and their families, is on [Components](/architecture/components/); the words for data are on [Data](/concepts/data/).
 

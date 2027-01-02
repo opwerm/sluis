@@ -1,0 +1,59 @@
+---
+// The main way of a request, drawn as a canal lock seen from above: who asks (high water), sluis (the chamber between
+// two gates) and your systems (low water). HTML and CSS only, so the text stays text: on a phone the three parts stand
+// under each other. Solid outline: released. Thin: in the next release. Dashed: planned.
+type State = 'released' | 'next' | 'planned';
+const who: [string, string, State][] = [
+  ['A person', 'with the account at your identity provider, or a passkey.', 'released'],
+  ['An AI agent.', 'The person allows it on a page of its own.', 'released'],
+  ['A program or a CI job.', 'It proves who it is and stores no secret.', 'planned'],
+];
+const systems: [string, string, State][] = [
+  ['Kubernetes', '', 'released'],
+  ['AWS', 'tested with a stand-in for AWS', 'released'],
+  ['Your applications and MCP servers,', 'with OpenID Connect', 'released'],
+  ['Secrets that cannot be short-lived:', 'the key-value store', 'released'],
+  ['Storage buckets,', 'with keys that last a short time', 'next'],
+  ['GitHub, SSH, PostgreSQL', '', 'planned'],
+];
+const marks = { released: '', next: 'in the next release', planned: 'planned' };
+---
+
+<figure class="lock" aria-labelledby="lock-title" aria-describedby="lock-desc">
+  <h2 id="lock-title">The main way: from who asks to your system</h2>
+  <p class="sr-only" id="lock-desc">A person, an AI agent or a program proves who it is. Inside sluis the sign-in happens at your identity provider, one set of rules decides, and a token for one system comes out. It opens Kubernetes, AWS, your applications or the key-value store. Keys stay in one part, and each step is written to a log.</p>
+  <div class="lock-body">
+    <p class="lock-idp"><b>Your identity provider.</b> It knows the people. sluis stores no password.</p>
+    <div class="lock-who">
+      <h3>Who asks</h3>
+      <ul>
+        {who.map(([name, text, state]) => (
+          <li class={state}><b>{name}</b> {text}{marks[state] && <em>{marks[state]}</em>}</li>
+        ))}
+      </ul>
+    </div>
+    <p class="lock-flow lock-flow-in"><span>proves who it is</span></p>
+    <div class="lock-chamber">
+      <h3>sluis</h3>
+      <ol>
+        <li><b>Sign-in.</b> At your identity provider.</li>
+        <li><b>Rules.</b> One reviewed set of rules decides.</li>
+        <li><b>Token.</b> For one system, for a short time.</li>
+      </ol>
+      <ul>
+        <li><b>Keys.</b> Only the key part holds keys.</li>
+        <li><b>Log.</b> Each step is written down. A change shows.</li>
+      </ul>
+    </div>
+    <p class="lock-flow lock-flow-out"><span>short-lived access</span></p>
+    <div class="lock-systems">
+      <h3>Your systems</h3>
+      <ul>
+        {systems.map(([name, text, state]) => (
+          <li class={state}><b>{name}</b> {text}{marks[state] && <em>{marks[state]}</em>}</li>
+        ))}
+      </ul>
+    </div>
+  </div>
+  <figcaption>Solid: released. Thin: in the next release. Dashed: planned. The list of all functions is on <a href="/what-works/">What works</a>.</figcaption>
+</figure>

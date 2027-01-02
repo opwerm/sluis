@@ -1,10 +1,12 @@
 ---
 title: Architecture
-description: "How sluis v2 is put together, in three zoom levels, with the black box on this page and two registries that generate every rule of access."
-status: target
+description: "The design of sluis v2 in full, in three zoom levels, with the black box on this page and the registries that the rules of access come from."
+status: partial
 sidebar:
   order: 0
 ---
+
+**New here?** Read [How it works](/how-it-works/) first: one page with one drawing. This page and the pages under it are the design in full, for a reader who wants every rule. The design is wider than the code: [What works](/what-works/) says what is released, what is in the next release and what is planned.
 
 The architecture of sluis is described at three zoom levels ([0002](/decisions/0002-families-of-actors/#three-zoom-levels)). Each level answers one question, and the output of one level is the input of the next.
 
@@ -24,26 +26,11 @@ Two registries state the rules, and a third lists the keys.
 | The **actor registry** | Every actor, its family, language and placement, the actors it calls, the hosts it may reach and the key purposes it uses ([0002](/decisions/0002-families-of-actors/#registries-generate-the-enforcement)) | [Actors](/reference/actors/) |
 | The **key registry** | Every key purpose, its algorithm, its key type on AWS, its card slot on a board and the actor that uses it ([0006](/decisions/0006-keys-and-sealing/#key-purposes)) | [Keys](/reference/keys/) |
 
-Nothing that enforces least privilege is written by hand. The registries generate it, for every installation:
-
-```mermaid
-flowchart LR
-  kr["kind registry<br/>rules over kinds"] --> gen
-  ar["actor registry<br/>calls, egress, purposes"] --> gen
-  kk["key registry<br/>purposes and slots"] --> gen
-  gen(["generators"])
-
-  gen --> rules["store rule table<br/>key@ grant checks"]
-  gen --> iam["IAM and trust policies<br/>KMS key policies"]
-  gen --> units["systemd units and<br/>sandbox drop-ins"]
-  gen --> net["nftables per uid<br/>NetworkPolicy"]
-  gen --> cg["call graph<br/>default deny"]
-  gen --> tests["deny-matrix tests<br/>blast-radius report"]
-```
+Nothing that enforces least privilege is written by hand: the registries generate it. Released: the rule table of store@, the grant checks of key@, the call graph, the systemd units with their sandbox settings, and the deny-matrix tests of the local installation. Planned: the IAM and key policies, the firewall rules for each uid, the NetworkPolicy, and the report of what each actor can reach.
 
 Three consequences follow:
 
-- **A change in permissions is a change in a registry.** A pull request that adds a use case says which actor owns each step and which rows of the registries change. The blast-radius report of every actor is checked in, so a reviewer sees what the change grants.
+- **A change in permissions is a change in a registry.** A pull request that adds a use case says which actor owns each step and which rows of the registries change. A report of what each actor can reach, checked in with every change, is planned.
 - **The same actors run on every installation.** An installation may fuse several work actors into one unit, but the unit then holds the union of their rules and never a holder ([the fusion rule](/architecture/components/#the-fusion-rule)). Boards, Lambda and Kubernetes differ in the mechanism that enforces the registries, not in the actors ([0003](/decisions/0003-units-transports-and-fusion/#transports)).
 - **Enforcement is tested, not assumed.** The deny matrix is generated from the same data: for every pair of actors, actor X is denied actor Y's kinds, keys and sockets, and a test proves it.
 
@@ -53,7 +40,7 @@ Three consequences follow:
 - **A work actor holds no storage, key or export credential at rest.** It reaches data at store@ and keys at key@ through its ports, and hands its audit records to audit's emitter through its emit port ([0002](/decisions/0002-families-of-actors/#work-actors)).
 - **Integrations return facts, or carry out effects that core has already authorised. They never decide.** An adapter receives a grant that `policy` decided and key@ sealed, and opens a tenant's connection credential at key@ for each call. Caps and rate limits live in core ([0025](/decisions/0025-integrations/#the-rule)).
 - **Core calls adapters, and an adapter calls only `policy`.**
-- **Drivers are atoom's separate binaries,** and the platform starts them. There are no Go `.so` plugins and no WebAssembly ([0005](/decisions/0005-the-store/#drivers)).
+- **A driver runs as a separate small program,** and the platform starts it. There are no Go `.so` plugins and no WebAssembly ([0005](/decisions/0005-the-store/#drivers)). What comes from atoom: [How it works](/how-it-works/#what-comes-from-atoom).
 
 ## Pages
 

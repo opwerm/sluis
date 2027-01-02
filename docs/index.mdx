@@ -1,37 +1,18 @@
 ---
-title: "sluis: one sign-in for people, programs and AI agents"
-description: sluis is an open-source identity and access broker. Version 1 is in service. Version 2, made for small boards of your own, is in test.
+title: "sluis: sign-in and short-lived access to your systems"
+description: "Open-source identity and access broker: people sign in with the account they have and get short-lived access to your systems. Version 0.1.0-alpha.2, in test."
 status: partial
 badge: false
 template: splash
+prev: false
+next: false
 ---
 import '../site/src/styles/home.css';
 import Marks from '../site/src/components/home/Marks.astro';
-import First from '../site/src/components/home/First.astro';
-import PainBand from '../site/src/components/home/PainBand.astro';
-import HomeStatus from '../site/src/components/home/HomeStatus.astro';
+import Home from '../site/src/components/home/Home.astro';
 
 <div class="home not-content">
   <Marks />
 
-  <First />
-
-  <PainBand />
-
-  <HomeStatus />
-
-  <section class="pain family" aria-labelledby="family">
-    <h2 id="family">Where this fits</h2>
-    <p class="lead">
-      One of a set of projects for a small cloud of your own. <a href="https://atoom.id">atoom</a>: the
-      parts. <b>sluis</b>: sign-in, access and keys. <a href="https://ritueel.id">ritueel</a>: root
-      keys. <a href="https://hive.tsarev.id">The hive</a>: the place to test and use
-      them. <a href="https://atoom.id/together">How the projects fit together</a> · <a href="https://tsarev.id">Who maintains them</a>
-    </p>
-    <p class="mission-name name-note">
-      <b>The name.</b> <i>sluis</i> is Dutch for a canal lock: a vessel passes between two water levels only through a chamber
-      someone controls. Pronounced /slœy̯s/, roughly &ldquo;slouse&rdquo;.
-      <a href="https://commons.wikimedia.org/wiki/File:Nl-sluis.ogg">Hear it</a>
-    </p>
-  </section>
+  <Home />
 </div>

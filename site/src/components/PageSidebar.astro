@@ -1,10 +1,14 @@
 ---
-// Starlight's right-hand "On this page" column replaced by its own collapsible
-// dropdown (the mobile table of contents), at every width. It is fixed under the
-// header, so it stays at the top while the page scrolls, and it renders nothing
-// when the page has no table of contents (src/route-middleware.ts drops it for
-// pages with fewer than two headings).
+// "On this page": a column at the right edge on a very wide screen, and Starlight's collapsible bar at the top of the
+// content below that (src/styles/layout.css switches them). Nothing when the page has no table of contents
+// (src/route-middleware.ts drops it for pages with fewer than two headings).
 import MobileTableOfContents from 'virtual:starlight/components/MobileTableOfContents';
+import TableOfContents from 'virtual:starlight/components/TableOfContents';
 ---
 
-{Astro.locals.starlightRoute.toc && <MobileTableOfContents />}
+{Astro.locals.starlightRoute.toc && (
+  <>
+    <div class="sluis-toc-bar"><MobileTableOfContents /></div>
+    <div class="sluis-toc-side right-sidebar-panel"><TableOfContents /></div>
+  </>
+)}

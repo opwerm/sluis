@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="sd" viewBox="0 0 360 726" width="360" height="726" role="img" aria-labelledby="sd2-t sd2-d">
+  <title id="sd2-t">The three families of sluis, and what comes from atoom</title>
+  <desc id="sd2-d">Four layers from top to bottom. First, the work programs of sluis: entry, signin, exchange, policy, signer, console, kv, programs and the adapters; each has one job and holds no stored credential. They ask the three holders and are checked each time. Second, the holders: the data family, store@ and exporter@, holds the credentials of storage and of backup places; the keys family, key@, holds the PIN of the card or the key-service right. Only these three hold stored credentials. Below a water line everything comes from atoom. Third, the ports, which are contracts: store, key, source, blob, transport, index and destination; atoom's state block runs inside store@. Fourth, the drivers, each one way to answer a port: rqlite, file, credential, software, yubikeypiv, fs, spool, sqlite, dir and s3; sluis starts each driver in a small program of its own, which checks who calls. At the bottom the real things: a database, a key card or a key file, a disk or a bucket.</desc>
+  <style>
+    .sd{--sd-bg:#ffffff;--sd-ink:#0f2329;--sd-mute:#3f565b;--sd-line:#b9cdd0;--sd-water:#0a6670;--sd-soft:#dcefef;--sd-amber:#8f5a00;--sd-amber-soft:#f8efdc}
+    .sd text{font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;font-size:12.5px;fill:var(--sd-ink)}
+    .sd .sd-s{font-size:12px;fill:var(--sd-mute)}
+    .sd .sd-c{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-size:12px}
+    .sd .sd-l{font-size:12px;letter-spacing:.06em;fill:var(--sd-mute)}
+    .sd .sd-chip{fill:var(--sd-bg);stroke:var(--sd-line)}
+    .sd .sd-hold{fill:var(--sd-bg);stroke:var(--sd-water);stroke-width:1.5}
+    .sd .sd-card{fill:var(--sd-bg);stroke:var(--sd-line)}
+    .sd .sd-arrow{fill:none;stroke:var(--sd-water);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+    .sd .sd-wave{fill:none;stroke:var(--sd-water);stroke-width:1.5;stroke-linecap:round}
+  </style>
+
+  <rect x=".5" y=".5" width="359" height="725" rx="10" fill="var(--sd-bg)" stroke="var(--sd-line)"/>
+
+  <!-- atoom's part: below the water line -->
+  <path d="M1 330H359V715a10 10 0 0 1-10 10H11a10 10 0 0 1-10-10Z" fill="var(--sd-soft)"/>
+  <path class="sd-wave" d="M1 330q8-4 16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0l6 0"/>
+
+  <!-- work programs -->
+  <text class="sd-l" x="16" y="30">WORK PROGRAMS</text>
+  <text x="16" y="48">One job each. They hold no stored credential.</text>
+  <rect class="sd-chip" x="16" y="58" width="54" height="24" rx="6"/><text class="sd-c" x="25" y="74.5">entry</text>
+  <rect class="sd-chip" x="75" y="58" width="61" height="24" rx="6"/><text class="sd-c" x="84" y="74.5">signin</text>
+  <rect class="sd-chip" x="141" y="58" width="76" height="24" rx="6"/><text class="sd-c" x="150" y="74.5">exchange</text>
+  <rect class="sd-chip" x="222" y="58" width="61" height="24" rx="6"/><text class="sd-c" x="231" y="74.5">policy</text>
+  <rect class="sd-chip" x="16" y="88" width="61" height="24" rx="6"/><text class="sd-c" x="25" y="104.5">signer</text>
+  <rect class="sd-chip" x="82" y="88" width="68" height="24" rx="6"/><text class="sd-c" x="91" y="104.5">console</text>
+  <rect class="sd-chip" x="155" y="88" width="32" height="24" rx="6"/><text class="sd-c" x="164" y="104.5">kv</text>
+  <rect class="sd-chip" x="192" y="88" width="76" height="24" rx="6"/><text class="sd-c" x="201" y="104.5">programs</text>
+  <text class="sd-s" x="276" y="104.5">+ adapters</text>
+
+  <path class="sd-arrow" d="M180 122V148M174 142l6 6 6-6"/>
+  <text class="sd-s" x="192" y="140">each call is checked</text>
+
+  <!-- the three holders -->
+  <text class="sd-l" x="16" y="170">THE THREE HOLDERS</text>
+  <rect class="sd-card" x="16" y="180" width="160" height="92" rx="8"/>
+  <text class="sd-l" x="26" y="198">DATA</text>
+  <rect class="sd-hold" x="26" y="206" width="57" height="24" rx="6"/><text class="sd-c" x="33" y="222.5">store@</text>
+  <rect class="sd-hold" x="88" y="206" width="79" height="24" rx="6"/><text class="sd-c" x="95" y="222.5">exporter@</text>
+  <text class="sd-s" x="26" y="249">credentials of storage</text>
+  <text class="sd-s" x="26" y="264">and of backup places</text>
+  <rect class="sd-card" x="184" y="180" width="160" height="92" rx="8"/>
+  <text class="sd-l" x="194" y="198">KEYS</text>
+  <rect class="sd-hold" x="194" y="206" width="43" height="24" rx="6"/><text class="sd-c" x="201" y="222.5">key@</text>
+  <text class="sd-s" x="194" y="249">the PIN of the card, or</text>
+  <text class="sd-s" x="194" y="264">the key-service right</text>
+  <text x="16" y="292">Only these three hold stored credentials.</text>
+
+  <text class="sd-l" x="16" y="318">SLUIS ABOVE THE LINE · ATOOM BELOW</text>
+
+  <!-- ports -->
+  <text class="sd-l" x="16" y="358">PORTS</text>
+  <text class="sd-s" x="70" y="358">contracts: what a store or a queue must do</text>
+  <rect class="sd-chip" x="16" y="368" width="54" height="24" rx="6"/><text class="sd-c" x="25" y="384.5">store</text>
+  <rect class="sd-chip" x="75" y="368" width="40" height="24" rx="6"/><text class="sd-c" x="84" y="384.5">key</text>
+  <rect class="sd-chip" x="120" y="368" width="61" height="24" rx="6"/><text class="sd-c" x="129" y="384.5">source</text>
+  <rect class="sd-chip" x="186" y="368" width="47" height="24" rx="6"/><text class="sd-c" x="195" y="384.5">blob</text>
+  <rect class="sd-chip" x="238" y="368" width="83" height="24" rx="6"/><text class="sd-c" x="247" y="384.5">transport</text>
+  <rect class="sd-chip" x="16" y="398" width="54" height="24" rx="6"/><text class="sd-c" x="25" y="414.5">index</text>
+  <rect class="sd-chip" x="75" y="398" width="97" height="24" rx="6"/><text class="sd-c" x="84" y="414.5">destination</text>
+  <text x="16" y="444">Block: atoom's state block runs inside store@.</text>
+
+  <path class="sd-arrow" d="M180 454V476M174 470l6 6 6-6"/>
+
+  <!-- drivers -->
+  <text class="sd-l" x="16" y="498">DRIVERS</text>
+  <text class="sd-s" x="84" y="498">one way to answer a port; code by atoom</text>
+  <rect class="sd-chip" x="16" y="508" width="61" height="24" rx="6"/><text class="sd-c" x="25" y="524.5">rqlite</text>
+  <rect class="sd-chip" x="82" y="508" width="47" height="24" rx="6"/><text class="sd-c" x="91" y="524.5">file</text>
+  <rect class="sd-chip" x="134" y="508" width="90" height="24" rx="6"/><text class="sd-c" x="143" y="524.5">credential</text>
+  <rect class="sd-chip" x="229" y="508" width="76" height="24" rx="6"/><text class="sd-c" x="238" y="524.5">software</text>
+  <rect class="sd-chip" x="16" y="538" width="90" height="24" rx="6"/><text class="sd-c" x="25" y="554.5">yubikeypiv</text>
+  <rect class="sd-chip" x="111" y="538" width="32" height="24" rx="6"/><text class="sd-c" x="120" y="554.5">fs</text>
+  <rect class="sd-chip" x="148" y="538" width="54" height="24" rx="6"/><text class="sd-c" x="157" y="554.5">spool</text>
+  <rect class="sd-chip" x="207" y="538" width="61" height="24" rx="6"/><text class="sd-c" x="216" y="554.5">sqlite</text>
+  <rect class="sd-chip" x="273" y="538" width="40" height="24" rx="6"/><text class="sd-c" x="282" y="554.5">dir</text>
+  <rect class="sd-chip" x="318" y="538" width="28" height="24" rx="6"/><text class="sd-c" x="325" y="554.5">s3</text>
+  <text x="16" y="584">sluis starts each driver in a small program</text>
+  <text x="16" y="601">of its own, which checks who calls.</text>
+
+  <path class="sd-arrow" d="M180 612V634M174 628l6 6 6-6"/>
+
+  <!-- the real things -->
+  <text class="sd-l" x="16" y="658">THE REAL THINGS</text>
+  <text x="16" y="678">a database · a key card or a key file ·</text>
+  <text x="16" y="695">a disk or a bucket</text>
+</svg>

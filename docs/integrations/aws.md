@@ -20,7 +20,7 @@ Of this page the command [`sluis aws`](/reference/cli/#credentials-for-kubectl-a
 
 ## What AWS is for
 
-- **An engineer assumes a role in an account** with their normal sign-in, without an identity-centre product. `aws --profile deployer@123456789012 s3 ls` works because the profile asks sluis for a token and STS accepts it.
+- **An engineer assumes a role in an account** with their normal sign-in, without an identity-centre product. With `aws --profile deployer@123456789012 s3 ls` the profile asks sluis for a token, and STS accepts it. Released, and tested against a stand-in for AWS. Not tried against AWS.
 - **A CI job deploys** with a role limited to that job. It exchanges its CI identity token for a sluis token for one role's audience and assumes the role. No access key is stored in CI.
 - **A Lambda function calls an internal service.** It asks AWS for an identity token for the service's audience; sluis verifies it and returns a token for the function's role and groups.
 - **A sluis actor writes to its bucket** with credentials from `AssumeRoleWithWebIdentity`, so a compromised node reaches only what the actors it runs may reach ([#870](https://github.com/truvity/sluis/issues/870)).

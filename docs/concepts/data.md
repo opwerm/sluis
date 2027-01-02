@@ -1,7 +1,7 @@
 ---
 title: Data
 description: "How sluis keeps data: kinds with an address, a class, a treatment, a profile and one writer; configuration, secrets, KV, export, backup and restore."
-status: target
+status: partial
 sidebar:
   order: 2
 ---

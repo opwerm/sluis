@@ -1,5 +1,5 @@
-/* The status badge next to a page title and the sidebar badge colours come
-   from Starlight's own colour variables, so they follow light and dark mode. */
+/* The status badge next to a page title comes from Starlight's own colour variables, so it follows light and dark
+   mode. */
 .sluis-title {
   display: flex;
   flex-wrap: wrap;
@@ -8,11 +8,11 @@
 }
 
 .sluis-status-badge {
-  --badge-bg: var(--sl-color-blue-low);
-  --badge-fg: var(--sl-color-blue-high);
+  --badge-bg: var(--sl-color-accent-low);
+  --badge-fg: var(--sl-color-text);
   display: inline-block;
   padding: 0.1em 0.6em;
-  border: 1px solid var(--badge-fg);
+  border: 1px solid var(--sl-color-gray-4);
   border-radius: 1em;
   background-color: var(--badge-bg);
   color: var(--badge-fg);
@@ -21,21 +21,6 @@
   line-height: 1.6;
   white-space: nowrap;
   cursor: help;
-}
-
-.sluis-status-badge[data-status='partial'] {
-  --badge-bg: var(--sl-color-orange-low);
-  --badge-fg: var(--sl-color-orange-high);
-}
-
-.sluis-status-badge[data-status='page'] {
-  --badge-bg: var(--sl-color-gray-5);
-  --badge-fg: var(--sl-color-gray-1);
-}
-
-.sluis-status-badge[data-status='shipped'] {
-  --badge-bg: var(--sl-color-green-low);
-  --badge-fg: var(--sl-color-green-high);
 }
 
 /* The badge says it on the page; the paragraph stays in llms.txt. */

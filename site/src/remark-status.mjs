@@ -10,12 +10,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { HOME_STATE } from './home-state.mjs';
 
-export const STATUS_TEXT = {
-  target: 'Status: target state. This page describes the design of sluis v2; it is not built yet.',
-  partial: 'Status: partly built. This page describes the design of sluis v2; some of it is built and some is not yet.',
-  page: 'Status: page complete. This page is about the project itself. It is complete and describes nothing that is built.',
-  shipped: 'Status: shipped. This page describes what sluis does today.',
-};
+const IN_TEST =
+  'sluis version 2 is in test: it runs, but not yet for work you depend on. This page may describe more than is released.';
+export const STATUS_TEXT = { target: IN_TEST, partial: IN_TEST };
 
 // The `status:` value in a document's front matter, or undefined.
 function statusOf(text) {
@@ -46,7 +43,13 @@ export function statusPlugin({ fileURL, source, data }) {
       ctx.prependChild(root, {
         type: 'paragraph',
         data: { hName: 'p', hProperties: { class: 'sluis-status-note' } },
-        children: [{ type: 'text', value: text }],
+        children: home
+          ? [{ type: 'text', value: text }]
+          : [
+              { type: 'text', value: `${text} ` },
+              { type: 'link', url: '/what-works/', children: [{ type: 'text', value: 'What works' }] },
+              { type: 'text', value: ' lists each function as released, in the next release or planned.' },
+            ],
       });
     },
   };

@@ -1,12 +1,12 @@
 ---
 title: The local installation
-description: "Try sluis on one workstation with Docker Compose: start it, sign in, verify a token and find the audit record."
+description: "Run sluis on one workstation with Docker Compose: start it, sign in, verify a token and find the audit record."
 status: partial
 sidebar:
   order: 5
 ---
 
-The [local installation](/runtimes/#local) is the core of sluis on one workstation: Docker Compose, one container per actor and per driver, an rqlite engine of one node, and software keys. It is for development, continuous integration and the integration tests. It proves behaviour, not availability, and it serves no real user ([ADR 0011](/decisions/0011-runtimes-and-installations/#the-local-installation)). The drivers are [atoom's](https://github.com/opwerm/atoom/blob/master/README.md): sluis consumes them and decides which ones this installation runs.
+The [local installation](/runtimes/#local) is the core of sluis on one workstation: Docker Compose, one container per actor and per driver, an rqlite engine of one node, and software keys. It is for development, continuous integration and the integration tests. It proves behaviour, not availability, and it serves no real user ([ADR 0011](/decisions/0011-runtimes-and-installations/#the-local-installation)). sluis decides which drivers this installation runs.
 
 It is built. The smokes of this page run in CI on every push to `main` and before a release, so a step that stops working fails the build. `local-up` starts the core, which leaves the token certificate off, so the key set carries no `x5c` chain; the opt-in preset `certificate` turns it on ([The hand-off of the intermediate](/contributing/local-harness/#the-hand-off-of-the-intermediate)).
 
@@ -27,6 +27,7 @@ Sign-in in this installation goes through the Keycloak that it starts. A direct 
 ## Prerequisites
 
 - A Linux workstation with Docker, devbox and `git`. Every command runs as `devbox run -- just <recipe>` from the root of the checkout. The first run installs the toolchain and builds every executable and image, which takes a while.
+- Docker Engine 28.0.0 or later, on a network that you do not trust. The installation publishes its ports on `127.0.0.1`, but with an Engine before 28.0.0 other computers of the same network can still reach them ([Docker's page on published ports](https://docs.docker.com/engine/network/port-publishing/)).
 - A checkout of [`opwerm/sluis`](https://github.com/opwerm/sluis) at the tag [`v0.1.0-alpha.2`](https://github.com/opwerm/sluis/releases/tag/v0.1.0-alpha.2). A fresh clone starts on `main`, which this page describes and which can be ahead of the tag. The installation's files are `tests/installations/local/` (the bootstrap file, the config documents, the policy and the identity provider's realm) and `deploy/local/` (the Compose project, generated from the registries, and its scripts).
 - A free `/24` subnet for the project's network, and the address of the identity provider that this subnet reaches. `local-up` picks a free `/24` of `10.99.0.0/16` from the project name when `SLUIS_LOCAL_SUBNET` is not set. A host firewall may drop the subnet Docker picks on the way to the identity provider, so set `SLUIS_LOCAL_SUBNET` where only some subnets are let through. The steps below set one.
 - No hosts file, browser or certificate import is needed for the recipes. They are needed only to sign in with your own browser and CLI ([Trust the harness CA](#trust-the-harness-ca)).

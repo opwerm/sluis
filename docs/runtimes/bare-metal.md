@@ -1,7 +1,7 @@
 ---
 title: Bare-metal
 description: "The bare-metal runtime runs sluis as a systemd unit and uid per actor on boards, VMs or local Docker: call graph, deploy, card and capacity."
-status: target
+status: partial
 sidebar:
   order: 2
 ---
@@ -13,9 +13,9 @@ The tested installations on bare-metal are [local](/runtimes/#local) and [boards
 ## What runs where
 
 - **One systemd unit and one uid per actor and per boundary.** Each [actor](/architecture/components/#actors) instance, `actor@boundary`, is its own OS user and its own instance of a systemd template unit. The same holds for the holders store@, key@ and exporter@ ([0003](/decisions/0003-units-transports-and-fusion/#units)).
-- **Drivers are systemd units too,** started by the platform beside their owner's unit. The drivers are [atoom's](https://github.com/opwerm/atoom/blob/master/docs/packages.md); sluis runs them and writes none. Nothing execs a driver, and an actor's unit may execute nothing but its own binary. Only the owner can open a driver's socket.
+- **Drivers are systemd units too,** started by the platform beside their owner's unit. Nothing execs a driver, and an actor's unit may execute nothing but its own binary. Only the owner can open a driver's socket.
 - **Templates and a generator.** The packages ship template units only (`sluis-<actor>@.service` and `.socket`, with `User=sluis-<actor>-%i`, `LoadCredentialEncrypted=` and `ListenStream=/run/sluis/<actor>/%i.sock`). A **systemd generator** reads the bootstrap files in `/etc/sluis/bootstrap.d/`, one for each boundary ([Where it lives](/reference/bootstrap-file/#where-it-lives)), and creates the instances and their `sysusers.d` entries, so a second [boundary](/concepts/boundaries/) on the same host is a second set of instances, not a second package. A driver unit has no `[Install]` section, because the owner's unit `Requires=` it.
-- **For now the packages serve one boundary, named `dev`.** They bring the users and the directories of that name ready made, and the systemd generator is not built, so a boundary with another name cannot run from the packages yet. Use such an installation to try sluis, not for data that you have to keep: the name is part of every key's address and cannot be changed afterwards.
+- **For now the packages serve one boundary, named `dev`.** They bring the users and the directories of that name ready made, and the systemd generator is planned, so a boundary with another name cannot run from the packages yet. Use such an installation to try sluis, not for data that you have to keep: the name is part of every key's address and cannot be changed afterwards.
 - **The units are generated from the registries:** the uid, the sockets, the callers and the egress of each unit come from the actor registry, and the rules from the kind registry ([0002](/decisions/0002-families-of-actors/#registries-generate-the-enforcement)). The packages ([Packages](/distribution/packages/)) install under `/usr/libexec/sluis/`, and the boards' deploy puts the executables in the same tree, so the unit files are the packages' unit files.
 - **The node agent** (`sluis-node`, planned) issues each unit a short-lived workload token and asks key@ to sign it. It holds no key credential ([0022](/decisions/0022-workload-identity-and-host-enrolment/)). Fusion of work actors is an explicit installation choice, and a holder is never fused with a work actor ([0003](/decisions/0003-units-transports-and-fusion/#fusion)).
 
@@ -37,16 +37,14 @@ flowchart LR
   eng -. "Raft, mutual TLS" .-> peers["peer boards"]
 ```
 
-- **`entry` listens on a Unix socket only,** at `/run/sluis/entry/<boundary>.sock`, with `PrivateNetwork=yes`, seccomp and Landlock, so it has no network at all. What stands in front of it is the edge the boundary declares ([0072](/decisions/0072-a-bare-metal-installation-declares-its-edge-may-be-private-and-may-publish-only-discovery-and-the-key-set/)). With `cloudflare`, `cloudflared` connects outbound only, forwards to a second socket, `<boundary>-outside.sock`, which serves only the [outside routes](/architecture/deployment/#the-edge-connector-reaches-a-unix-socket), and holds no key; each board runs its own, so the board opens no inbound port for sluis. With `forwarder`, an HTTPS forwarder that the operator runs listens on an address of the operator's choice.
+- **`entry` listens on a Unix socket only,** at `/run/sluis/entry/<boundary>.sock`, with `PrivateNetwork=yes` and seccomp, so it has no network at all. Landlock is planned. What stands in front of it is the edge the boundary declares ([0072](/decisions/0072-a-bare-metal-installation-declares-its-edge-may-be-private-and-may-publish-only-discovery-and-the-key-set/)). With `cloudflare`, `cloudflared` connects outbound only and holds no key; each board runs its own, so the board opens no inbound port for sluis. Requests from the internet come in through a [separate entrance](/architecture/deployment/#the-edge-connector-reaches-a-unix-socket). With `forwarder`, an HTTPS forwarder that the operator runs listens on an address of the operator's choice.
 - **Every other actor and every driver listens on a Unix socket** under `/run/sluis/<actor>/`, one per boundary. key@ serves each caller on a socket of its own, in a directory only that caller can open ([0006](/decisions/0006-keys-and-sealing/#exclusive-card-access)).
-- **key@ and `session` have an admin socket each,** `/run/sluis/<actor>/<boundary>/admin.sock`, mode 0600, for root on the board alone. The actor reads the uid of the caller from the kernel before it reads the request, so neither unit sets `PrivateUsers=`, which would hide that the caller is root. key@ takes a revocation, the withdrawal of a stolen board and a new data key there, and `session` holds and releases a person ([Shut out a stolen account](/operations/stolen-account/)). `session` serves its socket only when `--admin-socket` names it, as its unit does, and then `--node` must name the board.
-- **The only inbound and inter-node port is rqlite's Raft port,** and that of `programs` where an installation turns it on ([The port of programs](#the-port-of-programs)). The Raft port has mutual TLS, a certificate per node that the peers pin ([0073](/decisions/0073-each-node-presents-its-own-certificate-on-the-raft-port-and-its-peers-accept-only-the-declared-ones/)), and a firewall rule that admits it from the declared peers only ([0003](/decisions/0003-units-transports-and-fusion/#calls-between-nodes)). rqlite's client API is meant to listen on the loopback address, with store@'s driver as its only client ([0005](/decisions/0005-the-store/#engines)). Audit witnesses meet through the audit blob, not through a connection between boards.
+- **key@ and `signin` (its unit is still named `session`) have an admin socket each,** `/run/sluis/<actor>/<boundary>/admin.sock`, mode 0600, for root on the board alone. The actor reads the uid of the caller from the kernel before it reads the request, so neither unit sets `PrivateUsers=`, which would hide that the caller is root. key@ takes a revocation, the withdrawal of a stolen board and a new data key there, and `session` holds and releases a person ([Shut out a stolen account](/operations/stolen-account/)). `session` serves its socket only when `--admin-socket` names it, as its unit does, and then `--node` must name the board.
+- **The only inbound and inter-node port is rqlite's Raft port,** and that of `programs` where an installation turns it on ([The port of programs](#the-port-of-programs)). The Raft port gets mutual TLS (planned), a certificate per node that the peers pin ([0073](/decisions/0073-each-node-presents-its-own-certificate-on-the-raft-port-and-its-peers-accept-only-the-declared-ones/)), and a firewall rule that admits it from the declared peers only ([0003](/decisions/0003-units-transports-and-fusion/#calls-between-nodes)). rqlite's client API is meant to listen on the loopback address, with store@'s driver as its only client ([0005](/decisions/0005-the-store/#engines)). Audit witnesses meet through the audit blob, not through a connection between boards.
 - **Egress is denied by default** and generated from the registry: nftables per uid, and `PrivateNetwork=yes` for an actor whose registry row lists no outside host. Each unit is hardened (`ProtectSystem=strict`, an empty `CapabilityBoundingSet=`, `SystemCallFilter=@system-service`) ([0003](/decisions/0003-units-transports-and-fusion/#units)).
 - **The deny tests try every pair of actors** against both layers, and check that nothing else binds a TCP address apart from rqlite's client API and systemd for the port of `programs`.
 
-:::note[Proposed]
-Mutual TLS on the Raft port and a firewall that fails closed are not built ([#1584](https://github.com/truvity/sluis/issues/1584)); they are a gate before any real PIN or real data goes on a board ([REQ-DEPLOY-047](/requirements/deploy/#REQ-DEPLOY-047)). Today the boards run rqlite without TLS ([rqlite on the boards](#rqlite-on-the-boards)).
-:::
+Mutual TLS on the Raft port and a firewall that fails closed are planned. They are a gate before any real PIN or real data goes on a board ([REQ-DEPLOY-047](/requirements/deploy/#REQ-DEPLOY-047)).
 
 ## Deploy and prove on three boards
 
@@ -100,11 +98,11 @@ rqlite is not one of the units that `boards-deploy` installs. `boards-rqlite` pu
 
 The recipe is idempotent, and a package upgrade is the same recipe.
 
-**There is no TLS and no authentication on rqlite in this test installation.** The client and Raft ports listen on the board's address, so anyone who can reach them can read and write the store. That is acceptable for a test with the factory PIN on a network the operator controls, and not for anything else. Before any real PIN or key goes through these boards, a firewall must admit the Raft port from the other boards only and the client port from nobody else, and mutual TLS must replace it ([#1584](https://github.com/truvity/sluis/issues/1584)).
+**This test installation is for test keys and test data, on a network that the operator controls.** Mutual TLS between the boards is planned. It comes before any real PIN or real data goes on a board ([REQ-DEPLOY-047](/requirements/deploy/#REQ-DEPLOY-047)).
 
 ### The rqlite firewall
 
-**Verdict.** `boards-firewall` restricts rqlite's two ports with one nftables table of its own, `inet sluis_rqlite`, generated from the list of boards. It touches no other port, table, firewalld zone or ufw rule. It adds no TLS or authentication: it narrows who can reach rqlite and does not make rqlite safe, because anyone who can use or forge an admitted address still reads and writes the store.
+**Verdict.** `boards-firewall` restricts rqlite's two ports with one nftables table of its own, `inet sluis_rqlite`, generated from the list of boards. It touches no other port, table, firewalld zone or ufw rule. It narrows who can reach rqlite. Mutual TLS is planned.
 
 | Source of a packet | To the Raft port | To the client port |
 |---|---|---|
@@ -117,7 +115,7 @@ The recipe is idempotent, and a package upgrade is the same recipe.
 - **The chain has the policy accept and these rules only:** the loopback accept, the accepts from the peers, and a rate-limited log and a counted drop of the two ports. Ssh, DNS, time and every outbound connection never meet a rule of ours. Its priority is before firewalld's and ufw's chains, and it opens nothing the image closes.
 - **The file replaces the table in one transaction,** and its unit is ordered before the network and rqlite and is `PartOf=nftables.service`, because that service's stop flushes the whole ruleset.
 - **A board is not cut off.** Apply arms a dead-man timer first and loads the rules second, and the file that boot loads is written only at the confirm; if ssh is lost the timer takes the rules back by itself. The confirm proves before it keeps: the board's rqlite is a ready voter with all voters reachable, each other board reaches the Raft port and times out on the client port, and ssh works. One board at a time is enforced.
-- **If the rules fail to load at boot, the board fails open, loudly:** one journal line says the ports are not restricted, rqlite starts anyway, and `boards-status` fails for the board. This is the stance for the test installation ([0003](/decisions/0003-units-transports-and-fusion/#the-boot-failure-of-the-peer-only-firewall)); a firewall that fails closed is part of the gate before real PINs ([#1584](https://github.com/truvity/sluis/issues/1584)).
+- **`boards-status` fails for a board whose rules did not load at boot,** and one journal line says so. A firewall that fails closed is planned, before real PINs.
 - **`boards-status` compares the loaded table with the kept copy** and reports `ABSENT`, `UNCONFIRMED` or `BROKEN`; `boards-firewall-check` is the read-only board check of [REQ-DEPLOY-046](/requirements/deploy/#REQ-DEPLOY-046). If a board is unreachable anyway, wait for the dead-man time, or use its serial console and run `sudo nft delete table inet sluis_rqlite`.
 
 ### Credentials are encrypted on the board
@@ -302,7 +300,7 @@ On a board with SELinux enforcing (Rocky 10) the deploy ends its file work with 
 
 ## The socket of the edge connector
 
-The edge connector's socket serves development installations for now ([REQ-DEPLOY-047](/requirements/deploy/#REQ-DEPLOY-047)). [The edge connector reaches a Unix socket](/architecture/deployment/#the-edge-connector-reaches-a-unix-socket) says what it serves.
+The separate entrance for requests from the internet is in the next release. It serves test installations only, until the gate of [REQ-DEPLOY-047](/requirements/deploy/#REQ-DEPLOY-047) is passed.
 
 ## The port of programs
 
@@ -349,7 +347,7 @@ The edge connector's socket serves development installations for now ([REQ-DEPLO
    systemctl enable --now sluis-programs@dev.socket sluis-programs@dev.service
    ```
 
-8. **Try it from a host of the programs.** A mistake in the address or in the list shows nowhere else, because the port opens all the same. This prints the certificate and `Verify return code: 0 (ok)`:
+8. **Check it from a host of the programs.** A mistake in the address or in the list shows nowhere else, because the port opens all the same. This prints the certificate and `Verify return code: 0 (ok)`:
 
    ```bash
    openssl s_client -connect 192.0.2.11:8443 -servername keys.example.com -CAfile ca.crt </dev/null
@@ -396,7 +394,7 @@ The [small console](/decisions/0111-a-small-console-shows-the-people-and-ends-ac
 1. **Update `sluis-store`, `sluis-key` and `sluis-identity`,** then install the package `sluis-console` at the same version. It holds the actor `console` and the pages, in `/usr/share/sluis/console`. The front is a unit of the package `sluis`, which must have the same version too.
 2. **Without packages, put the pages there yourself.** `just console-build` makes them in `console/dist`; the directory is owned by root, with `index.html` at the top. `entry` reads the pages once, at its start, so restart `sluis-entry-console@dev.service` after a change. The package does that itself for a front that runs.
 3. **Declare the client** in `InstallationClient`: public, for the sign-in of people, with the one redirect `https://<the console's host>/callback`. Then name it in `console_client` of the `Boundary` ([what that client must be](/reference/signed-config/#the-snapshot)). The host is used for nothing else.
-4. **Send the console's host to `/run/sluis/entry/dev-console.sock`** in your forwarder. The other hosts stay on `/run/sluis/entry/dev.sock`. That socket admits the forwarder alone: the console is served at home, never on the [outside socket](/architecture/deployment/#the-edge-connector-reaches-a-unix-socket).
+4. **Send the console's host to `/run/sluis/entry/dev-console.sock`** in your forwarder. The other hosts stay on `/run/sluis/entry/dev.sock`. That socket admits the forwarder alone: the console is served on the installation's own network, never through the [entrance for requests from the internet](/architecture/deployment/#the-edge-connector-reaches-a-unix-socket).
 5. **Start `sluis-console@dev.service` and `sluis-entry-console@dev.service`.** On the test boards, `SLUIS_BOARDS_CONSOLE=1` makes `boards-deploy` do it.
 
 - **Without the pages systemd skips the front,** and without `console_client` the API answers 501 to everybody.
@@ -477,21 +475,11 @@ A board that was reinstalled from a fresh operating system has to become a membe
 
 Everything on the YubiKey survives, because the card is a separate device: a board that keeps its card keeps its recipient and its keys. A board with a replaced card, or one that ran the software key, has a new recipient and needs a new `KeyPlan` published.
 
-**Trust does not rest on the SSH host keys.** A board is trusted because its recipient (the wrapping key in slot `9d`) and its slot-map entry (the key in slot `87` with the card's attestation) are listed in the `KeyPlan` that key@ reads from its read-only config directory ([Who may receive a wrap](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap)). The PIN release between boards does not use SSH, so a board with no listed recipient gets no PIN from a peer and no data-key wrap, whatever its host keys say. If the old card or key may be in someone else's hands, this is a compromise, not a rebuild: revoke first ([0041](/decisions/0041-a-compromised-key-is-revoked-then-replaced/)).
+**Trust does not rest on the SSH host keys.** A board is trusted because its recipient (the key-agreement key, which wraps) and its slot-map entry (the PIN release key, with the card's attestation) are listed in the `KeyPlan` that key@ reads from its read-only config directory ([Who may receive a wrap](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap)). The PIN release between boards does not use SSH, so a board with no listed recipient gets no PIN from a peer and no data-key wrap, whatever its host keys say. If the old card or key may be in someone else's hands, this is a compromise, not a rebuild: revoke first ([0041](/decisions/0041-a-compromised-key-is-revoked-then-replaced/)).
 
 ## The card and its slots
 
-A board's key mode is its YubiKey. key@ is the only process that talks to the card, with exclusive access, and every key of the board is born on it ([0006](/decisions/0006-keys-and-sealing/#keys-per-board)). The card runs firmware 5.7 or newer, the floor that fixes EUCLEAK, which atoom's card driver enforces ([0006](/decisions/0006-keys-and-sealing/#floors-in-code)).
-
-sluis uses atoom's reference slot map, version 2, one slot per purpose and per algorithm ([the slot plan](/decisions/0006-keys-and-sealing/#the-slot-plan); [the map](https://github.com/opwerm/atoom/blob/master/key/slotplan/docs/slot-plan.md)). The three slots of a board that carries sign-in:
-
-| Slot | Purpose |
-|---|---|
-| `9c` | The board's X.509 intermediate, certified by ritueel's root (generated only when the PKI add-on turns the token certificate on; the core needs no slot `9c`) |
-| `9a` | Token signing |
-| `9d` | Key agreement (ECDH): unwraps data keys, the boundary's `grant` data key among them |
-
-The map goes on in slots `82` to `95`: the SSH authorities, the audit log key, the release subkey, the workload issuer, the PIN release key in `87` (the one slot that needs no PIN), further keys generated only when their purpose is enabled, and six rotation spares. The generated [keys page](/reference/keys/) lists every purpose with its algorithm, its key type on AWS and its slot. Grants do not use slot `9d` directly: they are sealed under a boundary data key, so a grant costs a memory operation, not an ECDH on the card. Timings of the card are on atoom's [algorithm page](https://github.com/opwerm/atoom/blob/master/key/docs/algorithms.md).
+A board's key mode is its key card. key@ is the only process that talks to the card, and every key of the board is made on it ([0006](/decisions/0006-keys-and-sealing/#keys-per-board)). Which place on the card serves which purpose is fixed by atoom's [slot plan](https://github.com/opwerm/atoom/blob/master/key/slotplan/docs/slot-plan.md). The generated [keys page](/reference/keys/) lists every purpose.
 
 ### Touch, PIN and the locked board
 
@@ -499,10 +487,8 @@ The rules are [0006](/decisions/0006-keys-and-sealing/#touch-and-pin); in short:
 
 - **Cards are touch never and PIN once,** so a board signs unattended.
 - **A board starts locked.** After a full power loss one person unlocks the first board, and that board then unlocks the others.
-- **A peer releases the PIN through the store.** The locked key@ writes a `PinReleaseRequest` signed by the board's slot `87` key; an unlocked peer's key@ checks that the board is in the `KeyPlan`'s slot map and recipients and not revoked, and answers with a signed [`PinRelease`](/reference/kinds/#pinrelease) that carries the PIN sealed to a one-time key of the locked board. The sealed PIN crosses only the Raft port, inside the store's replication, so the flow adds no listener. A boundary has one PIN.
-- **A board that waits for a peer writes next to nothing.** key@ polls the two PIN kinds with a listing and never with a lookup of an id, because store@ audits every refusal and a lookup of something not written yet is one.
-- **key@ never retries a wrong PIN,** because the card blocks after three attempts and then needs the PUK. A released PIN that was sent to the card and got no answer stops the release in the same way. key@ logs the same error for both, and a person unlocks the board.
-- **A watchdog asks [`sluis node can-serve`](/reference/cli/#sluis-node-can-serve)** before it leaves a board in service, because a locked board may still answer for its public documents. It asks not more often than every 30 seconds, and gives `--outside` where the boundary has the socket for the edge connector. On exit 0 it keeps the board's edge connector running; on exit 3, two or three times in a row so that an election of the store's leader does not count, it takes the connector out of service; on exit 1 or 2 it changes nothing and tells a person, because the watchdog could not ask and the board may be well.
+- **key@ never retries a wrong PIN.** A person unlocks the board.
+- **A watchdog asks [`sluis node can-serve`](/reference/cli/#sluis-node-can-serve)** before it leaves a board in service, because a locked board may still answer for its public documents.
 
 ### Other key modes
 

@@ -28,6 +28,7 @@ site-build: site-install console-install
 site-lint: site-install check-requirements
     site/scripts/check-descriptions.mjs
     site/scripts/check-status.mjs
+    site/scripts/check-menu.mjs
 
 # The requirements catalogue in docs/requirements/: every file valid against
 # requirements.schema.json (ids REQ-<AREA>-NNN), ids unique across files, and the

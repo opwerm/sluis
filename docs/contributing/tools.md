@@ -146,7 +146,7 @@ The job `restore-smokes` runs the [backup, restore and lost-node smokes](/contri
 - **What does not.** Pages, the website, the other actors and their drivers, other workflows, and other tests and tools. The script names each of them.
 - **In doubt it runs:** a file that neither list of `judge_restore` names, a base that cannot be read, a change with no file. `go test ./tools/ci` fails when a program under these smokes is built of a file that would not run them.
 
-And it has the job `conformance`, the [OpenID conformance suite](/standards/conformance/#what-runs-today) (`conformance.yaml`). The script has no say in it: it runs in every run, and `light` needs it to pass.
+And it has the job `conformance`, the [OpenID conformance suite](/standards/conformance/#what-is-released) (`conformance.yaml`). The script has no say in it: it runs in every run, and `light` needs it to pass.
 
 The tests of the main Go module are the slowest check, so they run beside the contracts and the lint, in two parts:
 

@@ -10,7 +10,7 @@ Kubernetes appears twice here. A **workload** in a cluster proves itself to slui
 
 ## What it's for
 
-- **A service in one cluster calls a service in another.** The caller's ServiceAccount token goes to sluis, which returns a token for the callee's audience with the groups policy gives that ServiceAccount. The callee verifies one token format whatever cluster the caller is in.
+- **Planned: a service in one cluster calls a service in another.** The caller's ServiceAccount token goes to sluis, which returns a token for the callee's audience with the groups policy gives that ServiceAccount. The callee verifies one token format whatever cluster the caller is in. Released: sluis checks and records the ServiceAccount token. The workload gets nothing for it yet.
 - **An engineer uses `kubectl` with their own identity.** Their directory group is the `groups` claim, and RBAC binds that group. No kubeconfig holds a long-lived credential.
 - **A CI job deploys to a cluster.** It exchanges its CI identity for the cluster's audience; policy matchers on repository and branch decide which jobs may.
 - **A controller reads sluis's data as itself**, proving who it is with its ServiceAccount token.

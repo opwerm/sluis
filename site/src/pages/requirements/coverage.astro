@@ -55,6 +55,7 @@ const noSuiteByArea = c.areas.map((a) => [a, noSuite.filter((r) => r.area === a.
   title="Requirements coverage"
   description="What the sluis v2 requirements catalogue covers and what it does not: MUST clauses without a suite or test vectors, open records and unused standards."
 >
+  <p>This page counts requirements. For what you can use, see <a href="/what-works/">What works</a>.</p>
   <p>
     Statistics computed from the catalogue at build time ({c.reqs.length} requirements, checked {c.checked}). A MUST that has an integration test but no conformance suite and no test vectors is not a
     gap in itself: the list below says where sluis owes its own vectors or an official suite does not reach.
