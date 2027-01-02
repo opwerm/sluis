@@ -151,12 +151,13 @@ trial status
 # The audit indexer starts after it has the log's key: no error of its configuration, and it indexes.
 service() { docker ps -aq --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1"; }
 indexer=$(service indexer)
-if docker logs "$indexer" 2>&1 | grep -q 'indexer\.config'; then fail "the indexer started without its configuration"; fi
+# The whole log is read (no `grep -q`): with pipefail, a grep that ends at its first match makes `docker logs` fail.
+if docker logs "$indexer" 2>&1 | grep 'indexer\.config' >/dev/null; then fail "the indexer started without its configuration"; fi
 for _ in $(seq 1 60); do
-	docker logs "$indexer" 2>&1 | grep -q 'indexed to a verified checkpoint' && break
+	docker logs "$indexer" 2>&1 | grep 'indexed to a verified checkpoint' >/dev/null && break
 	sleep 2
 done
-docker logs "$indexer" 2>&1 | grep -q 'indexed to a verified checkpoint' || fail "the audit log was not indexed"
+docker logs "$indexer" 2>&1 | grep 'indexed to a verified checkpoint' >/dev/null || fail "the audit log was not indexed"
 secrets=$(cat "$dir/state/password-alice" "$dir/state/upstream-secret" "$dir/state/ca.pem" | sha256sum)
 trial up >"$work/second.log" || { cat "$work/second.log" >&2; fail "a second up failed"; }
 [ "$secrets" = "$(cat "$dir/state/password-alice" "$dir/state/upstream-secret" "$dir/state/ca.pem" | sha256sum)" ] || fail "a second up made new secrets"
