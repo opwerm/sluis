@@ -6,6 +6,8 @@
 
 Proposal: [issue #1216](https://github.com/truvity/sluis/issues/1216).
 
+> **Amended 2027-01-02.** Under "Who owns a store": where a store names another boundary, the operator corrects the name, or gives each boundary a store of its own. This replaces "the operator empties the store or corrects the name". No command and no message advises to empty a store.
+
 ## Context
 
 The name of a boundary is the first part of every address ([0004](/decisions/0004-the-data-model/)). It is bound into every sealed value, every wrap of a data key, every backup and every audit record, so it can never change. It has 1 to 32 characters and should say whose installation it is.
