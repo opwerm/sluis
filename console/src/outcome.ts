@@ -20,6 +20,8 @@ export interface Outcome {
   /** Everything is as it was asked for. */
   complete: boolean;
   lines: string[];
+  /** Sessions of programs ended: the page then says which programs were told. */
+  tell?: boolean;
 }
 
 /**
@@ -67,16 +69,15 @@ export function endedOutcome(target: Target, r: ConfirmEndResponse, tokens: Dura
     );
   }
   if (target === 'all' && complete && list) lines.push('Nothing is left that sluis knows of.');
-  if (list) lines.push(...stillWorks(r, tokens, now));
-  return { complete, lines };
+  if (list) lines.push(...stillWorks(tokens, now));
+  return { complete, lines, ...(r.sessionsEnded > 0 ? { tell: true } : {}) };
 }
 
-/** What goes on after an ending: the tokens that are out, and the programs that have a sign-in of their own. */
-function stillWorks(r: ConfirmEndResponse, tokens: Duration | undefined, now: Date): string[] {
+/** What goes on after an ending: the tokens that are out. */
+function stillWorks(tokens: Duration | undefined, now: Date): string[] {
   const lines: string[] = [];
   if (!tokens) lines.push('It is not known how long tokens that are out already go on working.');
   else if (tokens.seconds > 0n || tokens.nanos > 0) lines.push(`Tokens that are out already work until ${sentence(after(now, tokens), now)} at the latest.`);
-  if (r.sessionsEnded > 0) lines.push('Look at "Were the programs told?" too: a program that was not told can go on with a sign-in of its own.');
   return lines;
 }
 

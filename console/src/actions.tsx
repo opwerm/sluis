@@ -9,7 +9,7 @@ import { Dialog, OLD_MS, RefusalNote, Waiting, When } from './parts.tsx';
 import { type Reading, refusalOf, useReading, useStep } from './reading.ts';
 import { sayingOf } from './reasons.ts';
 import { capital, count, cut, plain, program } from './text.ts';
-import { longer } from './time.ts';
+import { clock, dateOf, longer } from './time.ts';
 import { endsWords, kindWords, nothingOpen, programWords, proofWords, REASON_BYTES, reasonFault, restWords, staysWords } from './words.ts';
 
 // What ends, blocks or removes something: first what would happen, then the button that does it. A handle is in the memory of the
@@ -23,6 +23,12 @@ export type Ask =
   | { kind: 'block' }
   | { kind: 'release'; shown: Hold | undefined } // the block that the page shows
   | { kind: 'remove-passkey'; id: string };
+
+/** The question as it is kept over a sign-in: its kind, and which row it was about. */
+export function questionOf(ask: Ask): string {
+  if (ask.kind === 'end-sign-in' || ask.kind === 'end-agent') return `${ask.kind}:${ask.number}`;
+  return ask.kind === 'remove-passkey' ? `${ask.kind}:${ask.id}` : ask.kind;
+}
 
 export interface About {
   account: string;
@@ -61,7 +67,7 @@ export function Asked(props: Question<Ask>) {
 /** Whom it is about, under the heading: the account, because the name can be anybody's. */
 function Whom({ about }: { about: About }) {
   return (
-    <p className="help">
+    <p className="lead">
       <bdi>{about.name}</bdi>, account{' '}
       <code>
         <bdi>{cut(plain(about.account), 80, 'middle')}</bdi>
@@ -95,7 +101,7 @@ function Act({ danger, working, run, children }: { danger: boolean; working: boo
   }, []);
   const off = working || !seen;
   return (
-    <button type="button" className={danger ? 'danger' : ''} aria-disabled={off} onClick={(e) => !off && e.detail <= 1 && run()}>
+    <button type="button" className={danger ? 'stop' : ''} aria-disabled={off} onClick={(e) => !off && e.detail <= 1 && run()}>
       <span>{children}</span>
     </button>
   );
@@ -129,6 +135,28 @@ function usePrepared<T>(prepare: (signal: AbortSignal) => Promise<T>) {
 }
 
 /** Shows what a Prepare said, or why there is nothing to show. An answer from before is not shown while a new one is on its way. */
+/** Until when the operator may confirm, and that a sign-in comes back to here. */
+function useFresh(back: string): ReactNode {
+  const { me, now } = useConsole();
+  const fresh = dateOf(me.freshUntil);
+  if (!fresh || fresh <= now) return undefined;
+  return `You can end and block until ${clock(fresh)}. After that, sluis asks you to sign in again and brings you back to ${back}.`;
+}
+
+function Effect({ children }: { children: ReactNode }) {
+  return <dl className="effect">{children}</dl>;
+}
+
+/** One row of the effect of a question. */
+function Row({ term, field, children }: { term: string; field?: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt>{term}</dt>
+      <dd data-field={field}>{children}</dd>
+    </div>
+  );
+}
+
 function Prepared<T>({ prepared, again, waiting, children }: { prepared: Reading<T>; again: () => void; waiting: string; children: (data: T) => ReactNode }) {
   if (prepared.busy) return <Waiting>{waiting}</Waiting>;
   if (prepared.refusal || !prepared.data) return prepared.refusal ? <RefusalNote refusal={prepared.refusal} again={again} /> : null;
@@ -167,6 +195,7 @@ function EndQuestion({ ask, about, onClose, onDone, onLook }: Question<Extract<A
   const old = prepared.refusal && target !== 'all' && sayingOf(prepared.refusal).state === 'stale';
   const nothing = target === 'all' && data !== undefined && nothingOpen(data);
   const ready = !prepared.busy && !prepared.refusal && data !== undefined && !nothing;
+  const foot = useFresh(target === 'all' ? 'this question' : 'this row');
 
   const end = () =>
     step.run(async () => {
@@ -182,7 +211,7 @@ function EndQuestion({ ask, about, onClose, onDone, onLook }: Question<Extract<A
     });
 
   return (
-    <Dialog title={title} under={<Whom about={about} />} working={step.working} onClose={onClose}>
+    <Dialog title={title} under={<Whom about={about} />} foot={foot} working={step.working} onClose={onClose}>
       {ask.kind === 'end-all' && ask.after && <p className="note">{ask.after}</p>}
       <Prepared prepared={prepared} again={old ? onLook : again} waiting="Reading what would end…">
         {(d) => (nothing ? <p>Nothing is open, so there is nothing to end.</p> : <WhatEnds data={d} target={target} about={about} />)}
@@ -204,47 +233,38 @@ function WhatEnds({ data, target, about }: { data: PrepareEndResponse; target: T
   const least = data.more ? 'At least ' : '';
   return (
     <>
-      <p>This happens at once:</p>
-      <dl>
-        {signIn && (
-          <>
-            <dt>Ends</dt>
-            <dd>
-              The sign-in since <When at={signIn.startedAt} absent="a time that is not known" />, with everything under it
-            </dd>
-            <dt>Proved with</dt>
-            <dd>{proofWords(signIn.proof)}</dd>
-            <dt>Programs</dt>
-            <dd>
-              <bdi>{programWords(signIn)}</bdi>
-            </dd>
-          </>
-        )}
-        {agent && (
-          <>
-            <dt>Ends</dt>
-            <dd>
+      <Effect>
+        <Row term="Ends at once" field={signIn || agent ? undefined : 'ends'}>
+          {signIn && (
+            <>
+              <strong>
+                The sign-in since <When at={signIn.startedAt} absent="a time that is not known" />, with everything under it
+              </strong>
+              <span className="more">
+                Proved with: {proofWords(signIn.proof)}. Programs: <bdi>{programWords(signIn)}</bdi>
+              </span>
+            </>
+          )}
+          {agent && (
+            <strong>
               <bdi>{program(agent.program)}</bdi>, with everything under it
-            </dd>
-          </>
-        )}
-        {!signIn && !agent && (
-          <>
-            <dt>Ends</dt>
-            <dd data-field="ends">{endsWords(data)}</dd>
-          </>
-        )}
-        <dt>Stays</dt>
-        <dd>
+            </strong>
+          )}
+          {!signIn && !agent && <strong>{endsWords(data)}</strong>}
+        </Row>
+        <Row term="Stays">
           {target === 'all'
             ? about.blocked
               ? 'The block, the passkeys and the settings.'
               : 'The passkeys and the settings. Signing in goes on working.'
-            : `${least}${staysWords(data, least !== '')}.`}{' '}
+            : `${least}${staysWords(data, least !== '')}.`}
+        </Row>
+        <Row term="Still works">
           <Tokens left={data.tokensWorkFor} />
-        </dd>
-      </dl>
+        </Row>
+      </Effect>
       {agent && <AgentFacts agent={agent} />}
+      {target !== 'agent' && <p className="help">sluis tells each program. You see here if it was reached.</p>}
       {target === 'all' && about.you && <p>This can end your own sign-in at this console too.</p>}
       <More data={data} all={target === 'all'} />
     </>
@@ -297,6 +317,7 @@ function BlockQuestion({ about, onClose, onDone }: Question<Extract<Ask, { kind:
   const ready = !prepared.busy && !refused && (alone || (data !== undefined && !prepared.refusal));
   // Where nothing ends, sluis gives no time for the tokens, and that is not "unknown".
   const nothing = !alone && data !== undefined && nothingOpen(data);
+  const foot = useFresh('this question');
 
   const wrong = (text: string) => {
     setFault(text);
@@ -336,7 +357,10 @@ function BlockQuestion({ about, onClose, onDone }: Question<Extract<Ask, { kind:
       try {
         const ended = endedOutcome('all', await call(PeopleService.method.confirmEnd, { person, handle: data.handle }), data.tokensWorkFor);
         const lines = [...held.lines, ...ended.lines];
-        onDone({ complete: held.complete && ended.complete, lines }, ended.complete ? { held: true } : { again: { kind: 'end-all' }, held: true });
+        onDone(
+          { complete: held.complete && ended.complete, lines, ...(ended.tell ? { tell: true } : {}) },
+          ended.complete ? { held: true } : { again: { kind: 'end-all' }, held: true },
+        );
       } catch (e) {
         const { lines } = unsureOutcome(refusalOf(e), 'the ending of the sign-ins and agents');
         const line = lines.join(' ');
@@ -349,7 +373,7 @@ function BlockQuestion({ about, onClose, onDone }: Question<Extract<Ask, { kind:
   };
 
   return (
-    <Dialog title={`Block ${about.name}?`} under={<Whom about={about} />} working={step.working} onClose={onClose}>
+    <Dialog title={`Block ${about.name}?`} under={<Whom about={about} />} foot={foot} working={step.working} onClose={onClose}>
       {refused && (
         <RefusalNote
           refusal={refused}
@@ -371,19 +395,22 @@ function BlockQuestion({ about, onClose, onDone }: Question<Extract<Ask, { kind:
               text="You can block all the same. The block refuses the next sign-in and the next renewal, and ends nothing by itself."
             />
           )}
-          <p>This happens at once:</p>
-          <dl>
-            <dt>Ends</dt>
-            <dd data-field="ends">{data && !alone ? endsWords(data) : 'Nothing by itself'}</dd>
-            <dt>From now on</dt>
-            <dd>
+          <Effect>
+            <Row term="Ends at once" field="ends">
+              <strong>{data && !alone ? endsWords(data) : 'Nothing by itself'}</strong>
+            </Row>
+            <Row term="From now on">
               Nobody can sign in as <bdi>{about.name}</bdi>, with a passkey either
-            </dd>
-            <dt>Stays</dt>
-            <dd>
-              The passkeys and the settings of <bdi>{about.name}</bdi>. {!nothing && <Tokens left={data?.tokensWorkFor} />}
-            </dd>
-          </dl>
+            </Row>
+            <Row term="Stays">
+              The passkeys and the settings of <bdi>{about.name}</bdi>.
+            </Row>
+            {!nothing && (
+              <Row term="Still works">
+                <Tokens left={data?.tokensWorkFor} />
+              </Row>
+            )}
+          </Effect>
           {data && !alone && <More data={data} all />}
           <label htmlFor={id}>Why? Other operators see this.</label>
           <input
@@ -490,14 +517,12 @@ function ReleaseQuestion({ ask, about, onClose, onDone, onLook }: Question<Extra
                 </p>
               )}
               <p>{person?.blocked === Blocked.YES ? <HoldLine hold={person.hold} /> : 'It is not known whether there is a block now.'}</p>
-              <dl>
-                <dt>From now on</dt>
-                <dd>
+              <Effect>
+                <Row term="From now on">
                   Whoever has a passkey of <bdi>{about.name}</bdi>, or can sign in at the identity provider as <bdi>{about.name}</bdi>, can sign in again
-                </dd>
-                <dt>Stays</dt>
-                <dd>What has ended stays ended</dd>
-              </dl>
+                </Row>
+                <Row term="Stays">What has ended stays ended</Row>
+              </Effect>
               <p>Was a passkey on a stolen device? Remove it first.</p>
               {old && (
                 <div className="note stale" data-state="stale" role="status">
@@ -552,13 +577,13 @@ function RemoveQuestion({ ask, about, onClose, onDone, onLook }: Question<Extrac
       <Prepared prepared={prepared} again={prepared.refusal?.reason === Reason.GONE ? onLook : again} waiting="Reading the passkey…">
         {(d) => (
           <>
-            <p>This happens at once, and cannot be taken back:</p>
-            <dl>
-              <dt>Goes</dt>
-              <dd>{d.passkey ? kindWords(d.passkey.kind) : 'The passkey'}. Nobody can sign in with it again</dd>
-              <dt>Stays</dt>
-              <dd>{capital(count(d.passkeysStay, 'other passkey'))}. Sign-ins and agents go on, also those that began with this passkey</dd>
-            </dl>
+            <Effect>
+              <Row term="Ends at once">
+                <strong>{d.passkey ? kindWords(d.passkey.kind) : 'The passkey'}. Nobody can sign in with it again, and it cannot be taken back</strong>
+              </Row>
+              <Row term="Stays">{capital(count(d.passkeysStay, 'other passkey'))}</Row>
+              <Row term="Still works">Sign-ins and agents go on, also those that began with this passkey</Row>
+            </Effect>
             {d.passkey && <PasskeyFacts passkey={d.passkey} />}
           </>
         )}
