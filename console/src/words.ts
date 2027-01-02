@@ -1,20 +1,102 @@
 import { Blocked, type Logout, PasskeyKind, type Person, type PrepareEndResponse, Proof, type SignIn, Told } from './gen/sluis/console/v2alpha1/console_pb.js';
 import { capital, count, counts, folded, plain, program } from './text.ts';
+import { dateOf } from './time.ts';
 
 // The words for what an answer says, without anything of a page.
 
-/** What the operator looks for in the list. It is kept in memory alone: a name must not come into an address. */
-export interface Search {
-  words: string;
-  blocked: boolean;
+/** Which people the list shows. "blocked" has those of whom it is not known, too: not known is never "no". */
+export const SHOWS = ['all', 'in', 'agents', 'blocked', 'quiet', 'unknown'] as const;
+export type Show = (typeof SHOWS)[number];
+export const SORTS = ['name', 'signins', 'agents', 'seen'] as const;
+export type Sort = (typeof SORTS)[number];
+
+/**
+ * The closed choices of the list. They stand in the address: none of them names a person. What the operator types does not, and is
+ * kept in memory alone.
+ */
+export interface Choices {
+  show: Show;
+  /** The directory that an account comes from, or empty for every one. */
+  from: string;
+  sort: Sort;
+  desc: boolean;
 }
 
-export function matches(p: Person, search: Search): boolean {
-  if (search.blocked && p.blocked === Blocked.NO) return false;
+export const CHOICES: Choices = { show: 'all', from: '', sort: 'name', desc: false };
+
+// The name of a directory in the configuration, and nothing that somebody could type a name into.
+const DIRECTORY = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+/** The directory of an account, `corp` of `corp/1042`. Empty when the account has none that can stand in an address. */
+export function directory(account: string): string {
+  const at = account.indexOf('/');
+  const name = at > 0 ? account.slice(0, at) : '';
+  return DIRECTORY.test(name) ? name : '';
+}
+
+/** The choices of a query. Anything that is not one of them is left out. */
+export function choicesOf(query: string): Choices {
+  const q = new URLSearchParams(query);
+  const show = SHOWS.find((s) => s === q.get('show')) ?? CHOICES.show;
+  const sort = SORTS.find((s) => s === q.get('sort')) ?? CHOICES.sort;
+  const from = q.get('from') ?? '';
+  const dir = q.get('dir');
+  return { show, sort, from: DIRECTORY.test(from) ? from : '', desc: dir === 'desc' || (dir !== 'asc' && sort !== 'name') };
+}
+
+/** The address of the list with these choices. The plain list is `/`. */
+export function listAddress(c: Choices): string {
+  const q = new URLSearchParams();
+  if (c.show !== CHOICES.show) q.set('show', c.show);
+  if (c.from) q.set('from', c.from);
+  if (c.sort !== CHOICES.sort || c.desc) {
+    q.set('sort', c.sort);
+    q.set('dir', c.desc ? 'desc' : 'asc');
+  }
+  const query = q.toString();
+  return query ? `/?${query}` : '/';
+}
+
+/** The words of the search: each one is in the name, the address or the account, whatever its case and accents. */
+export function matches(p: Person, words: string): boolean {
   const all = folded(plain([p.name, p.email, p.account].join(' ')));
-  return folded(search.words)
+  return folded(words)
     .split(/\s+/)
     .every((w) => all.includes(w));
+}
+
+const QUIET_MS = 30 * 24 * 3_600_000;
+
+/** Whether a person belongs to a filter. What is not known of them puts them into no filter but the ones that say so. */
+export function shows(p: Person, show: Show, now: Date): boolean {
+  switch (show) {
+    case 'in':
+      return p.signIns !== undefined && p.signIns > 0;
+    case 'agents':
+      return p.agents !== undefined && p.agents > 0;
+    case 'blocked':
+      return p.blocked !== Blocked.NO;
+    case 'unknown':
+      return p.blocked === Blocked.UNSPECIFIED;
+    case 'quiet': {
+      const seen = dateOf(p.seenAt);
+      return seen !== undefined && now.getTime() - seen.getTime() > QUIET_MS;
+    }
+    default:
+      return true;
+  }
+}
+
+/** The list in the order that was chosen. What is not known comes last, whichever way round; equal ones go by name. */
+export function sorted(people: Person[], sort: Sort, desc: boolean): Person[] {
+  const turn = desc ? -1 : 1;
+  if (sort === 'name') return desc ? [...people].reverse() : people;
+  const value = (p: Person) => (sort === 'signins' ? p.signIns : sort === 'agents' ? p.agents : dateOf(p.seenAt)?.getTime());
+  return [...people].sort((a, b) => {
+    const [x, y] = [value(a), value(b)];
+    if (x === undefined || y === undefined) return x === y ? 0 : x === undefined ? 1 : -1;
+    return (x - y) * turn;
+  });
 }
 
 /** What is open of a person, for the list. Empty when none of it is known: it would stand in every row. */

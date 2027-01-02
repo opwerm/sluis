@@ -1,5 +1,5 @@
 import type { Timestamp } from '@bufbuild/protobuf/wkt';
-import { type MouseEvent, type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type MouseEvent, type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Refusal } from './api.ts';
 import { useConsole } from './console.ts';
 import { type Reading, refusalOf, useStep } from './reading.ts';
@@ -38,49 +38,20 @@ export function When({ at, as = 'moment', absent = 'not known' }: { at: Timestam
 }
 
 /** A link inside the bundle. */
-export function Link({ to, children }: { to: string; children: ReactNode }) {
+export function Link(props: { to: string; current?: boolean; followed?: (() => void) | undefined; children: ReactNode }) {
+  const { to, children } = props;
   const { go } = useConsole();
   const follow = (e: MouseEvent) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
+    props.followed?.();
     go(to);
   };
   return (
-    <a href={to} onClick={follow}>
+    <a href={to} onClick={follow} aria-current={props.current ? 'page' : undefined}>
       {children}
     </a>
   );
-}
-
-// The width at which style.css puts things under each other.
-const narrow = matchMedia('(max-width: 599px)');
-const onNarrow = (changed: () => void) => {
-  narrow.addEventListener('change', changed);
-  return () => narrow.removeEventListener('change', changed);
-};
-
-/**
- * One thing that can be ended or removed. The button is beside the title where there is room for it. On a narrow screen it comes
- * after the details, so that they are read before it is pressed. The order in the document is what is seen, at both widths: for the
- * keyboard, and for whoever has the page read out. The keys let a button that moves keep the focus.
- */
-export function ActionCard({ title, action, children }: { title: ReactNode; action: ReactNode; children: ReactNode }) {
-  const under = useSyncExternalStore(onNarrow, () => narrow.matches);
-  const parts = [
-    <h3 key="title">{title}</h3>,
-    <div key="details" className="details">
-      {children}
-    </div>,
-  ];
-  if (action) {
-    const button = (
-      <div key="action" className="action">
-        {action}
-      </div>
-    );
-    parts.splice(under ? 2 : 1, 0, button);
-  }
-  return <li className="card acts">{parts}</li>;
 }
 
 const STATE_WORD: Record<State, string> = {
@@ -164,21 +135,45 @@ function useWait(refusal: Refusal): boolean {
 /** After this time a reading is called old. The numbered list of the sign-ins works for about as long. */
 export const OLD_MS = 5 * 60_000;
 
+/** Readings of one page that are this close together have one age, which the head of the page says. */
+const SAME_MS = 60_000;
+
 /**
- * One part of a page: a heading, and one of the six states under it. A part that could not be read says so, and never looks like an
- * empty one.
+ * One part of a page: a box with a heading, and one of the six states under it. A part that could not be read says so, and never
+ * looks like an empty one. It says how old it is when the head of the page does not say it for it.
  */
-export function Part<T extends { asOf?: Timestamp }>(props: { id: string; title: ReactNode; reading: Reading<T>; children: (data: T) => ReactNode }) {
-  const { reading } = props;
+export function Part<T extends { asOf?: Timestamp }>(props: {
+  id: string;
+  title: ReactNode;
+  reading: Reading<T>;
+  /** When the head of the page was read. */
+  pageAt: Timestamp | undefined;
+  count?: ReactNode;
+  hint?: ReactNode;
+  children: (data: T) => ReactNode;
+}) {
+  const { reading, count, hint } = props;
+  const { now } = useConsole();
   const heading = useRef<HTMLHeadingElement>(null);
   const box = useRef<HTMLElement>(null);
   useKeepFocus(box, heading, reading.data);
+  const state = stateOf(reading, now);
+  const [own, page] = [dateOf(reading.data?.asOf), dateOf(props.pageAt)];
+  const apart = !own || !page || Math.abs(own.getTime() - page.getTime()) > SAME_MS;
   return (
-    <section ref={box} aria-labelledby={props.id} data-part={props.id} data-state={stateOf(reading, useConsole().now)} aria-busy={reading.busy}>
-      <h2 id={props.id} ref={heading} tabIndex={-1}>
-        {props.title}
-      </h2>
-      <PartBody reading={reading}>{props.children}</PartBody>
+    <section ref={box} className="box" aria-labelledby={props.id} data-part={props.id} data-state={state} aria-busy={reading.busy}>
+      <div className="box-head">
+        <h2 id={props.id} ref={heading} tabIndex={-1}>
+          {props.title}
+        </h2>
+        {count !== undefined && <span className="count">{count}</span>}
+        {hint && <span className="help">{hint}</span>}
+      </div>
+      <div className="box-body">
+        <PartBody reading={reading} age={apart || reading.refusal !== undefined || state === 'stale'}>
+          {props.children}
+        </PartBody>
+      </div>
     </section>
   );
 }
@@ -193,7 +188,8 @@ export function stateOf(reading: Reading<{ asOf?: Timestamp }>, now: Date): Stat
   return reading.busy || !reading.refusal ? 'waiting' : sayingOf(reading.refusal).state;
 }
 
-export function PartBody<T extends { asOf?: Timestamp }>({ reading, children }: { reading: Reading<T>; children: (data: T) => ReactNode }) {
+export function PartBody<T extends { asOf?: Timestamp }>(props: { reading: Reading<T>; age: boolean; children: (data: T) => ReactNode }) {
+  const { reading, children, age } = props;
   const { data, refusal, busy, again } = reading;
   if (!data) {
     if (busy || !refusal) return <Waiting>Reading…</Waiting>;
@@ -203,7 +199,7 @@ export function PartBody<T extends { asOf?: Timestamp }>({ reading, children }: 
     <>
       {refusal && !busy && <RefusalNote refusal={refusal} again={again} title="This could not be read again" text="What you see here is from before." />}
       {children(data)}
-      <AsOf reading={reading} />
+      {age && <AsOf reading={reading} />}
     </>
   );
 }
@@ -258,11 +254,10 @@ export function useKeepFocus(box: RefObject<HTMLElement | null>, heading: RefObj
 }
 
 /**
- * A question over the whole page. The browser keeps the focus inside, Escape is "Cancel", and the focus begins on the heading and
+ * A question over the dimmed page, and over the whole of a narrow screen. The browser keeps the focus inside, Escape is "Cancel", and the focus begins on the heading and
  * never on a button. While a step works the question stays: what it does cannot be taken back by closing it.
  */
-export function Dialog(props: { title: string; under?: ReactNode; working: boolean; onClose: () => void; children: ReactNode }) {
-  const { me } = useConsole();
+export function Dialog(props: { title: string; under?: ReactNode; foot?: ReactNode; working: boolean; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
@@ -277,7 +272,9 @@ export function Dialog(props: { title: string; under?: ReactNode; working: boole
     return () => {
       gone.current = true;
       dialog?.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      // A question that came back after a sign-in has no button that opened it.
+      if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) opener.focus();
+      else document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
     };
   }, []);
   // A button that had the focus and is gone leaves it nowhere: back to the heading.
@@ -293,6 +290,7 @@ export function Dialog(props: { title: string; under?: ReactNode; working: boole
   return (
     <dialog
       ref={box}
+      className="question"
       aria-labelledby={id}
       onCancel={(e) => {
         e.preventDefault();
@@ -300,15 +298,13 @@ export function Dialog(props: { title: string; under?: ReactNode; working: boole
       }}
       onClose={closed}
     >
-      <div className="bar" aria-hidden="true">
-        sluis {me.installation && <span>{cut(plain(me.installation), 60)}</span>}
-      </div>
       <div className="box">
         <h1 id={id} ref={heading} tabIndex={-1}>
           {props.title}
         </h1>
         {props.under}
         {props.children}
+        {props.foot && <p className="foot">{props.foot}</p>}
       </div>
     </dialog>
   );

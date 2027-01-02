@@ -70,9 +70,9 @@ async function signIn(user: 'alice' | 'bob'): Promise<Page> {
 
 /** What an operator sees: the list of people, and a person's page with every part of it read. */
 async function operator(page: Page): Promise<void> {
-  await page.locator('li.card').first().waitFor();
-  await page.locator('li.card h2 a').first().click();
-  await page.locator('#wrong').waitFor();
+  await page.locator('tbody tr').first().waitFor();
+  await page.locator('tbody .c-name a').first().click();
+  await page.locator('[data-strip]').waitFor();
   await page.waitForLoadState('networkidle');
   assert.equal(await page.getByText('Needs an operator').count(), 0, "a part of the person's page needs an operator");
 }

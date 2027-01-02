@@ -1,16 +1,17 @@
 import type { DescMessage, DescMethodUnary, MessageInitShape } from '@bufbuild/protobuf';
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { call as callApi, Refusal } from './api.ts';
-import { type Console, ConsoleContext, useConsole } from './console.ts';
+import { type Console, ConsoleContext } from './console.ts';
 import { OperatorService, Reason, type WhoAmIResponse } from './gen/sluis/console/v2alpha1/console_pb.js';
-import { Link, RefusalBox, Waiting, When } from './parts.tsx';
+import { Link, RefusalBox, Waiting } from './parts.tsx';
 import { PeoplePage } from './people.tsx';
 import { PersonPage } from './person.tsx';
 import { refusalOf, useNow, useStep } from './reading.ts';
-import { type CameBack, type Route, rememberPlace, routeOf, safeAddress, takePlace } from './route.ts';
-import { called, cut, plain } from './text.ts';
-import { clock, dateOf, zone } from './time.ts';
-import type { Search } from './words.ts';
+import { type CameBack, type Route, rememberPlace, routeOf, safeAddress, takePlace, takeQuestion } from './route.ts';
+import { Brand, Frame } from './shell.tsx';
+import { cut, plain } from './text.ts';
+import { dateOf } from './time.ts';
+import { type Choices, listAddress } from './words.ts';
 
 type Standing =
   | { is: 'starting'; finishing: boolean }
@@ -29,7 +30,17 @@ export function App({ arrival }: { arrival: Arrival }) {
     arrival?.gaveUp ? { is: 'out', why: 'unfinished' } : { is: 'starting', finishing: arrival !== undefined },
   );
   const [route, setRoute] = useState<Route>(() => routeOf(location));
-  const [search, setSearch] = useState<Search>({ words: '', blocked: false });
+  // What the operator types can be a name. It is in memory alone.
+  const [words, setWords] = useState('');
+  // The list as it was last seen, for the way back from a person.
+  const list = useRef('/');
+  if (route.page === 'people') list.current = listAddress(route.choices);
+  // The question that is open, and the one to come back to after a sign-in.
+  const question = useRef<string>(undefined);
+  const resume = useRef<{ account: string; question: string }>(undefined);
+  const asking = useCallback((q: string | undefined) => {
+    question.current = q;
+  }, []);
   const [turn, setTurn] = useState(0);
   // How many steps that change something are at work, each from its first call to its last one.
   const steps = useRef(0);
@@ -53,6 +64,11 @@ export function App({ arrival }: { arrival: Arrival }) {
     window.scrollTo(0, 0);
   }, []);
 
+  const choose = useCallback((choices: Choices) => {
+    history.replaceState(null, '', listAddress(choices));
+    setRoute(routeOf(location));
+  }, []);
+
   useEffect(() => {
     const moved = () => setRoute(routeOf(location));
     window.addEventListener('popstate', moved);
@@ -67,7 +83,11 @@ export function App({ arrival }: { arrival: Arrival }) {
     if (arrival) arrival.back = undefined;
     (async () => {
       if (finish) await callApi(OperatorService.method.finishSignIn, finish);
-      if (routeOf(location).page === 'callback') go(takePlace(), true);
+      if (routeOf(location).page === 'callback') {
+        go(takePlace(), true);
+        const [at, asked] = [routeOf(location), takeQuestion()];
+        if (asked && at.page === 'person') resume.current = { account: at.account, question: asked };
+      }
       return callApi(OperatorService.method.whoAmI, {});
     })().then(
       (me) => setStanding({ is: 'in', me }),
@@ -79,7 +99,7 @@ export function App({ arrival }: { arrival: Arrival }) {
     const { url } = await callApi(OperatorService.method.startSignIn, { again });
     const address = safeAddress(url, location.protocol);
     if (!address) throw new Refusal(Reason.FAILED);
-    if (routeOf(location).page !== 'callback') rememberPlace(location);
+    if (routeOf(location).page !== 'callback') rememberPlace(location, undefined, question.current);
     location.assign(address);
   }, []);
 
@@ -115,8 +135,16 @@ export function App({ arrival }: { arrival: Arrival }) {
   // The words of the search can be a name. They go with the operator who wrote them, before the next one sees anything.
   const operator = me?.accounts.join(' ');
   // biome-ignore lint/correctness/useExhaustiveDependencies: another operator, or none, is what clears them
-  useLayoutEffect(() => setSearch({ words: '', blocked: false }), [operator]);
-  const value = useMemo(() => me && { me, now, call, during, go, signIn }, [me, now, call, during, go, signIn]);
+  useLayoutEffect(() => {
+    setWords('');
+    list.current = '/';
+  }, [operator]);
+  const value = useMemo(() => me && { me, now, call, during, go, asking, signIn }, [me, now, call, during, go, asking, signIn]);
+  const takeResume = useCallback((account: string) => {
+    const kept = resume.current;
+    resume.current = undefined;
+    return kept?.account === account ? kept.question : undefined;
+  }, []);
 
   useTitle(standing, route, me);
 
@@ -124,7 +152,9 @@ export function App({ arrival }: { arrival: Arrival }) {
     return (
       <ConsoleContext value={value}>
         <Frame
+          page={route.page}
           onLeft={(url) => {
+            rememberPlace({ pathname: '/', hash: '' });
             // The address still names a person, and whoever signs in next is somebody else, perhaps.
             go('/', true);
             const unsure = steps.current > 0;
@@ -132,14 +162,18 @@ export function App({ arrival }: { arrival: Arrival }) {
           }}
         >
           {/* Another operator can have signed in in another tab: what the one before could see goes. */}
-          <Page key={operator} route={route} search={search} onSearch={setSearch} />
+          <Page key={operator} route={route} words={words} onWords={setWords} onChoose={choose} back={list.current} takeResume={takeResume} />
         </Frame>
       </ConsoleContext>
     );
   }
   return (
     <>
-      <header className="bar">sluis</header>
+      <header className="top alone">
+        <div className="brand">
+          <Brand />
+        </div>
+      </header>
       {standing.is === 'starting' && (
         <main id="main">
           <h1 tabIndex={-1}>{standing.finishing ? 'Signing you in' : 'The console of sluis'}</h1>
@@ -251,9 +285,17 @@ function standingOf(refusal: Refusal, why: 'new' | 'ended' | 'unfinished'): Stan
   return refusal.reason === Reason.SIGNED_OUT ? { is: 'out', why } : { is: 'refused', refusal };
 }
 
-function Page({ route, search, onSearch }: { route: Route; search: Search; onSearch: (s: Search) => void }) {
-  if (route.page === 'people') return <PeoplePage search={search} onSearch={onSearch} />;
-  if (route.page === 'person') return <PersonPage key={route.account} account={route.account} />;
+function Page(props: {
+  route: Route;
+  words: string;
+  onWords: (w: string) => void;
+  onChoose: (c: Choices) => void;
+  back: string;
+  takeResume: (account: string) => string | undefined;
+}) {
+  const { route } = props;
+  if (route.page === 'people') return <PeoplePage choices={route.choices} words={props.words} onWords={props.onWords} onChoose={props.onChoose} />;
+  if (route.page === 'person') return <PersonPage key={route.account} account={route.account} back={props.back} takeResume={props.takeResume} />;
   return (
     <main id="main">
       <h1 tabIndex={-1}>There is no such page</h1>
@@ -278,7 +320,7 @@ function useTitle(standing: Standing, route: Route, me: WhoAmIResponse | undefin
             ? 'One person'
             : 'No such page';
   const host = me ? cut(plain(me.installation), 60) : '';
-  const at = `${standing.is} ${JSON.stringify(route)}`;
+  const at = `${standing.is} ${route.page} ${route.page === 'person' ? route.account : ''}`;
   const before = useRef<string>(undefined);
   useLayoutEffect(() => {
     document.title = `${page} · ${host || 'sluis'}`;
@@ -287,70 +329,6 @@ function useTitle(standing: Standing, route: Route, me: WhoAmIResponse | undefin
     if (before.current !== undefined && before.current !== at) document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
     before.current = at;
   }, [at]);
-}
-
-function Frame({ onLeft, children }: { onLeft: (url: string | undefined) => void; children: ReactNode }) {
-  const { me, now } = useConsole();
-  const [refusal, setRefusal] = useState<Refusal>();
-  const { signIn } = useConsole();
-  const { working, run } = useStep();
-  const signOut = () =>
-    run(async () => {
-      setRefusal(undefined);
-      try {
-        const { url } = await callApi(OperatorService.method.signOut, {});
-        onLeft(safeAddress(url, location.protocol));
-      } catch (e) {
-        setRefusal(refusalOf(e));
-      }
-    });
-  const account = me.accounts[0] ?? '';
-  const name = called({ name: me.name, email: me.email, account }, 60);
-  const fresh = dateOf(me.freshUntil);
-  return (
-    <>
-      <header className="bar">
-        sluis {me.installation && <span>{cut(plain(me.installation), 60)}</span>}
-        <button type="button" aria-disabled={working} onClick={signOut}>
-          Sign out
-        </button>
-      </header>
-      {refusal && (
-        <div className="over">
-          <RefusalBox
-            refusal={refusal}
-            signIn={signIn}
-            again={signOut}
-            title="You may still be signed in"
-            text="sluis did not say that the sign-out worked. Closing the browser does not sign you out either: try again."
-          />
-        </div>
-      )}
-      {children}
-      <footer>
-        <p>
-          Signed in as {account ? <bdi>{name}</bdi> : 'somebody whose account is not known'}
-          {account && (
-            <>
-              {' '}
-              (
-              <code>
-                <bdi>{me.accounts.map((a) => cut(plain(a), 60, 'middle')).join(', ')}</bdi>
-              </code>
-              )
-            </>
-          )}
-          . This console session ends <When at={me.endsAt} as="sentence" absent="at a time that is not known" />.
-        </p>
-        <p>
-          {fresh && fresh > now
-            ? `You can end, block and remove until ${clock(fresh)}. After that, sluis asks you to sign in again first.`
-            : 'Before you can end, block or remove something, sluis asks you to sign in again.'}
-        </p>
-        <p>Times are in your time zone, {zone()}.</p>
-      </footer>
-    </>
-  );
 }
 
 const OUT = {

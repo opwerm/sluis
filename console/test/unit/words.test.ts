@@ -14,10 +14,26 @@ import {
   Told,
 } from '../../src/gen/sluis/console/v2alpha1/console_pb.js';
 import { endedOutcome, heldOutcome, releasedOutcome, removedOutcome } from '../../src/outcome.ts';
-import { cameBack, personAddress, rememberPlace, routeOf, safeAddress, takePlace } from '../../src/route.ts';
+import { cameBack, personAddress, rememberPlace, routeOf, safeAddress, takePlace, takeQuestion } from '../../src/route.ts';
 import { called, cut, plain, program } from '../../src/text.ts';
 import { after, dateOf, longer, moment, sentence } from '../../src/time.ts';
-import { endsWords, logoutRows, matches, nothingOpen, openWords, programWords, reasonFault, restWords, staysWords } from '../../src/words.ts';
+import {
+  CHOICES,
+  choicesOf,
+  directory,
+  endsWords,
+  listAddress,
+  logoutRows,
+  matches,
+  nothingOpen,
+  openWords,
+  programWords,
+  reasonFault,
+  restWords,
+  shows,
+  sorted,
+  staysWords,
+} from '../../src/words.ts';
 
 test('characters that nobody sees, or that turn the line, become a mark', () => {
   assert.equal(plain('Alice\u202Ecod.exe'), 'Alice\uFFFDcod.exe');
@@ -132,12 +148,58 @@ const person = (p: MessageInitShape<typeof PersonSchema>) => create(PersonSchema
 
 test('the search looks at the name, the address and the account, without case and accents', () => {
   const zoe = person({ account: 'corp/7', name: 'Zoë Example', email: 'z@example.org', blocked: Blocked.NO });
-  const words = (w: string, blocked = false) => matches(zoe, { words: w, blocked });
+  const words = (w: string) => matches(zoe, w);
   for (const w of ['', 'ZOE', 'exam zoë', 'corp/7', '@example.org']) assert.ok(words(w), w);
   assert.ok(!words('zoe corp/8'));
-  assert.ok(!words('', true));
+  assert.ok(!shows(zoe, 'blocked', NOW));
   // Not known is not "no": it stays in the list of who is blocked.
-  assert.ok(matches(person({ account: 'corp/8' }), { words: '', blocked: true }));
+  assert.ok(shows(person({ account: 'corp/8' }), 'blocked', NOW));
+});
+
+test('the address of the list holds closed choices and nothing else', () => {
+  assert.deepEqual(choicesOf(''), CHOICES);
+  assert.equal(listAddress(CHOICES), '/');
+  const chosen = { show: 'blocked', from: 'corp', sort: 'seen', desc: true } as const;
+  assert.equal(listAddress(chosen), '/?show=blocked&from=corp&sort=seen&dir=desc');
+  assert.deepEqual(choicesOf('?show=blocked&from=corp&sort=seen&dir=desc'), chosen);
+  assert.deepEqual(choicesOf('?show=bob&from=bob%40example.org&sort=bob&q=bob&dir=up'), CHOICES);
+  assert.equal(listAddress(choicesOf('?from=Bob Example&words=bob')), '/');
+  assert.equal(directory('corp/1042'), 'corp');
+  for (const account of ['1042', '/1042', 'bob@example.org/1']) assert.equal(directory(account), '', account);
+});
+
+test('a filter takes nobody of whom it is not known, and an order puts them last', () => {
+  const [a, b, c] = [person({ account: 'a', signIns: 1 }), person({ account: 'b' }), person({ account: 'c', signIns: 3 })];
+  assert.deepEqual(
+    [a, b, c].map((p) => shows(p, 'in', NOW)),
+    [true, false, true],
+  );
+  assert.equal(shows(b, 'quiet', NOW), false);
+  for (const desc of [true, false])
+    assert.deepEqual(
+      sorted([a, b, c], 'signins', desc).map((p) => p.account),
+      desc ? ['c', 'a', 'b'] : ['a', 'c', 'b'],
+    );
+});
+
+test('the question to come back to is its kind and nothing that was typed, and is used once', () => {
+  const kept = new Map<string, string>();
+  const store = {
+    getItem: (k: string) => kept.get(k) ?? null,
+    setItem: (k: string, v: string) => kept.set(k, v),
+    removeItem: (k: string) => kept.delete(k),
+  } as unknown as Storage;
+  const at = { pathname: '/person', hash: '#corp/1042' };
+  rememberPlace(at, store, 'block');
+  assert.equal(takeQuestion(store), 'block');
+  assert.equal(takeQuestion(store), undefined);
+  for (const bad of ['block:Laptop stolen', 'confirm', 'end-sign-in:x', 'remove-passkey:a b']) {
+    rememberPlace(at, store, bad);
+    assert.equal(takeQuestion(store), undefined, bad);
+  }
+  rememberPlace({ pathname: '/', hash: '', search: '?show=blocked&words=bob' }, store, 'block');
+  assert.deepEqual([...kept], [['sluis.return', '/?show=blocked']]);
+  assert.equal(takePlace(store), '/?show=blocked');
 });
 
 test('what is not known of a person is never 0', () => {
@@ -180,8 +242,8 @@ test('the outcome says that nothing is left only when that is so', () => {
       'Ended: 2 sign-ins, 1 agent, 3 sessions of programs.',
       'Nothing is left that sluis knows of.',
       'Tokens that are out already work until today at 10:34 at the latest.',
-      'Look at "Were the programs told?" too: a program that was not told can go on with a sign-in of its own.',
     ],
+    tell: true,
   });
   assert.equal(ended('sign-in', { signInsEnded: 1, sessionsEnded: 3 }).lines[0], 'The sign-in has ended, with everything under it: 3 sessions of programs.');
   // Of an agent no program is told, no token works for no time, and where nothing ended there is nothing to add.

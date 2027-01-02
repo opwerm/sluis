@@ -20,6 +20,8 @@ export interface Console {
   during: (step: () => Promise<void>) => Promise<void>;
   /** Goes to an address of this bundle without loading it again. */
   go: (address: string) => void;
+  /** Says which question is open, so that a sign-in in the middle of it can come back to it. */
+  asking: (question: string | undefined) => void;
   /** Sends the browser to the sign-in of sluis and remembers this page. It gives the refusal when that does not work. */
   signIn: (again: boolean) => Promise<void>;
 }

@@ -49,7 +49,7 @@ export const SCENES: Scene[] = [
     name: '05-people-search',
     show: async (s) => {
       await s.goto('/');
-      await s.page.getByLabel('Only blocked people').check();
+      await s.button(/^Blocked or not known/).click();
       await s.page.getByLabel('Search').fill('example.net');
     },
   },
@@ -99,13 +99,13 @@ export const SCENES: Scene[] = [
     show: async (s) => {
       await s.goto(BOB);
       s.fake.refuse('listSignIns', Reason.UNAVAILABLE);
-      await s.page.locator('[data-part="sign-ins"]').getByRole('button', { name: 'Read again' }).click();
+      await s.button('Read again').first().click();
       await s.page.getByText('What you see here is from before.').first().waitFor();
     },
   },
   { name: '17-person-not-allowed', show: (s) => s.goto(personAddress('corp/9999')) },
-  { name: '18-end-one-sign-in', show: (s) => open(s, BOB, /^End this sign-in/) },
-  { name: '19-end-one-agent', show: (s) => open(s, BOB, /^End this agent/) },
+  { name: '18-end-one-sign-in', show: (s) => open(s, BOB, /^End sign-in/) },
+  { name: '19-end-one-agent', show: (s) => open(s, BOB, /^End agent/) },
   { name: '20-end-everything', show: (s) => open(s, BOB, 'End everything') },
   {
     name: '20b-end-more-than-one-round',
@@ -187,7 +187,7 @@ export const SCENES: Scene[] = [
       await s.settled();
     },
   },
-  { name: '29-remove-passkey', show: (s) => open(s, BOB, /^Remove this passkey/) },
+  { name: '29-remove-passkey', show: (s) => open(s, BOB, /^Remove passkey/) },
   {
     name: '30-not-known-if-it-happened',
     show: async (s) => {

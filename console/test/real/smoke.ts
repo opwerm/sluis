@@ -203,14 +203,14 @@ try {
     await heading('People');
     await settled();
   });
-  const row = page.getByRole('listitem').filter({ hasText: 'bob@example.test' });
+  const row = page.getByRole('row').filter({ hasText: 'bob@example.test' });
   if (await row.count())
     await step('what an earlier run left of bob is cleared', async () => {
-      await row.getByRole('link').click();
+      await row.getByRole('link').first().click();
       await settled();
       if (await button('Lift the block').count()) await act(button('Lift the block'), 'Lift the block');
-      if (await button(/^End this (sign-in|agent)/).count()) await act(button('End everything'), 'End everything');
-      while (await button(/^Remove this passkey/).count()) await act(button(/^Remove this passkey/).first(), 'Remove this passkey');
+      if (await button(/^End (sign-in|agent)/).count()) await act(button('End everything'), 'End everything');
+      while (await button(/^Remove passkey/).count()) await act(button(/^Remove passkey/).first(), 'Remove this passkey');
     });
 
   // ---- bob, who works at two computers, has a passkey and lets a program act for him twice ------------------------------------
@@ -239,14 +239,14 @@ try {
   });
   await picture('list');
 
-  const bob = `${CONSOLE}${await row.getByRole('link').getAttribute('href')}`;
-  const alice = `${CONSOLE}${await page.getByRole('listitem').filter({ hasText: 'alice@example.test' }).getByRole('link').getAttribute('href')}`;
+  const bob = `${CONSOLE}${await row.getByRole('link').first().getAttribute('href')}`;
+  const alice = `${CONSOLE}${await page.getByRole('row').filter({ hasText: 'alice@example.test' }).getByRole('link').first().getAttribute('href')}`;
   await step('the page of one person', async () => {
-    await row.getByRole('link').click();
+    await row.getByRole('link').first().click();
     await settled();
-    assert.equal(await button(/^End this sign-in/, part('sign-ins')).count(), 2);
-    assert.equal(await button(/^End this agent/, part('agents')).count(), 2);
-    assert.equal(await button(/^Remove this passkey/, part('passkeys')).count(), 1);
+    assert.equal(await button(/^End sign-in/, part('sign-ins')).count(), 2);
+    assert.equal(await button(/^End agent/, part('agents')).count(), 2);
+    assert.equal(await button(/^Remove passkey/, part('passkeys')).count(), 1);
     const agents = await text(part('agents'));
     for (const name of ['Example agent', 'Example database', BEHIND, 'Read the data of the example database']) assert.ok(agents.includes(name), agents);
     assert.doesNotMatch(await text(), /not known/);
@@ -255,7 +255,7 @@ try {
   if (process.env.SLUIS_CONSOLE_TEXT) console.log((await text()).replace(/^/gm, '     | '));
 
   await step('ending one agent ends that one, and the other agent and the sign-ins go on', async () => {
-    const said = await act(button(/^End this agent/, part('agents').getByRole('listitem').filter({ hasText: BEHIND })), 'End this agent', async () => {
+    const said = await act(button(/^End agent/, part('agents').getByRole('listitem').filter({ hasText: BEHIND })), 'End this agent', async () => {
       const asked = await text(dialog);
       assert.ok(asked.includes(BEHIND), asked);
       assert.match(asked, /2 other sign-ins and 1 other agent/);
@@ -263,14 +263,14 @@ try {
     assert.match(said, /The agent has ended\./);
     const agents = await text(part('agents'));
     assert.ok(agents.includes('Example database') && !agents.includes(BEHIND), agents);
-    assert.equal(await button(/^End this agent/, part('agents')).count(), 1);
-    assert.equal(await button(/^End this sign-in/, part('sign-ins')).count(), 2);
+    assert.equal(await button(/^End agent/, part('agents')).count(), 1);
+    assert.equal(await button(/^End sign-in/, part('sign-ins')).count(), 2);
     assert.deepEqual([await behind.renews(), await agent.renews(), await onLaptop.renews(), await onDesktop.renews()], [false, true, true, true]);
   });
   await step('ending one sign-in ends that one', async () => {
-    const said = await act(button(/^End this sign-in/).first(), 'End this sign-in');
+    const said = await act(button(/^End sign-in/).first(), 'End this sign-in');
     assert.match(said, /The sign-in has ended, with everything under it/);
-    assert.equal(await button(/^End this sign-in/, part('sign-ins')).count(), 1);
+    assert.equal(await button(/^End sign-in/, part('sign-ins')).count(), 1);
     // The newest is the first one.
     assert.deepEqual([await onDesktop.renews(), await onLaptop.renews(), await agent.renews()], [false, true, true]);
   });
@@ -300,11 +300,10 @@ try {
     await ask(page);
     await picture('block', ask);
     await reread(() => dialog.getByRole('button', { name: `Block ${name}` }).click());
-    await page.locator('[data-note="outcome"]').getByText(REASON).waitFor();
+    await page.locator('[data-strip]').getByText(REASON).waitFor();
     const said = await page.locator('[data-note="outcome"]').innerText();
     assert.match(said, /Ended: 1 sign-in/);
     await page.locator('.title').getByText('Blocked', { exact: true }).waitFor();
-    assert.match(said, new RegExp(REASON));
     assert.equal(await again.renews(), false);
     await assert.rejects(
       new Program('sluis-cli').signIn(desktop.page, {}, (p) => provider(p, 'bob').then(() => notStopped(p))),
@@ -315,14 +314,14 @@ try {
   await step('the list shows the block', async () => {
     await page.getByRole('link', { name: 'All people' }).click();
     await settled();
-    await page.getByRole('checkbox', { name: 'Only blocked people' }).check();
+    await button(/^Blocked/).click();
     assert.match(await text(), new RegExp(`Blocked[\\s\\S]*${REASON}`));
     assert.doesNotMatch(await text(page.locator('main')), /alice@example/);
-    await row.getByRole('link').click();
+    await row.getByRole('link').first().click();
     await settled();
   });
   await step('removing the passkey', async () => {
-    const said = await act(button(/^Remove this passkey/), 'Remove this passkey');
+    const said = await act(button(/^Remove passkey/), 'Remove this passkey');
     assert.match(said, /The passkey is removed\. No other passkey is left/);
     assert.match(await text(part('passkeys')), /No passkeys/);
   });
@@ -342,7 +341,7 @@ try {
   await step('nobody blocks themselves', async () => {
     await page.goto(CONSOLE);
     await settled();
-    assert.equal(await page.getByRole('listitem').filter({ hasText: 'alice@example.test' }).getByText('You', { exact: true }).count(), 1);
+    assert.equal(await page.getByRole('row').filter({ hasText: 'alice@example.test' }).getByText('You', { exact: true }).count(), 1);
     assert.equal(await row.getByText('You', { exact: true }).count(), 0);
     await page.goto(alice);
     await settled();

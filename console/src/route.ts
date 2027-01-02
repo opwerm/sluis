@@ -2,12 +2,14 @@
 // log of a server or a proxy and in no Referer, and the page can still be loaded again, bookmarked and sent to a colleague. An
 // account can hold a mail address, so it must not be in the path or the query.
 
-export type Route = { page: 'people' } | { page: 'person'; account: string } | { page: 'callback' } | { page: 'unknown' };
+import { type Choices, choicesOf, listAddress } from './words.ts';
 
-export function routeOf(at: { pathname: string; hash: string }): Route {
+export type Route = { page: 'people'; choices: Choices } | { page: 'person'; account: string } | { page: 'callback' } | { page: 'unknown' };
+
+export function routeOf(at: { pathname: string; hash: string; search?: string }): Route {
   switch (at.pathname) {
     case '/':
-      return { page: 'people' };
+      return { page: 'people', choices: choicesOf(at.search ?? '') };
     case '/callback':
       return { page: 'callback' };
     case '/person': {
@@ -32,30 +34,51 @@ function decoded(part: string): string {
 }
 
 const KEY = 'sluis.return';
+const QUESTION = 'sluis.question';
+// A question is its kind, and for one thing of a list its number or the id of a passkey: never a handle, and never typed words.
+const ASKED = /^(end-all|block|release|(end-sign-in|end-agent):\d{1,4}|remove-passkey:[\w-]{1,128})$/;
 
-/** Remembers in this tab where to go back to after a sign-in. Nothing else is ever stored. */
-export function rememberPlace(at: { pathname: string; hash: string }, store: Storage | undefined = storage()): void {
+/**
+ * Remembers in this tab where to go back to after a sign-in, and which question was open there. Nothing else is ever stored, and
+ * both go when they are taken.
+ */
+export function rememberPlace(at: { pathname: string; hash: string; search?: string }, store: Storage | undefined = storage(), question?: string): void {
   const route = routeOf(at);
   try {
+    const list = route.page === 'people' ? listAddress(route.choices) : '/';
     if (route.page === 'person') store?.setItem(KEY, personAddress(route.account));
+    else if (list !== '/') store?.setItem(KEY, list);
     else store?.removeItem(KEY);
+    if (route.page === 'person' && question && ASKED.test(question)) store?.setItem(QUESTION, question);
+    else store?.removeItem(QUESTION);
   } catch {
     // Without a store the operator comes back to the list.
   }
 }
 
+function take(key: string, store: Storage | undefined): string | null {
+  try {
+    const kept = store?.getItem(key) ?? null;
+    store?.removeItem(key);
+    return kept;
+  } catch {
+    return null;
+  }
+}
+
 /** Takes the place out of the store. Only an address of a page here is taken, so it leads nowhere else. */
 export function takePlace(store: Storage | undefined = storage()): string {
-  let kept: string | null = null;
-  try {
-    kept = store?.getItem(KEY) ?? null;
-    store?.removeItem(KEY);
-  } catch {
-    // As above.
-  }
+  const kept = take(KEY, store);
+  if (kept?.startsWith('/?')) return listAddress(choicesOf(kept.slice(1)));
   if (!kept?.startsWith('/person#')) return '/';
   const route = routeOf({ pathname: '/person', hash: kept.slice('/person'.length) });
   return route.page === 'person' ? personAddress(route.account) : '/';
+}
+
+/** Takes the question that was open, if one was. */
+export function takeQuestion(store: Storage | undefined = storage()): string | undefined {
+  const kept = take(QUESTION, store);
+  return kept && ASKED.test(kept) ? kept : undefined;
 }
 
 function storage(): Storage | undefined {
