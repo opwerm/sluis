@@ -382,7 +382,12 @@ flow('the list: who is blocked, "You", the notes, and a search that asks nobody'
   assert.match(await card('partner/erin').innerText(), /by root on the node node-2/);
   // Somebody with a stolen passkey signs in without the identity provider, and this time does not move.
   assert.match(await card('corp/1057').innerText(), /18 December, 15:02/);
-  assert.equal(await s.page.getByRole('columnheader', { name: /Last at the identity provider/ }).count(), s.page.viewportSize()?.width === 1440 ? 1 : 0);
+  // A phone shows no head, but a screen reader still gets it. The order is then chosen in a field, not in the head.
+  const head = s.page.getByRole('columnheader', { name: /Last at the identity provider/ });
+  assert.equal(await head.count(), 1);
+  const wide = s.page.viewportSize()?.width === 1440;
+  assert.equal(await head.getByRole('button').count(), wide ? 1 : 0);
+  assert.equal(await s.page.getByLabel('Sort by').isVisible(), !wide);
   const text = await s.page.locator('main').innerText();
   assert.match(text, /Not everybody is in this list/);
   assert.match(text, /2 more people have signed in, and sluis knows no name of them/);
