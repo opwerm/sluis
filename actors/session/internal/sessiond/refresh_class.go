@@ -27,7 +27,7 @@ import (
 //	read again             the resource, if it has one     all that the consent rests on (consentStands)
 //	scope of the token     what the request asks           of that, what still stands (standingScopes)
 //	the token              mint                            mintAgent: act, scope and no ID token
-//	a retry in the window  answered                        answered if the session is still there
+//	a retry in the window  answered                        answered; looks for the session before signing too
 //	the record                                             names the agent client and the scopes as well
 //
 // The absolute limit is ends_at of the chain for both, and no refresh moves it.
@@ -43,8 +43,11 @@ type refreshClass interface {
 	// terms decides, before anything is written, what the refresh gives. A refusal of its own is the response, and ends
 	// nothing.
 	terms(ctx context.Context, tc *tokenCtx, a refreshAsk) (*refreshTerms, *connect.Response[typev2alpha1.HttpReply], error)
-	// issue makes the tokens. replay says that the presented token was a spent one and that nothing was written for it.
-	issue(ctx context.Context, tc *tokenCtx, in mintInput, replay bool) (tokenResponse, error)
+	// standsForRetry refuses, before anything is signed, a retry of a session that the class knows is over.
+	standsForRetry(ctx context.Context, tc *tokenCtx, sid string) error
+	// issue makes the tokens, before anything is written. It may serve overlapping requests (refresh_share.go), so it
+	// depends on nothing that is not in signingKey.
+	issue(ctx context.Context, tc *tokenCtx, in mintInput) (tokenResponse, error)
 }
 
 // refreshAsk is what terms decides on: the chain, the question that policy allowed and its answer, and the scope that the
@@ -113,7 +116,9 @@ func (c personRefresh) terms(ctx context.Context, tc *tokenCtx, a refreshAsk) (*
 	return &refreshTerms{resource: res, policy: ref, scope: a.scope}, nil, nil
 }
 
-func (c personRefresh) issue(ctx context.Context, tc *tokenCtx, in mintInput, _ bool) (tokenResponse, error) {
+func (personRefresh) standsForRetry(context.Context, *tokenCtx, string) error { return nil }
+
+func (c personRefresh) issue(ctx context.Context, tc *tokenCtx, in mintInput) (tokenResponse, error) {
 	return c.s.mint(ctx, tc, in)
 }
 
@@ -167,17 +172,19 @@ func (c agentRefresh) terms(ctx context.Context, tc *tokenCtx, a refreshAsk) (*r
 	}, nil, nil
 }
 
-// issue looks once more whether the session is there when nothing was written: the conditional write of a rotation fails
-// for a session that was ended meanwhile, and a retry has no such write.
-func (c agentRefresh) issue(ctx context.Context, tc *tokenCtx, in mintInput, replay bool) (tokenResponse, error) {
-	if replay {
-		switch _, err := c.s.chains.Get(ctx, tc.tenant, in.sid); {
-		case errors.Is(err, store.ErrNotFound):
-			return tokenResponse{}, errSessionGone
-		case err != nil:
-			return tokenResponse{}, unavailable("store", err)
-		}
+// standsForRetry looks whether the session is there before anything is signed for a retry. refreshGrant looks again after
+// the signing, for both classes.
+func (c agentRefresh) standsForRetry(ctx context.Context, tc *tokenCtx, sid string) error {
+	switch _, err := c.s.chains.Get(ctx, tc.tenant, sid); {
+	case errors.Is(err, store.ErrNotFound):
+		return errSessionGone
+	case err != nil:
+		return unavailable("store", err)
 	}
+	return nil
+}
+
+func (c agentRefresh) issue(ctx context.Context, tc *tokenCtx, in mintInput) (tokenResponse, error) {
 	return c.s.mintAgent(ctx, tc, agentTokenInput{
 		person: in.person, sid: in.sid, scopes: strings.Fields(in.scope), assure: in.assure,
 		groups: groupsOf(in.held, in.resource.client), chainEnd: in.chainEnd, refresh: in.refresh, resource: in.resource,

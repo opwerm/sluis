@@ -43,6 +43,22 @@ func decodeBoundary(payload []byte) (*configv2alpha1.Boundary, error) {
 	return readBoundary(root)
 }
 
+// decodeBoundaryOf is decodeBoundary for the key@ that serves the boundary `serves`: a Boundary of another name is a refused
+// document (REQ-KEYS-385). The name is bound into every wrap of a data key, so there is no way past this.
+func decodeBoundaryOf(serves string) func([]byte) (*configv2alpha1.Boundary, error) {
+	return func(payload []byte) (*configv2alpha1.Boundary, error) {
+		b, err := decodeBoundary(payload)
+		if err != nil {
+			return nil, err
+		}
+		if b.GetName() != serves {
+			return nil, fmt.Errorf("it is named %q, and this key@ serves %q: start it with --boundary %q, or correct the name in the Boundary",
+				b.GetName(), serves, b.GetName())
+		}
+		return b, nil
+	}
+}
+
 // decodeBoundaryUnvalidated is decodeBoundary without the schema, for the tests that hold the rules of the reader on their
 // own: behind the schema they are never reached, and a rule that is never reached is a rule nobody notices missing (store@'s
 // decode_unvalidated is the same).

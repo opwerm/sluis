@@ -21,6 +21,7 @@
 
 pub mod audit;
 pub mod backup;
+mod boundary;
 pub mod config;
 pub mod digest;
 pub mod keyset;

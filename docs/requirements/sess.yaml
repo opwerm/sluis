@@ -1147,3 +1147,73 @@ requirements:
     tests: [actors/session/internal/sessiond/authorize_test.go, actors/session/internal/sessiond/endsession_test.go]
     verification:
       - {kind: integration-test, ref: "1024 bytes come back unchanged and 1025 are refused; a state that carries a page address of 650 bytes is served; the form cookie of sign-out stays within 4 KiB"}
+  - id: REQ-SESS-077
+    area: SESS
+    statement: "session MUST have the tokens of a refresh signed before it writes the rotation of the refresh token."
+    rationale: "A caller that gives up while its tokens are being signed has then spent nothing, and its next try with the same refresh token is normally a first use."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    features: ["design"]
+    tests: [actors/session/internal/sessiond/refresh_sign_test.go]
+    verification:
+      - {kind: integration-test, ref: "a caller that gives up on a busy card is answered later; failed signing, sign-out and hold during it, two replicas, and the 30 seconds counted from the rotation"}
+  - id: REQ-SESS-078
+    area: SESS
+    statement: "Refreshes that overlap on one node MUST share one signing when each has proved the same client, passed every check, and would get the same refresh token and the same claims."
+    rationale: "A proxy refreshes once for each parallel request, and a card signs about seven times a second."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    features: ["design"]
+    tests: [actors/session/internal/sessiond/refresh_share_test.go, actors/session/internal/sessiond/refresh_share_key_test.go]
+    verification:
+      - {kind: integration-test, ref: "twenty at once make two signatures; other scope or groups, a refused request, a wrong secret and another client do not join; each claim input changes the key"}
+  - id: REQ-SESS-079
+    area: SESS
+    statement: "session MUST hold at most 16 signings and results for nobody on a node: signings without a waiting caller, 20 seconds each at most, and results kept 5 seconds whenever a caller left."
+    rationale: "Work that nobody waits for must not fill the card or keep tokens in memory."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    features: ["design"]
+    tests: [actors/session/internal/sessiond/refresh_share_test.go]
+    verification:
+      - {kind: integration-test, ref: "the seventeenth with nobody waiting is stopped; the oldest kept result gives its place; one past its time, a failed one and a stop keep nothing"}
+  - id: REQ-SESS-081
+    area: SESS
+    statement: "session MUST sign the tokens of an authorization code or a device code before it spends the code, and give none when the code or its session has ended while they were signed."
+    rationale: "A card signs slowly, and a caller that gives up while it waits must find the code still good and no session begun."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    features: ["design"]
+    tests: [actors/session/internal/sessiond/code_sign_test.go]
+    verification:
+      - {kind: integration-test, ref: "a caller that gives up and tries again, for a code, an agent's code and a device code; a code or a session that ends while it signs; two redemptions at once"}
+  - id: REQ-SESS-082
+    area: SESS
+    statement: "A poll that found a device code unused and another poll redeemed the code before it wrote MUST be answered with slow_down, and the session stays."
+    rationale: "A machine that polls again while its tokens are signed must keep the session it gets."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    features: ["design"]
+    tests: [actors/session/internal/sessiond/device_test.go]
+    verification:
+      - {kind: integration-test, ref: "polls at once give one token and slow_down to the others; a poll with the used code still ends the session"}

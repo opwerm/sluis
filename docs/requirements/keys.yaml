@@ -5438,3 +5438,19 @@ requirements:
       - actors/key/internal/keyd/newest_purpose_test.go
     verification:
       - {kind: integration-test, ref: "a generation too far above the others of a boundary key and of a tenant's key is passed over and reported"}
+  - id: REQ-KEYS-385
+    area: KEYS
+    statement: "key@ MUST refuse a configuration whose Boundary has another name than the one it serves."
+    rationale: "The name is bound into every wrap of a data key."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    actors: [key]
+    standards: []
+    features: ["design"]
+    tests:
+      - actors/key/internal/keyd/boundary_test.go
+    verification:
+      - {kind: integration-test, ref: "a Boundary document of another name; refused, and no key was made or opened"}

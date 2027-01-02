@@ -24,6 +24,7 @@ use crate::config::rules::{Declared, SetRules};
 use crate::grant::KeyOpener;
 use crate::host::{self, AuditEvents, Clock, ServedValues, SluisRules};
 use crate::maintenance;
+use crate::owner;
 
 /// The deadline of a call that carries none (contracts.md "Every call").
 const DEFAULT_DEADLINE: Duration = Duration::from_secs(30);
@@ -320,6 +321,31 @@ fn transient(e: &StartError) -> bool {
     }
 }
 
+/// What `build` makes with the answer of `read`, which is whether a restore holds the store closed. It is read once more
+/// when that is made, before it serves: a restore may have begun meanwhile, and then it is made again, closed.
+///
+/// # Errors
+///
+/// Those of `read` and of `build`.
+pub async fn closed_as_read<T>(
+    read: impl AsyncFn() -> anyhow::Result<bool>,
+    build: impl AsyncFn(bool) -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    let closed = read().await?;
+    if closed {
+        tracing::warn!("maintenance mode: every write is refused until a restore finishes");
+    }
+    let built = build(closed).await?;
+    if !closed && read().await? {
+        tracing::warn!(
+            "a restore began during the start: every write is refused until it finishes"
+        );
+        drop(built);
+        return build(true).await;
+    }
+    Ok(built)
+}
+
 /// `store`.
 pub struct Store;
 
@@ -346,22 +372,19 @@ impl Commands for Store {
             tokio::time::sleep(REACH_PAUSE).await;
         }
 
-        // Without the answer store@ does not serve: a restore may be half done.
-        let closed = loop {
-            let durable = dial(&b.durable.socket);
-            let read = maintenance::closed(&durable, &b.boundary);
-            let why = match tokio::time::timeout(REACH_ATTEMPT, read).await {
-                Ok(Ok(closed)) => break closed,
-                Ok(Err(why)) => why,
-                Err(_) => "timed out".into(),
-            };
-            if Instant::now() >= deadline {
-                return Err(Refused(format!("maintenance mode cannot be read ({why})")).into());
+        // Before anything writes to a store: each one says whose it is. A driver that does not answer is tried again.
+        loop {
+            let (durable, temp) = (dial(&b.durable.socket), dial(&b.temp.socket));
+            match owner::take(&durable, &temp, &b.boundary).await {
+                Ok(()) => break,
+                Err(owner::Fault::Refused(why)) => return Err(Refused(why).into()),
+                Err(owner::Fault::Unanswered(why)) if Instant::now() >= deadline => {
+                    return Err(
+                        Refused(format!("the owner of a store cannot be read: {why}")).into(),
+                    );
+                }
+                Err(owner::Fault::Unanswered(_)) => tokio::time::sleep(REACH_PAUSE).await,
             }
-            tokio::time::sleep(REACH_PAUSE).await;
-        };
-        if closed {
-            tracing::warn!("maintenance mode: every write is refused until a restore finishes");
         }
 
         // key@ may come up after store@, and only after it (key@'s Init reads store@): serve without it.
@@ -383,18 +406,41 @@ impl Commands for Store {
         )?)));
         let clock: Clock = Arc::new(SystemTime::now);
 
-        // The block, with the config loaded as one snapshot. A cold start refuses on any failure; a store or a source
-        // that does not answer yet is tried again until start_timeout.
-        let block: StateBlock = loop {
-            match Box::pin(start(options(&b, &p.key, &audit, &clock, closed)?)).await {
-                Ok(block) => break block,
-                Err(e) if transient(&e) && Instant::now() < deadline => {
-                    tracing::warn!("state block not started yet: {e}");
-                    tokio::time::sleep(REACH_PAUSE).await;
+        // Without the answer store@ does not serve: a restore may be half done.
+        let read = async || {
+            loop {
+                let durable = dial(&b.durable.socket);
+                let read = maintenance::closed(&durable, &b.boundary);
+                let why = match tokio::time::timeout(REACH_ATTEMPT, read).await {
+                    Ok(Ok(closed)) => return Ok(closed),
+                    Ok(Err(why)) => why,
+                    Err(_) => "timed out".into(),
+                };
+                if Instant::now() >= deadline {
+                    return Err(anyhow::Error::from(Refused(format!(
+                        "maintenance mode cannot be read ({why})"
+                    ))));
                 }
-                Err(e) => return Err(Refused(format!("state block: {e}")).into()),
+                tokio::time::sleep(REACH_PAUSE).await;
             }
         };
+        // The block, with the config loaded as one snapshot. A cold start refuses on any failure; a store or a source
+        // that does not answer yet is tried again until start_timeout.
+        let build = async |closed| {
+            loop {
+                match Box::pin(start(options(&b, &p.key, &audit, &clock, closed)?)).await {
+                    Ok(block) => return Ok(block),
+                    Err(e) if transient(&e) && Instant::now() < deadline => {
+                        tracing::warn!("state block not started yet: {e}");
+                        tokio::time::sleep(REACH_PAUSE).await;
+                    }
+                    Err(e) => {
+                        return Err(anyhow::Error::from(Refused(format!("state block: {e}"))));
+                    }
+                }
+            }
+        };
+        let block: StateBlock = closed_as_read(read, build).await?;
         let reloader = block.config();
         let block = Arc::new(block);
         // A changed document reloads the whole set; a bad one keeps the snapshot in force (the events hook reports both).
@@ -459,10 +505,19 @@ impl Store {
         if let Some(w) = key_warning(&p.key).await {
             tracing::warn!("{w}");
         }
-        if missing.is_empty() {
-            Ok(())
-        } else {
-            Err(Refused(missing.join("; ")).into())
+        if !missing.is_empty() {
+            return Err(Refused(missing.join("; ")).into());
+        }
+        // The refusal that `serve` would give, before anything is restarted. Nothing is written.
+        let (durable, temp) = (dial(&b.durable.socket), dial(&b.temp.socket));
+        match owner::check(&durable, &temp, &b.boundary).await {
+            Ok(()) => Ok(()),
+            Err(owner::Fault::Refused(why)) => Err(Refused(why).into()),
+            // `check` asks no more of a driver than that it listens: `serve` waits for an answer.
+            Err(owner::Fault::Unanswered(why)) => {
+                tracing::warn!("whose the stores are was not checked: {why}");
+                Ok(())
+            }
         }
     }
 }

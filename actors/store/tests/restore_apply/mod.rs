@@ -24,7 +24,9 @@ use sluis_proto::atoom::transport::v1alpha1::{
     AckRequest, AckResponse, EmitRequest, EmitResponse, ReceiveRequest, ReceiveResponse,
     TransportService, TransportServiceExt as _,
 };
-use sluis_proto::sluis::store::v2alpha1::{MaintenanceMode, MaintenanceState, Verb as WriteVerb};
+use sluis_proto::sluis::store::v2alpha1::{
+    MaintenanceMode, MaintenanceState, StoreOwner, Verb as WriteVerb,
+};
 use store::restore::apply::{Apply, Report, apply};
 use store::restore::plan::Request;
 use store::restore::prepared::Prepared;
@@ -424,7 +426,7 @@ pub(super) async fn run_with(
     if let Some(durable) = durable {
         target.durable = durable;
     }
-    w.put_archive(BOUNDARY, archive);
+    w.put_archive(w.boundary, archive);
     let folder = Folder::new(PathBuf::from(w.folder.path()));
     let p = &w.parts;
     let source = atoom_socket::in_process(
@@ -432,7 +434,7 @@ pub(super) async fn run_with(
             .router(),
     );
     let block = target::apply_options(
-        BOUNDARY,
+        w.boundary,
         Binding::new(target.durable.clone()).allow_lossy_for_durable(),
         Binding::new(target.temp.clone()),
         source,
@@ -534,12 +536,29 @@ fn state(mode: Option<&MaintenanceMode>) -> Option<MaintenanceState> {
 const RESTORING: Option<MaintenanceState> = Some(MaintenanceState::MAINTENANCE_STATE_RESTORING);
 const OPEN: Option<MaintenanceState> = Some(MaintenanceState::MAINTENANCE_STATE_OPEN);
 
-/// The durable store holds the items of the archive and `MaintenanceMode`, and the temp store nothing.
+/// The owner item of a store, and its value for the boundary `name`.
+const OWNER: &str = "_sluis/owner";
+
+fn owner_value(name: &str) -> Vec<u8> {
+    StoreOwner {
+        boundary: name.to_owned(),
+        ..StoreOwner::default()
+    }
+    .encode_to_vec()
+}
+
+/// The durable store holds the items of the archive, `MaintenanceMode` and its owner item, and the temp store its owner
+/// item alone.
 async fn holds_the_archive(w: &World, more: Vec<Item>) {
     let mut held = stored(&w.parts.durable).await;
     held.remove(MODE).expect("MaintenanceMode");
+    assert_eq!(
+        held.remove(OWNER).expect("the owner item").1,
+        owner_value(BOUNDARY)
+    );
     assert_eq!(held, as_held(&content(w, more)));
-    assert!(stored(&w.parts.temp).await.is_empty());
+    let temp = stored(&w.parts.temp).await;
+    assert_eq!(temp.keys().collect::<Vec<_>>(), [OWNER]);
 }
 
 #[track_caller]
@@ -727,6 +746,98 @@ async fn an_archive_with_items_that_the_store_would_refuse_is_refused_before_the
     assert!(audit.told().is_empty());
 }
 
+// ---- the owner of a store ----
+
+/// A target that looks empty for this boundary and belongs to another one, by its owner item or, for a store of an earlier
+/// release, by its keys.
+///
+/// verifies: REQ-BACKUP-120
+#[tokio::test]
+async fn a_target_of_another_boundary_is_refused_before_the_first_write() {
+    let theirs = [
+        (OWNER, owner_value("prod-example")),
+        ("prod-example/acme/person/p1", sealed()),
+    ];
+    for (key, value) in theirs {
+        for in_temp in [false, true] {
+            let (w, archive, digest) = ready(Vec::new()).await;
+            let store = if in_temp {
+                &w.parts.temp
+            } else {
+                &w.parts.durable
+            };
+            put_raw(store, key, &value).await;
+            let before = w.held().await;
+            let audit = Audit::up().await;
+            let planned = w.plan_of(&archive).await.unwrap_err();
+            assert!(planned.downcast_ref::<Refused>().is_some(), "{planned:?}");
+            let why = words(run(&w, None, &archive, &digest, &audit.sock).await);
+            for part in ["\"prod-example\"", "\"dev\""] {
+                assert!(why.contains(part), "{part} in {why}");
+            }
+            assert_eq!(why, planned.to_string());
+            assert_eq!(w.held().await, before);
+            assert!(audit.told().is_empty());
+        }
+    }
+}
+
+/// A store that store@ has started on, with nothing else in it, is an empty target: the owner item is no item of it, and
+/// the counts of the manifest agree after the restore.
+///
+/// verifies: REQ-BACKUP-120, REQ-BACKUP-121
+#[tokio::test]
+async fn a_target_with_its_own_owner_item_is_empty_and_is_restored_into() {
+    let (w, archive, digest) = ready(Vec::new()).await;
+    put_raw(&w.parts.durable, OWNER, &owner_value(BOUNDARY)).await;
+    put_raw(&w.parts.temp, OWNER, &owner_value(BOUNDARY)).await;
+    assert!(!w.plan_of(&archive).await.unwrap().resume);
+    let audit = Audit::up().await;
+    let report = run(&w, None, &archive, &digest, &audit.sock).await.unwrap();
+    holds_the_archive(&w, Vec::new()).await;
+    for row in &report.kinds {
+        assert_eq!(row.items - row.expired, row.read_back, "{}", row.kind);
+    }
+}
+
+/// The archive of a test installation does not go into a real one, nor the other way round. Both run under the local
+/// name `dev` on their hosts: what tells them apart is the name of the boundary.
+///
+/// verifies: REQ-BACKUP-010, REQ-BACKUP-120
+#[tokio::test]
+async fn an_archive_of_an_installation_of_another_name_is_refused_by_plan_and_apply() {
+    let (test, real) = ("sandbox-example", "prod-example");
+    for (theirs, ours) in [(test, real), (real, test)] {
+        let mut w = World::new();
+        w.boundary = ours;
+        w.parts.durable = MemoryEngine::new().with_allow_restore(true);
+        w.parts
+            .docs
+            .edit("boundary", |v| v["default"]["name"] = ours.into());
+        put_raw(&w.parts.durable, OWNER, &owner_value(ours)).await;
+        put_raw(&w.parts.temp, OWNER, &owner_value(ours)).await;
+        let content = Content {
+            boundary: theirs,
+            ..Content::default()
+        };
+        let archive = content.write(&w.operator, false);
+        let before = w.held().await;
+        let audit = Audit::up().await;
+
+        let planned = w.plan_of(&archive).await.unwrap_err();
+        assert!(planned.downcast_ref::<Refused>().is_some(), "{planned:?}");
+        let digest = "0".repeat(96);
+        let why = words(run(&w, None, &archive, &digest, &audit.sock).await);
+
+        assert_eq!(why, planned.to_string());
+        for name in [theirs, ours] {
+            assert!(why.contains(&format!("\"{name}\"")), "{name} in {why}");
+        }
+        assert_eq!(w.held().await, before);
+        assert!(audit.told().is_empty());
+    }
+}
+
 // ---- a stop and a resume ----
 
 /// The restore is stopped at each of its writes and at its read-back, and then run again with the same plan digest.
@@ -744,7 +855,8 @@ async fn a_restore_that_stopped_at_any_phase_is_finished_by_the_same_command() {
         ..Fault::default()
     };
     let phases = [
-        ("MaintenanceMode", transact(1)),
+        ("the owner item", transact(1)),
+        ("MaintenanceMode", transact(2)),
         ("the wraps", restore(1, false)),
         ("the wraps, written", restore(1, true)),
         ("the values", restore(2, false)),
@@ -757,7 +869,7 @@ async fn a_restore_that_stopped_at_any_phase_is_finished_by_the_same_command() {
                 ..Fault::default()
             },
         ),
-        ("the opening", transact(2)),
+        ("the opening", transact(3)),
     ];
     for (phase, fault) in phases {
         let (w, archive, digest) = ready(Vec::new()).await;
@@ -775,8 +887,13 @@ async fn a_restore_that_stopped_at_any_phase_is_finished_by_the_same_command() {
             "{phase}: {told:?}"
         );
         let stopped = mode(&w).await;
-        if phase == "MaintenanceMode" {
+        if phase == "the owner item" {
             assert!(w.held().await.is_empty());
+        } else if phase == "MaintenanceMode" {
+            // The owner item is written before it: nothing else is.
+            assert!(
+                stopped.is_none() && w.held().await.iter().all(|(k, _, _)| k == OWNER.as_bytes())
+            );
         } else {
             assert_eq!(state(stopped.as_ref()), RESTORING, "{phase}");
         }

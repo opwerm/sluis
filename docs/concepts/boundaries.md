@@ -26,13 +26,13 @@ Each boundary declares a level, and each level includes the ones below it. A ten
 | Level | Adds |
 |---|---|
 | **L0 tenant** | Separation by the store's rules, a grant sealed for the tenant, and the tenant's own five data keys |
-| **L1 keys** | Its own key@ and wrapping key (a KMS key, or a card of its own, such as a second card per board), so its own authority keys, intermediates and issuer. It uses the parent's store@, units and engine |
-| **L2 process** | Its own store@ and its own units, with their own uid or role, on the parent's engine under its own address prefix |
+| **L1 keys** | Its own key@ and wrapping key (a KMS key, or a card of its own, such as a second card per board), so its own authority keys, intermediates and issuer. It uses the parent's store@, units and engine (planned) |
+| **L2 process** | Its own store@ and its own units, with their own uid or role, on the parent's engine under its own address prefix (planned) |
 | **L3 engine** | Its own engine (an rqlite cluster, a DynamoDB table or a PostgreSQL database), bucket and queue |
 | **L4 runtime** | Its own runtime: its own cloud account, cluster or hosts, joined to the others by declared trust |
 
 - **The level follows the need.** A boundary pays only for the level it declares.
-- **L1 boundaries on a shared engine are separated by their own wrapping keys,** not by the engine.
+- **L1 boundaries on a shared engine are to be separated by their own wrapping keys,** not by the engine. L1 and L2 on the parent's engine are planned: today a store serves one boundary.
 - **Two independent checks hold at every level:** the store's rule with a grant sealed for the tenant, and key@'s grant check. A level adds separation under them, never instead of them ([ADR 0007](/decisions/0007-policy-and-sealed-grants/#two-independent-checks)).
 
 ## Tenants

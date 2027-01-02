@@ -29,6 +29,25 @@ func (s *Service) ServeWith(ctx context.Context, cfg rpc.ServerConfig) error {
 	return s.serve(ctx, cfg)
 }
 
+// Signings says how many signings of refreshes run or are kept, how many callers wait for them and how many run with none.
+func (s *Service) Signings() (held, waiting, abandoned int) {
+	g := s.signings
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, e := range g.m {
+		waiting += e.waiters
+	}
+	return len(g.m), waiting, g.abandoned
+}
+
+// SetSigningLimits sets how long a signing may take and how long a kept result stays, before the service is used.
+func (s *Service) SetSigningLimits(took, keep time.Duration) {
+	s.signings.time, s.signings.keep = took, keep
+}
+
+// StopSignings is what Serve does at its end.
+func (s *Service) StopSignings() { s.signings.stop() }
+
 // Handlers is every service of the socket of the contract.
 func (s *Service) Handlers(cfg rpc.ServerConfig) []rpc.Handler { return s.handlers(cfg) }
 

@@ -1787,3 +1787,52 @@ requirements:
       - tools/gen/units/boards_scripts_test.go
     verification:
       - {kind: integration-test, ref: "boards-test.sh: no, older, same-second, unannounced and unreadable records warn with exit 0; a later one does not"}
+  - id: REQ-BACKUP-122
+    area: BACKUP
+    statement: "exporter@ MUST refuse a configuration whose Boundary has another name than the one it serves."
+    rationale: "The name is in the name, the header and the key wrap of every archive."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    actors: [exporter]
+    standards: []
+    features: ["design"]
+    tests:
+      - actors/exporter/tests/backup.rs
+    verification:
+      - {kind: integration-test, ref: "a Boundary document of another name; refused, and no object was written"}
+  - id: REQ-BACKUP-120
+    area: BACKUP
+    statement: "A restore MUST refuse a target whose owner item names another boundary."
+    rationale: "A target that looks empty for one boundary can hold another one."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    actors: [store]
+    standards: []
+    features: ["design"]
+    tests:
+      - actors/store/tests/restore_apply/mod.rs
+    verification:
+      - {kind: integration-test, ref: "plan and apply against a store of another boundary; refused before the first write"}
+  - id: REQ-BACKUP-121
+    area: BACKUP
+    statement: "An archive MUST NOT hold the owner item of a store."
+    rationale: "The item says whose a store is, and the target of a restore gets its own."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    actors: [store]
+    standards: []
+    features: ["design"]
+    tests:
+      - actors/store/tests/owner.rs
+      - actors/store/tests/restore_apply/mod.rs
+    verification:
+      - {kind: integration-test, ref: "the key is outside every boundary and no listing shows it; a restore into a store that has it agrees with the counts of the manifest"}

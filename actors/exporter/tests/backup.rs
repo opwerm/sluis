@@ -26,6 +26,7 @@ use exporter::audit::Auditor;
 use exporter::backup::state::{Dir, Record, State};
 use exporter::backup::{Config, CopyOutcome, Job, Outcome, Timing};
 use exporter::logcopy::Sockets;
+use exporter::run::{Settings, Waiting};
 use log::{Drivers, Log as AuditLogFiles};
 use sluis_backup::pair::{AgreeError, PAIR_METHOD, PairKey, PairRecipient, open_pair};
 use sluis_backup::sluis::{LABELS, backed_up_kinds};
@@ -79,6 +80,8 @@ struct Store {
     steal_at: Mutex<Option<String>>,
     stolen: AtomicBool,
     down: AtomicBool,
+    /// The reads of this config kind are refused.
+    unread: Mutex<Option<&'static str>>,
     /// A renewal of the lease is applied at once and answered a second later.
     slow_renewal: AtomicBool,
 }
@@ -120,6 +123,9 @@ impl StoreService for StoreSvc {
         _: RequestContext,
         r: ServiceRequest<'_, GetRequest>,
     ) -> ServiceResult<GetResponse> {
+        if *self.0.unread.lock().unwrap() == Some(r.address.kind) {
+            return Err(refusal(ErrorCode::Unavailable, "engine", ""));
+        }
         let key = (
             r.address.kind.to_string(),
             r.address.tenant.to_string(),
@@ -146,6 +152,9 @@ impl StoreService for StoreSvc {
             r.page_token.to_string(),
         );
         let config = matches!(kind.as_str(), "backup-plan" | "boundary");
+        if *self.0.unread.lock().unwrap() == Some(kind.as_str()) {
+            return Err(refusal(ErrorCode::Unavailable, "engine", ""));
+        }
         if self.0.down.load(Ordering::SeqCst) && !config {
             return Err(refusal(ErrorCode::Unavailable, "engine", ""));
         }
@@ -625,6 +634,15 @@ fn job_copying(dir: &Path, now: fn() -> SystemTime, copy: Option<Sockets>) -> Jo
     .unwrap()
 }
 
+/// A `Boundary` document of this name.
+fn boundary_named(name: &str) -> Vec<u8> {
+    Boundary {
+        name: name.into(),
+        ..Boundary::default()
+    }
+    .encode_to_vec()
+}
+
 fn plan(interval: Option<i64>, recipients: &[&Pair]) -> Vec<u8> {
     plan_of(interval, recipients.iter().map(|p| p.public()).collect())
 }
@@ -679,12 +697,7 @@ impl World {
         let store = Arc::new(Store::default());
         let blob = Arc::new(Blob::default());
         let spool = Arc::new(FakeSpool::default());
-        store.put(
-            "boundary",
-            "",
-            "default",
-            &Boundary::default().encode_to_vec(),
-        );
+        store.put("boundary", "", "default", &boundary_named("dev"));
         let router = Arc::new(StoreSvc(Arc::clone(&store))).register(Router::new());
         let router = Arc::new(StateSvc(Arc::clone(&store))).register(router);
         let stops = vec![
@@ -1726,22 +1739,30 @@ impl std::io::Write for Log {
     }
 }
 
+/// The log of the process. For the process: a thread's own subscriber misses callsites that another test reached
+/// first. So the lines of every test of this file are in it.
+fn logged() -> &'static Log {
+    static LOG: OnceLock<Log> = OnceLock::new();
+    LOG.get_or_init(|| {
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        tracing::subscriber::set_global_default(subscriber).unwrap();
+        log
+    })
+}
+
 /// Neither a value, nor the name of a tenant or of an item, is in a log line or a fact; the archive holds no value in the
 /// clear.
 ///
 /// verifies: REQ-BACKUP-032
 #[tokio::test]
 async fn nothing_secret_is_logged_or_said() {
-    let log = Log::default();
-    let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::TRACE)
-        .with_ansi(false)
-        .with_writer(move || writer.clone())
-        .finish();
-    // For the process: a thread's own subscriber misses callsites that another test reached first. The lines of the
-    // other tests of this file are held to the same rule.
-    tracing::subscriber::set_global_default(subscriber).unwrap();
+    let log = logged();
 
     let w = World::new().await;
     w.store.put(
@@ -1918,4 +1939,208 @@ async fn a_copy_waits_for_the_lease_and_backs_off() {
     *drivers.faults.refuse.lock().unwrap() = None;
     RETRY_SKEW.fetch_add(3600, Ordering::SeqCst);
     assert_eq!(entries(&job.copy().await), 3);
+}
+
+static UNREAD_SKEW: AtomicU64 = AtomicU64::new(0);
+
+fn unread_skewed() -> SystemTime {
+    frozen(&UNREAD_SKEW)
+}
+
+/// A look that cannot read the config says which document it did not get, and the copy of the audit log and its stale
+/// alarm go on with the plan that was read before.
+///
+/// verifies: REQ-BACKUP-079
+#[tokio::test]
+async fn a_config_that_cannot_be_read_leaves_the_copy_and_its_alarm_on() {
+    let log_of_the_process = logged();
+    let (w, mut log, drivers) = copying(Some(3600)).await;
+    let mut job = job_copying(w.dir.path(), unread_skewed, Some(drivers.sockets.clone()));
+    assert!(matches!(job.tick(false).await, Outcome::Done(_)));
+    assert_eq!(entries(&job.copy().await), 3);
+
+    // Each age is one that no other test reaches, so that its line is this test's.
+    for (kind, document, more, age) in [
+        ("boundary", "Boundary", 5, 12_347),
+        ("backup-plan", "BackupPlan", 6, 23_459),
+    ] {
+        *w.store.unread.lock().unwrap() = Some(kind);
+        log.grow(more);
+        UNREAD_SKEW.fetch_add(age, Ordering::SeqCst);
+        assert_eq!(job.tick(false).await, Outcome::Unavailable);
+        assert_eq!(entries(&job.copy().await), more as u64, "{kind}");
+
+        let said = String::from_utf8(log_of_the_process.0.lock().unwrap().clone()).unwrap();
+        assert!(
+            said.lines().any(|l| l.contains("could not be read")
+                && l.contains(&format!("document=\"{document}\""))),
+            "{document} is not named"
+        );
+        assert!(
+            said.lines()
+                .any(|l| l.contains("audit-log-copy-stale")
+                    && l.contains(&format!("age_seconds={age}"))),
+            "no stale alarm after {kind}"
+        );
+    }
+}
+
+/// verifies: REQ-BACKUP-122
+#[tokio::test]
+async fn a_boundary_of_another_name_makes_no_archive() {
+    let w = World::new().await;
+    w.store
+        .put("boundary", "", "default", &boundary_named("prod-example"));
+    let mut job = w.job();
+    assert_eq!(job.tick(true).await, Outcome::Unavailable);
+    assert!(w.blob.objects().is_empty(), "no object was written");
+    assert!(w.spool.of("backup.completed").is_empty());
+    assert_eq!(job.copy().await, CopyOutcome::Off);
+}
+
+/// verifies: REQ-BACKUP-122
+#[tokio::test]
+async fn exporter_does_not_start_on_a_boundary_of_another_name() {
+    let w = World::new().await;
+    w.store
+        .put("boundary", "", "default", &boundary_named("prod-example"));
+    let dir = w.dir.path();
+    let settings = Settings {
+        boundary: "dev".into(),
+        sockets: exporter::config::Sockets {
+            store: dir.join("store.sock"),
+            audit: dir.join("emit.sock"),
+            drivers: dir.to_path_buf(),
+        },
+        destinations: None,
+        reconcile: Duration::from_secs(60),
+        state_dir: Some(w.state_dir()),
+        waiting: Waiting::default(),
+    };
+    let refused = exporter::run::serve(settings, tokio::time::sleep(Duration::from_secs(10)))
+        .await
+        .expect_err("exporter@ must not serve under another name")
+        .to_string();
+    for part in ["\"prod-example\"", "\"dev\"", "--boundary"] {
+        assert!(refused.contains(part), "{part} in {refused}");
+    }
+    assert!(w.blob.objects().is_empty());
+}
+
+// ---------------------------------------------------------------- the wait for store@ at the start
+
+/// `serve` of the world over a store@ that is not there yet, with the socket it will come up on.
+fn serve_before_store(
+    w: &World,
+    socket: &str,
+) -> (tokio::task::JoinHandle<()>, oneshot::Sender<()>) {
+    let dir = w.dir.path();
+    let settings = Settings {
+        boundary: "dev".into(),
+        sockets: exporter::config::Sockets {
+            store: dir.join(socket),
+            audit: dir.join("emit.sock"),
+            drivers: dir.to_path_buf(),
+        },
+        destinations: None,
+        reconcile: Duration::from_secs(60),
+        state_dir: Some(w.state_dir()),
+        waiting: Waiting {
+            alert_after: Duration::from_millis(100),
+            again: Duration::from_millis(100),
+        },
+    };
+    let (stop, stopped) = oneshot::channel::<()>();
+    let served = tokio::spawn(async move {
+        exporter::run::serve(settings, async move {
+            let _ = stopped.await;
+        })
+        .await
+        .unwrap();
+    });
+    (served, stop)
+}
+
+/// store@ of the world, on `socket`.
+fn store_comes_up(w: &World, socket: &str) -> oneshot::Sender<()> {
+    let router = Arc::new(StoreSvc(Arc::clone(&w.store))).register(Router::new());
+    let router = Arc::new(StateSvc(Arc::clone(&w.store))).register(router);
+    serve(&w.dir.path().join(socket), "store", router)
+}
+
+/// Until the errors of the wait on `socket` of this world are at least `count`, each with a reason. The log is the
+/// process's, and other tests wait too: a line of theirs does not count.
+async fn waiting_said(log: &Log, w: &World, socket: &str, count: usize) {
+    let socket = format!("socket={}", w.dir.path().join(socket).display());
+    for _ in 0..1500 {
+        let said = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        let errors = said
+            .lines()
+            .filter(|l| {
+                l.contains("ERROR")
+                    && l.contains("exporter-waiting")
+                    && l.contains("why=")
+                    && l.contains(&socket)
+            })
+            .count();
+        if errors >= count {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the wait was not said {count} times");
+}
+
+async fn archived(w: &World) {
+    for _ in 0..1500 {
+        if !w.blob.objects().is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("no archive");
+}
+
+/// A wait that goes on is an error with a reason, said again, and what was due is done once store@ is there.
+///
+/// verifies: REQ-BACKUP-122
+#[tokio::test]
+async fn exporter_says_that_it_waits_for_the_store_and_goes_on_when_it_comes() {
+    let log = logged();
+    let w = World::new().await;
+    let (served, stop) = serve_before_store(&w, "late.sock");
+    waiting_said(log, &w, "late.sock", 2).await;
+    assert!(w.blob.objects().is_empty());
+    let _up = store_comes_up(&w, "late.sock");
+    archived(&w).await;
+    let _ = stop.send(());
+    served.await.unwrap();
+}
+
+/// A run that is asked for during the wait is made after it.
+///
+/// verifies: REQ-BACKUP-122
+#[tokio::test]
+async fn a_run_asked_for_while_exporter_waits_is_made() {
+    let log = logged();
+    let w = World::new().await;
+    // No interval: nothing but the signal asks for a run.
+    w.store.put(
+        "backup-plan",
+        "",
+        "default",
+        &plan(None, &[&w.restore, &w.recovery]),
+    );
+    let (served, stop) = serve_before_store(&w, "asked.sock");
+    // Once the wait is said, exporter@ listens for the signal.
+    waiting_said(log, &w, "asked.sock", 1).await;
+    let sent = std::process::Command::new("kill")
+        .args(["-USR1", &std::process::id().to_string()])
+        .status()
+        .unwrap();
+    assert!(sent.success());
+    let _up = store_comes_up(&w, "asked.sock");
+    archived(&w).await;
+    let _ = stop.send(());
+    served.await.unwrap();
 }

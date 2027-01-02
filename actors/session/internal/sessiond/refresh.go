@@ -33,7 +33,8 @@ import (
 //
 // A person's session and an agent session are refreshed by this one function. What differs between them is a refreshClass
 // (refresh_class.go), and nothing here asks for the class in another way. What a refresh gives is decided before the write
-// that rotates: a refusal that does not end the chain leaves the presented token as good as it was.
+// that rotates, and the tokens are signed before it too: a refusal that does not end the chain, a failed signature and a
+// caller that has gone leave the presented token as good as it was.
 func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequest) (*connect.Response[typev2alpha1.HttpReply], error) {
 	tc, done, err := s.tokenContextFor(ctx, r, actionRefresh, true)
 	if done != nil || err != nil {
@@ -191,47 +192,89 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 		return done, err
 	}
 
-	// Before the token is rotated: a refusal here leaves it good for the same request a moment later.
-	if !isAgent(tc.client) && !s.admitSigning(fromOutside(ctx), tc.client, terms.scope) {
+	// A retry writes nothing: the class may refuse it before anything is signed.
+	if replay {
+		switch err := class.standsForRetry(ctx, tc, sid); {
+		case errors.Is(err, errSessionGone):
+			return s.refuse(ctx, tc, person, &v, reasonRefresh, errInvalidGrant()), nil
+		case err != nil:
+			return nil, err
+		}
+	}
+
+	// The tokens are signed before the rotation is written: a signature can take long, and a caller that gives up while it
+	// waits has then spent nothing (REQ-SESS-077). They leave only after the write, or for a retry after one more read.
+	// Refreshes that overlap and would get the same tokens share the signing (refresh_share.go).
+	in := mintInput{
+		person: chain.GetSubject(), sid: sid, scope: terms.scope, assure: assure,
+		groups: groupsOf(v.grantNames, tc.client), chainEnd: ends, refresh: sid + "." + next, resource: terms.resource, held: v.grantNames,
+	}
+	key, err := signingKey(tc, isAgent(tc.client), in)
+	if err != nil {
+		return nil, err
+	}
+	var admit func() bool
+	if !isAgent(tc.client) {
+		// Before the token is rotated: a refusal here leaves it good for the same request a moment later. A caller that
+		// joins a signing takes nothing from the bound.
+		admit = func() bool { return s.admitSigning(fromOutside(ctx), tc.client, terms.scope) }
+	}
+	// The signing may outlive this request, so it has a copy of what it reads of it.
+	own := *tc
+	signed, err := s.signings.share(ctx, key, admit, func(ctx context.Context) (signedTokens, error) {
+		out, err := class.issue(ctx, &own, in)
+		return signedTokens{response: out, expiresAt: own.now.Unix() + out.ExpiresIn}, err
+	})
+	switch {
+	case errors.Is(err, errNotAdmitted):
 		return s.refuse(ctx, tc, person, &v, reasonSigningRate, errSigningRate()), nil
+	case errors.Is(err, errSessionOver):
+		return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil
+	case err != nil:
+		return nil, err
 	}
 
 	if !replay {
 		// The chain does not grow: the hash and the generation move on, and nothing is kept of the token that was replaced.
 		rotated := proto.Clone(chain).(*sessionv2alpha1.SessionChain)
-		rotated.Generation, rotated.RefreshHash, rotated.RefreshedAt = chain.GetGeneration()+1, secretHash(next), timestamppb.New(tc.now)
-		// The chain keeps its absolute end: every write passes what is left of it as the lifetime, so a rotation never
-		// extends the session (0018: "an absolute limit from the start of the session, never reset by use").
+		rotated.Generation, rotated.RefreshHash = chain.GetGeneration()+1, secretHash(next)
 		// The index goes with every write: store@ keeps none from the one before.
 		ix, err := s.chainIndex(ctx, rotated.GetSubject())
 		if err != nil {
 			return nil, unavailable("key", err)
 		}
-		_, err = s.chains.Update(ctx, tc.tenant, sid, rotated, it.Version, store.WithGrant(v.grant), store.WithTTL(ends.Sub(tc.now)), store.WithIndex(indexBySubject, ix))
+		// The clock is read again: the signing took time, and the window of the replaced token counts from the rotation.
+		now := s.now()
+		if !now.Before(ends) {
+			if err := s.deleteChain(ctx, tc, sid, v.grant, reasonExpired); err != nil {
+				return nil, err
+			}
+			return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil
+		}
+		rotated.RefreshedAt = timestamppb.New(now)
+		// The chain keeps its absolute end: every write passes what is left of it as the lifetime, so a rotation never
+		// extends the session (0018: "an absolute limit from the start of the session, never reset by use").
+		_, err = s.chains.Update(ctx, tc.tenant, sid, rotated, it.Version, store.WithGrant(v.grant), store.WithTTL(ends.Sub(now)), store.WithIndex(indexBySubject, ix))
 		switch {
 		case errors.Is(err, store.ErrVersion) || errors.Is(err, store.ErrNotFound):
 			// Another request moved the chain first. If it was this token's twin, this one is answered as the twin was.
-			c, res, rerr := s.afterLostRace(ctx, tc, sid, next, person, &v)
+			res, rerr := s.afterLostRace(ctx, tc, sid, next, person, &v)
 			if res != nil || rerr != nil {
 				return res, rerr
 			}
-			chain, replay = c, true
+			replay = true
 		case err != nil:
 			return nil, unavailable("store", err)
 		}
 	}
-
-	out, err := class.issue(ctx, tc, mintInput{
-		person: chain.GetSubject(), sid: sid, scope: terms.scope, assure: assure,
-		groups: groupsOf(v.grantNames, tc.client), chainEnd: ends, refresh: sid + "." + next, resource: terms.resource, held: v.grantNames,
-	}, replay)
-	switch {
-	case errors.Is(err, errSessionOver):
-		return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil
-	case errors.Is(err, errSessionGone):
-		return s.refuse(ctx, tc, person, &v, reasonRefresh, errInvalidGrant()), nil
-	case err != nil:
-		return nil, err
+	if replay {
+		// A replay writes nothing, so no conditional write says that the session was ended while the tokens were signed.
+		switch _, err := s.chains.Get(ctx, tc.tenant, sid); {
+		case errors.Is(err, store.ErrNotFound):
+			return s.refuse(ctx, tc, person, &v, reasonRefresh, errInvalidGrant()), nil
+		case err != nil:
+			return nil, unavailable("store", err)
+		}
 	}
 	record := refreshFacts(sid, replay)
 	maps.Copy(record, terms.names)
@@ -242,6 +285,9 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 	}); aerr != nil {
 		return nil, aerr
 	}
+	// The tokens may have been signed for another of the overlapping requests, and a moment ago.
+	out := signed.response
+	out.ExpiresIn = max(0, signed.expiresAt-s.now().Unix())
 	return tokenOK(out)
 }
 

@@ -703,9 +703,12 @@ It refuses, with exit 3:
 - a prepared document that does not have the expected SHA-384, is not of the form `restore-input/3` (a document of an older release is made again with `prepare`), names a key that is not a pair, is of another archive or boundary, or does more than the board takes (above);
 - a `--without-recipient` that names the backup recovery key, a pair that the target's KeyPlan lists, or one that no data key wrap of the archive is for or by;
 - a target in which a restore of this plan has finished;
+- a target store that belongs to another boundary or, with no owner item, holds keys of one;
 - a target whose config does not load, data keys that no node of the target's KeyPlan can open (the recovery key of the BackupPlan does not count, and neither does an older wrap), and KV items of a store that no KvStore document declares;
 - a target that is not empty: its durable or temp store holds an item. An item past its expiry is absent to the store port and does not count; `apply` would be told that its key is taken;
 - an archive with an item that the store would not take, by kind: a value or an index that is not of the kind, or a version above 2^62. This is checked last, so this refusal says that the archive passed every check before it.
+
+`store check` gives the same refusal of the stores before a restart. A warning of it that a store was not checked is not a yes.
 
 A target that is `restoring` under the same plan digest is reported as a resume, and under another digest is refused. Exit 1 is a driver or a source that did not answer, exit 2 a flag or a file that cannot be used.
 

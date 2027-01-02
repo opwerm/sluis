@@ -293,7 +293,7 @@ func newServer(cfg Config, st storev2alpha1connect.StoreServiceClient, driver ke
 	srv := &Server{cfg: cfg, now: now, clock: clock, st: st, revocations: rev, ring: ring, driver: driver, release: release, wraps: ws, certs: certs, pinReqs: reqs, pinRels: rels,
 		adminAllow: rootOnly, allows: registry.KeyAllows,
 		plan:     &configKind[*configv2alpha1.KeyPlan]{kind: keyPlanKind, label: "KeyPlan", op: "keyplan", reason: reasonKeyPlan, file: planFile, decode: decodeKeyPlan},
-		boundary: &configKind[*configv2alpha1.Boundary]{kind: boundaryKind, label: "Boundary", op: "boundary", reason: reasonBoundary, file: boundaryFile, decode: decodeBoundary},
+		boundary: &configKind[*configv2alpha1.Boundary]{kind: boundaryKind, label: "Boundary", op: "boundary", reason: reasonBoundary, file: boundaryFile, decode: decodeBoundaryOf(cfg.Boundary)},
 		limits:   newLimiters(now)}
 	srv.refusals.Store(srv.newRefusalLimiters())
 	withTestCallers(srv)

@@ -185,10 +185,12 @@ Before anything is sent, the job recomputes from the source's tiles the root at 
 
 `already_exists` can hide another object under one name. That cannot happen while `log-copy.json` is there, because what was sent is part of the tree that is checked. After the file is lost it can, if the log was restored or replaced meanwhile. The job then raises `audit-log-copy-unverified` when it finds objects at the destination: verify the copy.
 
-The job logs these alerts:
+exporter@ logs these alerts, for the copy and for its start and backup:
 
 | Alert | Meaning | What to do |
 |---|---|---|
+| `exporter-waiting` | exporter@ has not read the `Boundary` from store@ since it started, 5 minutes or more ago: it publishes, backs up and copies nothing. Repeated every 15 minutes, with the reason of the last attempt | Look why store@ does not answer exporter@ |
+| `backup-boundary` | The `Boundary` was renamed while exporter@ runs: no backup and no copy | Correct the name in the `Boundary` |
 | `audit-log-copy-stale` | The last complete copy is older than two intervals | Look for the failure before it |
 | `audit-log-copy-failed` | A copy did not finish; it is tried again, later after each failure | `destination_refused` and `destination_unavailable` are the destination's; `source_unavailable` and `source_broken` are the log's |
 | `audit-log-copy-diverged` | The source is not the log that was copied, grown | Keep both. Find out why the log changed. To copy the new log, give the copy an empty destination and remove `log-copy.json` |

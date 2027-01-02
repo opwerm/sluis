@@ -283,11 +283,12 @@ fn serve_refuses_to_start_when_a_driver_does_not_come_up() {
     assert!(!sock.exists(), "nothing was served");
 }
 
-/// Drivers that take a connection and answer nothing: whether a restore is half done cannot be told, so nothing is served.
+/// Drivers that take a connection and answer nothing: neither whose the stores are nor whether a restore is half done can
+/// be told, so nothing is served.
 ///
-/// verifies: REQ-DATA-051
+/// verifies: REQ-DATA-051, REQ-DATA-135
 #[test]
-fn serve_refuses_to_start_when_maintenance_mode_cannot_be_read() {
+fn serve_refuses_to_start_when_a_store_answers_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let mut text = LOCAL.replace("start_timeout: 30s", "start_timeout: 1s");
     let mut _listeners = Vec::new();
@@ -314,7 +315,7 @@ fn serve_refuses_to_start_when_maintenance_mode_cannot_be_read() {
     ]);
     let err = stderr(&o);
     assert_eq!(o.status.code(), Some(3), "{err}");
-    assert!(err.contains("maintenance mode cannot be read"), "{err}");
+    assert!(err.contains("the owner of a store cannot be read"), "{err}");
     assert!(!sock.exists(), "nothing was served");
 }
 

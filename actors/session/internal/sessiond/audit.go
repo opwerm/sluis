@@ -153,6 +153,7 @@ const (
 	reasonDeviceOff       = "device_off"              // the client is not set to the device authorization grant
 	reasonSignedOut       = "signed_out"              // the browser session the sign-in was made under has ended
 	reasonDeviceDenied    = "device_denied"           // a person denied the device authorization
+	reasonConcurrentPoll  = "concurrent_poll"         // another poll of the device redeemed its code while this one signed
 	reasonResource        = "resource"                // not one declared resource, or not the one of the sign-in (invalid_target)
 	reasonResourceDenied  = "resource_denied"         // policy denied the person the resource client or the resource
 	reasonSessionClass    = "session_class"           // the client's sessions are not a person's own: an agent client
@@ -183,7 +184,7 @@ var reasons = []string{
 	reasonDenied, reasonHeld, reasonCode, reasonReuse, reasonRefresh, reasonExpired, reasonStepUp, reasonScope,
 	reasonClientSecret, reasonNonce, reasonClientAuth, reasonClientMethods, reasonAssertion, reasonAssertionReplay, reasonHint, reasonPin, reasonTokenType, reasonRevoked,
 	reasonPasskeysOff, reasonNoPerson, reasonPasskey, reasonPasskeyUnknown, reasonPasskeyClone, reasonPasskeyFits, reasonUpstreamRecheck,
-	reasonDeviceOff, reasonDeviceDenied, reasonSignedOut, reasonDeclined, reasonIncomplete, reasonLogoutRefused, reasonLogoutExhausted,
+	reasonDeviceOff, reasonDeviceDenied, reasonConcurrentPoll, reasonSignedOut, reasonDeclined, reasonIncomplete, reasonLogoutRefused, reasonLogoutExhausted,
 	reasonResource, reasonResourceDenied, reasonSessionClass, reasonSelf, reasonChanged, reasonConsentRevoked, reasonLeavers, reasonSessionCap,
 	reasonConfirmation, reasonSigningRate,
 }
