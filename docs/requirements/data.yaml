@@ -2005,3 +2005,52 @@ requirements:
     issues: [1833]
     verification:
       - {kind: integration-test, ref: "two transactions that take sequence numbers 1 and 2 commit in the order 2, 1: a tail that has read 2 does not deliver 2 before 1, and none is lost after a restart from the resume point"}
+  - id: REQ-DATA-135
+    area: DATA
+    statement: "store@ MUST refuse to start on a store whose owner item names another boundary."
+    rationale: "Two boundaries in one store would be backed up, restored and deleted apart without knowing of each other."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    actors: [store]
+    standards: []
+    features: ["design"]
+    tests:
+      - actors/store/tests/owner.rs
+      - actors/store/tests/cli.rs
+    verification:
+      - {kind: integration-test, ref: "two boundaries on one rqlite, one after the other and at the same moment; one is served, the other refused, for the durable and for the temp store"}
+  - id: REQ-DATA-136
+    area: DATA
+    statement: "store@ MUST create the owner item in the durable and the temp store before its first other write."
+    rationale: "A store that has items and no owner could be taken by a second boundary."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    actors: [store]
+    standards: []
+    features: ["design"]
+    tests:
+      - actors/store/tests/owner.rs
+    verification:
+      - {kind: integration-test, ref: "the write is the owner item, with the condition absent and no expiry, before the start goes on"}
+  - id: REQ-DATA-137
+    area: DATA
+    statement: "store@ MUST refuse a store that has no owner item and holds a key outside its own boundary."
+    rationale: "A store of an earlier release has no owner item, so its keys have to say whose it is."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    actors: [store]
+    standards: []
+    features: ["design"]
+    tests:
+      - actors/store/tests/owner.rs
+    verification:
+      - {kind: integration-test, ref: "a foreign key that sorts before, and one that sorts after, the keys of the boundary; each refused, and no owner item is written"}

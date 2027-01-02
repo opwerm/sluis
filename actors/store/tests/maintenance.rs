@@ -4,11 +4,14 @@
 
 mod common;
 
+use std::cell::RefCell;
+
 use buffa::Message as _;
 use common::*;
 use connectrpc::error::ErrorCode;
 use sluis_proto::sluis::store::v2alpha1::{MaintenanceMode, MaintenanceState, Verb as WriteVerb};
 use sluis_registry::{Class, Scope};
+use store::run::closed_as_read;
 
 const ITEM: &str = "dev/-/maintenance-mode/default";
 const VERBS: [WriteVerb; 4] = [
@@ -170,4 +173,42 @@ async fn a_driver_that_does_not_answer_is_not_an_absent_item() {
             .await
             .is_err()
     );
+}
+
+/// A restore that begins while store@ starts: what was built open is not served, and what is served is built closed. An
+/// item that cannot be read stops the start, at either read.
+///
+/// verifies: REQ-DATA-051
+#[tokio::test]
+async fn a_restore_that_begins_during_the_start_closes_what_is_served() {
+    // The answers of the reads in order, and what is built: closed or not.
+    async fn start(reads: &[Option<bool>]) -> (Option<bool>, Vec<bool>) {
+        let reads = RefCell::new(reads.iter());
+        let built = RefCell::new(Vec::new());
+        let served = closed_as_read(
+            async || {
+                let read = *reads.borrow_mut().next().expect("no further read");
+                read.ok_or_else(|| anyhow::anyhow!("unread"))
+            },
+            async |closed| {
+                built.borrow_mut().push(closed);
+                Ok(closed)
+            },
+        )
+        .await
+        .ok();
+        (served, built.into_inner())
+    }
+    assert_eq!(
+        start(&[Some(false), Some(false)]).await,
+        (Some(false), vec![false])
+    );
+    assert_eq!(
+        start(&[Some(false), Some(true)]).await,
+        (Some(true), vec![false, true])
+    );
+    // Closed stays closed until the next start, whatever a later read would say.
+    assert_eq!(start(&[Some(true)]).await, (Some(true), vec![true]));
+    assert_eq!(start(&[None]).await, (None, vec![]));
+    assert_eq!(start(&[Some(false), None]).await, (None, vec![false]));
 }

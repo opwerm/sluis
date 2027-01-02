@@ -40,7 +40,7 @@ use sluis_proto::sluis::store::v2alpha1::{MaintenanceMode, MaintenanceState};
 
 use super::plan::{self, Plan, Request, Withdrawals, by_kind};
 use super::target::{self, Target};
-use crate::{maintenance, messages};
+use crate::{maintenance, messages, owner};
 
 /// The most items of one batch: the state block's bound.
 pub const BATCH_ITEMS: usize = 64;
@@ -116,7 +116,8 @@ fn finding(reason: &'static str, what: impl std::fmt::Display) -> Stop {
     Stop {
         reason,
         error: Refused(format!(
-            "{what}; the store stays in maintenance: wipe the target and restore again"
+            "{what}; the store stays in maintenance: first check that this is the right target, then wipe it and \
+             restore again"
         ))
         .into(),
     }
@@ -234,7 +235,9 @@ async fn mode_of(target: &Target, plan: &Plan) -> anyhow::Result<(MaintenanceMod
             })
             .ok_or_else(|| {
                 Refused(
-                    "MaintenanceMode is not the item of a restore of this plan with its mark: wipe the target".into(),
+                    "MaintenanceMode is not the item of a restore of this plan with its mark: first check that this is the \
+                     right target, then wipe it"
+                        .into(),
                 )
             })?;
         return Ok((mode, version));
@@ -380,6 +383,24 @@ impl Run<'_> {
         mode: MaintenanceMode,
         version: u64,
     ) -> Result<Vec<Row>, Stop> {
+        // Before any other write: each store says whose it is. The plan has looked; another boundary that has taken a
+        // store since then stops the restore here.
+        let target = self.target;
+        match owner::take(&target.durable, &target.temp, &target.boundary).await {
+            Ok(()) => {}
+            Err(owner::Fault::Refused(why)) => {
+                return Err(Stop {
+                    reason: "engine",
+                    error: Refused(why).into(),
+                });
+            }
+            Err(owner::Fault::Unanswered(why)) => {
+                return Err(Stop {
+                    reason: "engine",
+                    error: anyhow!("{why}: run the same command again to go on"),
+                });
+            }
+        }
         // Before any restored item: the mode survives a crash and keeps a half-restored store closed.
         let version = if version == 0 {
             self.write_mode(&mode, Verb::CREATE, 0).await?;

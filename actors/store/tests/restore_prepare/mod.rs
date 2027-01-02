@@ -571,7 +571,10 @@ async fn prepare_refuses_a_wrong_key_digest_boundary_or_archive() {
 
     // The same archive in the folder of another boundary.
     lost.w.put_archive("stage", &archive);
-    refused(&lost.w.recovery, "stage", &digest);
+    let why = refused(&lost.w.recovery, "stage", &digest);
+    for name in [BOUNDARY, "stage"] {
+        assert!(why.contains(&format!("\"{name}\"")), "{name} in {why}");
+    }
 }
 
 /// A key that opens the archive and not one of its data keys: nothing is made for a part of the keys.

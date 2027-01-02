@@ -20,7 +20,7 @@ use std::fmt::Write as _;
 use std::io::Read as _;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anyhow::anyhow;
+use anyhow::{anyhow, bail};
 use aws_lc_rs::digest::{SHA384, digest};
 use buffa::Message as _;
 use buffa_types::google::protobuf::Timestamp;
@@ -41,7 +41,7 @@ use super::prepared::{
 };
 use super::source::ArchiveSource;
 use super::target::{self, Target};
-use crate::{maintenance, messages};
+use crate::{maintenance, messages, owner};
 
 /// The name of the form that the plan digest covers.
 const FORMAT: &str = "restore-plan/4";
@@ -635,9 +635,11 @@ pub(super) async fn read(
         ));
     }
     if manifest.boundary != boundary {
-        return Err(refused(
-            "the archive is of another boundary than the target",
-        ));
+        return Err(refused(format!(
+            "the archive is of another boundary than the target: it is of \"{of}\" and the target is \"{boundary}\"; \
+             restore it into a store of \"{of}\", or give an archive of \"{boundary}\"",
+            of = manifest.boundary.escape_debug(),
+        )));
     }
     if manifest.schema_version != SCHEMA_VERSION {
         return Err(refused(format!(
@@ -933,6 +935,12 @@ fn plan_digest(
 
 /// Whether the target is in a restore of the plan `digest`; false when it is empty. Anything else is refused.
 async fn check_target(target: &Target, digest: &str) -> anyhow::Result<bool> {
+    // Whose the stores are: the look at what this boundary holds would not see another one's items. It writes nothing.
+    match owner::inspect(&target.durable, &target.temp, &target.boundary).await {
+        Ok(()) => {}
+        Err(owner::Fault::Refused(why)) => return Err(refused(why)),
+        Err(owner::Fault::Unanswered(why)) => bail!("{why}"),
+    }
     let item = maintenance::item(&target.durable, &target.boundary)
         .await
         .map_err(|why| anyhow!("the durable store did not give MaintenanceMode ({why})"))?;
@@ -943,7 +951,8 @@ async fn check_target(target: &Target, digest: &str) -> anyhow::Result<bool> {
         return match state {
             Some(MaintenanceState::MAINTENANCE_STATE_RESTORING) if same => Ok(true),
             Some(MaintenanceState::MAINTENANCE_STATE_RESTORING) => Err(refused(
-                "the target is in a restore of another plan: wipe it, or give the archive and the config of that plan",
+                "the target is in a restore of another plan: first check that this is the right target; then give the \
+                 archive and the config of that plan, or wipe it",
             )),
             Some(MaintenanceState::MAINTENANCE_STATE_OPEN) if same => Err(refused(
                 "the restore of this plan has finished and the store is open: there is nothing to restore; start store@",

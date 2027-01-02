@@ -199,9 +199,11 @@ fn read_archive(request: &Request<'_>, kinds: &[&str]) -> anyhow::Result<Archive
         ));
     }
     if manifest.boundary != boundary {
-        return Err(refused(
-            "the archive is of another boundary than --boundary",
-        ));
+        return Err(refused(format!(
+            "the archive is of another boundary than --boundary: it is of \"{of}\" and --boundary is \"{boundary}\"; \
+             give --boundary \"{of}\", or an archive of \"{boundary}\"",
+            of = manifest.boundary.escape_debug(),
+        )));
     }
     if manifest.schema_version != SCHEMA_VERSION {
         return Err(refused(format!(

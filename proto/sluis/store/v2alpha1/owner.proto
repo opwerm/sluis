@@ -1,0 +1,12 @@
+// The item that says whose a store is.
+syntax = "proto3";
+
+package sluis.store.v2alpha1;
+
+// StoreOwner is the value of the owner item of the durable and of the temp store: the key `_sluis/owner`, which no boundary
+// owns, so that it is an item of no kind, in no listing and in no archive. store@ and `store restore apply` create it before
+// any other write, only if it is absent; it is never changed and has no expiry. store@ and the restore refuse a store whose
+// item names another boundary.
+message StoreOwner {
+  string boundary = 1;  // the boundary's name
+}

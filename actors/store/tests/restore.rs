@@ -296,6 +296,8 @@ fn sha384(bytes: &[u8]) -> String {
 
 /// A target of the local installation whose `KeyPlan` lists a node's pair and the recovery pair of its `BackupPlan`.
 struct World {
+    /// The name of the installation that is restored into.
+    boundary: &'static str,
     parts: Parts,
     node: Key,
     recovery: Key,
@@ -308,6 +310,7 @@ impl World {
     fn new() -> Self {
         let (parts, node, recovery) = (Parts::new(), Key::new(), Key::new());
         let w = World {
+            boundary: BOUNDARY,
             parts,
             node,
             recovery,
@@ -357,7 +360,7 @@ impl World {
         let durable = atoom_socket::in_process(p.durable.clone().router());
         let temp = atoom_socket::in_process(p.temp.clone().router());
         let config = target::load(
-            BOUNDARY,
+            self.boundary,
             Binding::new(durable.clone()).allow_lossy_for_durable(),
             Binding::new(temp.clone()),
             source,
@@ -366,7 +369,7 @@ impl World {
         .await
         .unwrap();
         Target {
-            boundary: BOUNDARY.to_owned(),
+            boundary: self.boundary.to_owned(),
             durable,
             temp,
             config,
@@ -400,7 +403,7 @@ impl World {
         expect: &str,
         now: u64,
     ) -> anyhow::Result<Plan> {
-        self.put_archive(BOUNDARY, archive);
+        self.put_archive(self.boundary, archive);
         let folder = Folder::new(PathBuf::from(self.folder.path()));
         plan(
             target,
