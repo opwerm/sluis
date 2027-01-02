@@ -1,14 +1,14 @@
 ---
 title: Packages and distribution
 description: "How a sluis release is built, versioned and served: platforms, packages split by holder and module, and the apt and dnf repositories, zips, images and charts."
-status: target
+status: partial
 sidebar:
   order: 0
 ---
 
-A sluis release is one version of the whole repository, published as archives, packages, Lambda zips, images and a chart, with checksums and SBOMs. Today a release publishes archives, checksums and SBOMs on GitHub Releases and images on GHCR. Packages are built and tested but no release has published them; the distribution site, the Lambda zips and the chart are not built. The design is [0013](/decisions/0013-release-train-packaging-and-distribution/). How to check what you downloaded is [Release signing](/distribution/release-signing/).
+A sluis release is one version of the whole repository, published as archives, packages, Lambda zips, images and a chart, with checksums and SBOMs. Since 0.1.0-alpha.2 a release publishes archives, `.deb` and `.rpm` packages, checksums and SBOMs on GitHub Releases and images on GHCR. The distribution site, the Lambda zips and the chart are planned. The design is [0013](/decisions/0013-release-train-packaging-and-distribution/). How to check what you downloaded is [Release signing](/distribution/release-signing/).
 
-sluis packages its own executables only: the actors, the command-line tool, the node agent and the console's single-page app. The drivers are [atoom's](https://github.com/opwerm/atoom/blob/master/docs/packages.md), and so are the audit pieces' packages ([audit 0016](https://github.com/truvity/audit/blob/master/docs/decisions/0016-distribution-and-the-lambda-shape.md)).
+sluis packages its own executables: the actors, the small programs around the drivers, the command-line tool, the node agent and the console's single-page app. The packages of the audit pieces are audit's ([audit 0016](https://github.com/truvity/audit/blob/master/docs/decisions/0016-distribution-and-the-lambda-shape.md)).
 
 ## At a glance
 

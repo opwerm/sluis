@@ -92,3 +92,63 @@ upstreams:
       ceiling: urn:example:acr:2
       max_age: 12h
 ```
+
+## Register sluis at the provider
+
+At every provider, sluis is a confidential client with one redirect address: your sluis issuer address followed by `/callback`, here `https://sluis.example.com/callback`. Register that address, copy the client id into the `Upstream` and put the client secret in the secret source. The provider must compare the address exactly, so the scheme, the host, the port and the path all match.
+
+The steps in the providers' consoles were written from their documentation, read on 31 December 2026. They have not been followed click by click, and a console changes.
+
+### Google
+
+**You need:** a Google account and a project in the Google Cloud console. Google Workspace has [a page of its own](/integrations/google-workspace/).
+
+1. In the Google Cloud console, choose a project, or [make one](https://developers.google.com/workspace/guides/create-project).
+2. Open **Google Auth platform** > **Branding** ([Google's page](https://developers.google.com/workspace/guides/configure-oauth-consent)). A new project says that it is not configured yet: choose **Get started**. The wizard asks for an app name, a support address, the audience and a contact address. Choose **Internal** if you have a Google Workspace or Cloud organisation and want its accounts alone, and **External** otherwise.
+3. Under **Clients**, choose **Create client**, with **Application type** `Web application`.
+4. Under **Authorized redirect URIs**, add the redirect address and choose **Create**.
+5. Copy the client ID and the client secret at once: Google [shows the full secret only once](https://support.google.com/cloud/answer/15549257).
+
+The issuer is `https://accounts.google.com`. A changed redirect address [may take from 5 minutes to a few hours](https://support.google.com/cloud/answer/15549257) to take effect. For the name, e-mail and profile scopes, [users need no entry in the list of test users](https://support.google.com/cloud/answer/15549945).
+
+| You see | Cause |
+|---|---|
+| `redirect_uri_mismatch` | The address at Google differs from the one sluis sends |
+| `org_internal` | The audience is **Internal** and the account is not in that organisation |
+| `invalid_client` | The client id or the secret is wrong |
+
+### Microsoft Entra ID
+
+**You need:** an account in an Entra tenant that may register applications (the role Application Developer or higher).
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), open **Entra ID** > **App registrations** > **New registration**.
+2. Give it any name. For **Supported account types** choose **Single tenant only**. Add the redirect address for the platform **Web** and choose **Register**.
+3. On **Overview**, copy **Application (client) ID** and **Directory (tenant) ID**.
+4. Open **Certificates & secrets** > **Client secrets** > **New client secret**, add a description, choose an expiry and choose **Add**.
+5. Copy the **Value** of the secret, not the secret ID. It is [never shown again](https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials).
+
+The issuer is `https://login.microsoftonline.com/<tenant-id>/v2.0`, with your tenant's ID and never `common`. Set `subject_claim: oid`. Your tenant may require an administrator to consent.
+
+| You see | Cause |
+|---|---|
+| `AADSTS50011` | The redirect address differs from the one sluis sends |
+| `AADSTS50194` | A single-tenant application was asked through `common` |
+| `AADSTS7000215` | The secret is wrong, often the secret ID in place of its value |
+
+Microsoft keeps the [list of codes](https://learn.microsoft.com/en-us/entra/identity-platform/reference-error-codes).
+
+### Keycloak, or another OpenID Connect provider
+
+**You need:** a provider that publishes OpenID Connect discovery over HTTPS, and the right to create a client there. In Keycloak:
+
+1. Open your realm > **Clients** > **Create client**. **Client type** is `OpenID Connect`; the **Client ID** is yours to choose, such as `sluis`.
+2. Turn **Client authentication** on and keep **Standard flow**.
+3. Add the redirect address to **Valid redirect URIs** and choose **Save**.
+4. On the **Credentials** tab, copy **Client Secret**.
+
+The issuer is `https://<your Keycloak>/realms/<your realm>`; the discovery document is `/.well-known/openid-configuration` below it.
+
+| You see | Cause |
+|---|---|
+| The provider says that the redirect URI is invalid | **Valid redirect URIs** differs from the redirect address |
+| The sign-in fails after the provider's page | The client secret is wrong, or sluis cannot reach the provider |

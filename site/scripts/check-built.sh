@@ -119,8 +119,9 @@ for f in demo/index.html demo/person.html; do
   if grep -qE '(src|href)="https?:' "$dist/$f" 2>/dev/null; then bad "$f loads or links another host"; fi
 done
 
-# The landing page says what v2 is and where v1 went.
-grep -q 'Version 1 in service. Version 2 in test, with test data only' "$dist/index.html" || bad "the landing page lacks the state of versions 1 and 2"
+# The landing page says what sluis is, which version it is about and where v1 went.
+grep -q 'In test:</b> it runs, but not yet for work you depend on' "$dist/index.html" || bad "the landing page lacks the state of version 2"
+grep -q 'href="/v1/">its own documentation' "$dist/index.html" || bad "the landing page does not lead to version 1"
 grep -q 'Code: [0-9]* lines\?\.' "$dist/status/index.html" || bad "the status page lacks the design and code line"
 # With the board read, each milestone card on the status page has a Design bar and a Build bar, named apart.
 if grep -q 'data-project="available"' "$dist/status/index.html"; then
@@ -130,15 +131,15 @@ if grep -q 'data-project="available"' "$dist/status/index.html"; then
   [ "$cards" -gt 0 ] && [ "$design" -eq "$cards" ] && [ "$build" -eq "$cards" ] \
     || bad "the status page has $cards milestone cards, $design Design bars and $build Build bars"
 fi
-grep -q 'one sign-in for people, programs and AI agents' "$dist/index.html" || bad "the landing page lacks the tagline"
+grep -q 'sign-in and short-lived access to your systems' "$dist/index.html" || bad "the landing page lacks the tagline"
 
-# Every page leads to /about/ (header) and to who maintains sluis (footer). Not the pages that only redirect, and not the
+# Every page leads to /about/ (menu or footer) and to who maintains sluis (footer). Not the pages that only redirect, and not the
 # v1 documentation, which is another site under the same name, nor the live demo, which is the pages of the console.
 pages=0
 while IFS= read -r -d '' f; do
   grep -qi 'http-equiv="refresh"' "$f" && continue
   pages=$((pages + 1))
-  grep -q 'class="sluis-about[^>]*href="/about/"' "$f" || bad "${f#"$dist"/}: no link to /about/ in the header"
+  grep -q 'href="/about/"' "$f" || bad "${f#"$dist"/}: no link to /about/"
   grep -q 'class="sluis-maintained.*href="https://tsarev.id"' <(tr '\n' ' ' <"$f") || bad "${f#"$dist"/}: no link to tsarev.id in the footer"
 done < <(find "$dist" \( -path "$dist/v1" -o -path "$dist/demo" \) -prune -o -name '*.html' -print0)
 [ "$pages" -gt 100 ] || bad "only $pages pages were looked at for the link to /about/"

@@ -1,5 +1,5 @@
-// The state of versions 1 and 2 as the home page says it: the box on the first screen
-// (components/home/First.astro) and the page's status paragraph (remark-status.mjs) read it
-// from here. STATE_DATE is the day of publication; change it here.
+// The release and the date of the state, said on the front page (components/home/Home.astro) and in its status paragraph
+// (remark-status.mjs). Change them here, with each release.
+export const VERSION = '0.1.0-alpha.2';
 export const STATE_DATE = '1 January 2027';
-export const HOME_STATE = `Version 1 in service. Version 2 in test, with test data only (${STATE_DATE}).`;
+export const HOME_STATE = `Version ${VERSION}, ${STATE_DATE}. In test: it runs, but not yet for work you depend on.`;

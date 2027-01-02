@@ -10,7 +10,7 @@ sidebar:
 
 The decision is in [0013](/decisions/0013-release-train-packaging-and-distribution/#signing-and-checksums), and the work is in Backlog ([Roadmap](/roadmap/#later)).
 
-## What a release carries today
+## What a release carries
 
 - A `.sha256` per file and a `SHA256SUMS` for the release.
 - An SPDX JSON SBOM per archive and per image.
@@ -24,7 +24,7 @@ Take `SHA256SUMS` from the GitHub release and check each file against it:
 
 ```sh
 # Example
-gh release download v0.1.0 --repo opwerm/sluis --pattern SHA256SUMS
+gh release download v0.1.0-alpha.2 --repo opwerm/sluis --pattern SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 

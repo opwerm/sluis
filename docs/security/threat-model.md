@@ -6,6 +6,8 @@ sidebar:
   order: 0
 ---
 
+This page describes the design. Some of these controls are released and some are planned; [What works](/what-works/) says which.
+
 This page lists the threats that sluis v2 is designed against. Each threat names the asset, the attacker's position, the control that stops it, what is left after the control, and the requirements whose test vectors prove the control. Each test vector names the threat it proves (`T-n`). The page describes; the records decide, and each control links the record that holds it.
 
 This is the threat model that [REQ-SEC-009](/requirements/sec/#REQ-SEC-009) requires: a threat is added here before its control is designed, and a control is accepted only with a test vector that fails on its own. A threat whose Test cell says "planned" has its control decided and its requirement not yet written.

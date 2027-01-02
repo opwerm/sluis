@@ -54,8 +54,7 @@ export interface Link {
 export const answers = {
   sso: {
     heading: 'One sign-in, trusted everywhere',
-    text: 'People sign in through the identity provider that already knows them, such as Google Workspace or any OpenID Connect provider. sluis issues the tokens, and AWS, Kubernetes, PostgreSQL, SSH and your applications each get one short trust entry for sluis instead of a login of their own.',
-    status: 'Built: sign-in through a generic OpenID Connect provider, and tokens that any application verifies against the key set. Kubernetes trusts it in a test on every change. Designed, not built: live trust entries for the clouds, and SSH and PostgreSQL certificates in the PKI, SSH and database add-on.',
+    text: 'People sign in through the identity provider that already knows them, such as any OpenID Connect provider. sluis issues the tokens. Kubernetes and your applications each get one short trust entry for sluis instead of a login of their own: released. AWS: released, tested with a stand-in for AWS. PostgreSQL and SSH: planned.',
     links: [
       { text: 'Integrations', href: '/integrations/' },
       { text: 'Google Workspace', href: '/integrations/google-workspace/' },
@@ -69,8 +68,7 @@ export const answers = {
   },
   code: {
     heading: 'Declared in a reviewed file, checked for drift',
-    text: 'Each integration is declared as data. sluis runs the vendor ceremony once, keeps what comes back sealed, compares what was granted with what was declared, and does nothing until the integration is enabled. Where a vendor has no STS, sluis plays that part: a job trades its identity for a token that lasts minutes and reaches one repository, one zone or one bucket.',
-    status: 'Built: configuration declared as plain data and checked offline with sluis config check. Designed, not built: the vendor ceremonies and the minting for GitHub and Cloudflare, which come with the console.',
+    text: 'Each integration is declared as data, and sluis config check checks it without a running sluis: released. Planned: sluis runs the vendor ceremony once, keeps what comes back sealed, compares what was granted with what was declared, and does nothing until the integration is enabled. Planned too: where a vendor has no STS, sluis plays that part, and a job trades its identity for a token that lasts minutes and reaches one repository, one zone or one bucket. In the next release: short-lived keys for one Cloudflare R2 bucket, for a program on Kubernetes.',
     links: [
       { text: 'Connecting integrations', href: '/integrations/connecting/' },
       { text: 'GitHub', href: '/integrations/github/' },
@@ -86,7 +84,7 @@ export const secure: { name: string; href: string }[] = [
   { name: 'Intermediates only', href: '/principles/#what-sluis-is-and-is-not' },
   { name: 'Keys born in their store', href: '/principles/#1-a-key-is-born-in-its-store-and-never-leaves-it' },
   { name: 'No tenant authority keys', href: '/principles/#3-keys-are-shared-rotated-and-given-to-tenants-by-rule' },
-  { name: 'A signed audit trail', href: '/concepts/audit/' },
+  { name: 'An audit log in which a change shows: released', href: '/concepts/audit/' },
   { name: 'Short-lived credentials', href: '/concepts/identity/' },
   { name: 'Verify, never trust', href: '/principles/#4-verify-never-trust-a-claim' },
 ];
@@ -136,6 +134,6 @@ export const band = {
       { name: 'sluis', role: 'sign-in, access and keys' },
       { name: 'Your systems', role: 'cloud, git, chat, CI, databases, SSH' },
     ],
-    note: 'Keys for other programs are in test.',
+    note: 'Keys for other programs: released, for test use.',
   },
 };

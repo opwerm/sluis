@@ -8,37 +8,20 @@ sidebar:
 
 sluis is an open-source identity and access broker. People, programs and AI agents prove who they are with the account they already have, and sluis gives them short-lived access to the systems they may use. It sits between the identity providers that already know who someone is and the systems that need a credential before they let that someone in.
 
-**Version 1 is in service. Version 2 is in test:** it runs, but not yet for work you depend on. It has test data only, and today it gives tokens to people only. These pages describe version 2, the design included; [v1 and v2](#v1-and-v2) says how the two relate.
+**Version 2 is in test:** it runs, but not yet for work you depend on. Use test data only. Released: tokens for people, and for the AI agents a person allows. Programs and CI jobs are planned. These pages describe version 2, the design included; [What works](/what-works/) says what is released. Version 1 is in service: [v1 and v2](#v1-and-v2).
 
 ## What it does
 
 - It **federates sign-in** from upstream identity providers, so people use the accounts they already have.
 - It **issues OIDC tokens** and **exchanges tokens** (RFC 8693): a person or a program presents a token and receives a sluis token for the system it wants to reach.
 - It **keeps static secrets** that cannot be short-lived: versioned values in named stores, with a policy per path and an audit record for every read.
-- It **mints short-lived downstream credentials**, such as cloud credentials, GitHub installation tokens and certificates. Nothing it hands out is meant to outlive the task.
-- It **reads and keeps memberships**: groups come from the company's directory, and the teams of GitHub and the channels of Slack follow them.
-- It **emits a tamper-evident audit record of every flow,** refusals included, in the format of [audit](https://github.com/truvity/audit) ([Audit](/concepts/audit/)).
+- It **gives out short-lived credentials** for the systems behind it. Released: tokens for Kubernetes and for your applications, and AWS credentials, tested with a stand-in for AWS. In the next release: keys for Cloudflare R2 buckets. Planned: GitHub tokens and certificates for SSH and PostgreSQL. Nothing it hands out is meant to outlive the task.
+- **Planned:** it reads and keeps memberships. Groups come from the company's directory, and the teams of GitHub and the channels of Slack follow them.
+- It **writes an audit record of every flow,** refusals included, to a log in which a later change shows. Released: `sluis audit verify` refuses a changed copy. The format is that of [audit](https://github.com/truvity/audit) ([Audit](/concepts/audit/)).
 
 ### What sluis hands out and connects to
 
-State of 1 January 2027. "In service" means that it does real work today. "In test" means that it runs, but not yet for work you depend on, and with test data only. A step is one of the [roadmap](/roadmap/#what-comes-next), and it has no date.
-
-| | Version 1 | Version 2 |
-|---|---|---|
-| Short-lived tokens for people, for one system at a time | in service | in test |
-| Sign-in through any OpenID Connect provider | no, Google Workspace only | in test |
-| Access to Kubernetes from such a token | in service | in test, against a real API server |
-| Access to AWS from such a token | in service | in test, against a stand-in for AWS |
-| Credentials for programs and CI jobs, from a proof of who they are, with no stored secret | in service | the proof of a job is checked and gets nothing yet; planned, step 5 |
-| Short-lived Cloudflare API tokens and R2 credentials | in service | R2 credentials built, in the next version, not yet tried against a real bucket; API tokens planned; no step of their own |
-| GitHub App tokens, limited to repositories and permissions | in service | designed; no step yet |
-| Sign-in of AI agents to MCP servers, with no registration by hand (client ID metadata documents) | in service | designed, not built; an agent named in the configuration signs in, in test |
-| Google Workspace: sign-in and directory | in service | sign-in as with any OpenID Connect provider, in test; live accounts in step 5; directory designed, no step yet |
-| Membership of GitHub teams, from groups | in service | designed; no step yet |
-| Membership of Slack channels, from groups | in service | planned, before version 2 replaces version 1 |
-| Microsoft Entra | no | no plan yet |
-| KV: a store for secrets, with versions, rules by path and a record of every read | no | in test for people; reading by Kubernetes planned, step 6 |
-| Keys for other programs: a program locks its data with a key that never leaves sluis | no | in test, with test keys; real use from step 4 |
+What is released, what comes in the next release and what is planned: [What works](/what-works/).
 
 sluis is not one program. The part that holds a key is small and parses no internet input, the part that decides is separate from the part that signs, and only the parts for storage and for keys hold a credential ([Families](/architecture/components/#the-three-families)).
 
@@ -48,18 +31,18 @@ sluis is for engineers who run the identity layer of a small organisation, a pla
 
 The people who work with an installation are these.
 
-- **Operators** install it on a workstation or on three single-board computers today; AWS Lambda and Kubernetes are planned. The same programs and configuration are to run on all four ([Runtimes](/runtimes/)). Boards, Lambda and Kubernetes are the **shapes** a production installation takes, and the local installation is for development ([glossary](/concepts/#shape)).
+- **Operators** install it on one machine with Docker Compose, or on boards from packages. Both are released, for test use. The power-cut test of three boards is planned. Installation on AWS Lambda and on Kubernetes is planned. The same programs and configuration are to run on all four ([Runtimes](/runtimes/)). Boards, Lambda and Kubernetes are the **shapes** a production installation takes, and the local installation is for development ([glossary](/concepts/#shape)).
 - **Platform and security engineers** write the policy that says who may get which credential, and read the audit trail that says who did.
-- **Integrators** add sign-in providers, directory sources and credential minters as adapters, small programs of their own behind a fixed contract ([Integrations](/integrations/)).
+- **Integrators** add sign-in providers, directory sources and credential minters as adapters: small programs of their own behind a fixed contract. One contract and one adapter are released; the others are planned ([Integrations](/integrations/)).
 
 ## What it leaves out
 
 - **It is not a general secrets engine.** Its KV service keeps versioned static secrets, but sluis has no transit engine, lease system or dynamic secrets. Use a secrets manager for those ([Data](/concepts/data/), [ADR 0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)). If you want only a store for secrets, you must still run sluis, and while sluis is down no secret can be read.
-- **It has no users of its own and holds no roots.** To your applications sluis is the identity provider: they sign people in through it with OpenID Connect. But it keeps no list of users and version 2 stores no password. People come from the identity provider you have, and the sister product [ritueel](https://ritueel.id) plans and records each use of a root key. The reasons are in [what sluis is, and is not](/principles/#what-sluis-is-and-is-not).
+- **It has no users of its own and holds no roots.** To your applications sluis is the identity provider: they sign people in through it with OpenID Connect. But it creates no accounts and stores no password. It keeps a record of each person who has signed in: an id, and the name and e-mail address from your directory, encrypted. People come from the identity provider you have, and the sister product [ritueel](https://ritueel.id) plans and records each use of a root key. The reasons are in [what sluis is, and is not](/principles/#what-sluis-is-and-is-not).
 
 ## v1 and v2
 
-v1 is the sluis in service today, a set of AWS Lambda functions on the `master` branch of [truvity/sluis](https://github.com/truvity/sluis). v2 is a new program that shares no history with v1; its latest release is the alpha [`v0.1.0-alpha.2`](https://github.com/opwerm/sluis/releases/tag/v0.1.0-alpha.2) of 2027-01-01. The releases of v2 are numbered from 0.1.0 ([ADR 0087](/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0/)). The first goal of v2 is one real installation that runs on it instead of v1, a self-hosted one on three boards; other installations, the rest of the [v1 features](/features/) and most of the PKI, SSH and database add-on come after it. The two lines coexist until v2 does everything the installations need from v1 and the applications that trust v1 have moved, one at a time ([ADR 0001](/decisions/0001-v1-and-v2-lines/)). The order of the work, and what each milestone is done when, are on the [roadmap](/roadmap/), and [Project status](/status/) shows how far each has got. The v1 documentation is at [/v1/](/v1/).
+Version 1 is in service, as a set of AWS Lambda functions, and has [its own documentation](/v1/). Version 2 is a new program that shares no code with version 1; its latest release is the alpha [`v0.1.0-alpha.2`](https://github.com/opwerm/sluis/releases/tag/v0.1.0-alpha.2) of 2027-01-01. The releases of v2 are numbered from 0.1.0 ([ADR 0087](/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0/)). The first goal of v2 is one real installation that runs on it instead of v1, a self-hosted one on three boards; other installations, the rest of the [v1 features](/features/) and most of the PKI, SSH and database add-on come after it. The two lines coexist until v2 does everything the installations need from v1 and the applications that trust v1 have moved, one at a time ([ADR 0001](/decisions/0001-v1-and-v2-lines/)). The order of the work, and what each milestone is done when, are on the [roadmap](/roadmap/), and [Project status](/status/) shows how far each has got. The v1 documentation is at [/v1/](/v1/).
 
 ## The layers
 
@@ -110,7 +93,7 @@ sluis v2 uses three other products, each with a repository and records of its ow
 | [Integrations](/integrations/) | Every system sluis connects to, and how to set it up. |
 | [Architecture](/architecture/) | The three zoom levels, the components and the deployment, and the registries behind them ([Kinds](/reference/kinds/), [Rules](/reference/rules/), [Actors](/reference/actors/)). |
 | [Security](/security/threat-model/) | The threat model and break-glass recovery. |
-| [Runtimes](/runtimes/) | Where sluis runs: one workstation and your own boards today; AWS Lambda and Kubernetes are planned. |
+| [Runtimes](/runtimes/) | Where sluis runs: one workstation and your own boards, released for test use; AWS Lambda and Kubernetes are planned. |
 | [Reference](/reference/) | The specifications the core is built against. |
 | [Local installation](/runtimes/local/) | Run sluis on one workstation from a checkout of the repository. |
 | [Distribution](/distribution/packages/) | Packages, platforms and release signing. |
@@ -118,4 +101,4 @@ sluis v2 uses three other products, each with a repository and records of its ow
 | [Decisions](/decisions/), [Roadmap](/roadmap/), [Project status](/status/) | The reasoning, the order of delivery and where the work stands. |
 | [Contributing](/contributing/) | How to work on sluis: the workflow, the design method, the tools and the rules for pages and records. |
 
-A badge beside each title says whether the page describes a design not built yet, something partly built or something shipped. Plain prose is the design; a **Proposed** note names the open issue that will settle it. The rules are in [Target-state pages](/contributing/pages/).
+A badge beside a title says that version 2 is in test, and that the page may describe more than is released. Plain prose is the design; a **Proposed** note names the open issue that will settle it. The rules are in [Target-state pages](/contributing/pages/).

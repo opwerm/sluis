@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="sd" viewBox="0 0 360 524" width="360" height="524" role="img" aria-labelledby="sd3-t sd3-d">
+  <title id="sd3-t">One core of sluis in four places</title>
+  <desc id="sd3-d">At the top one core: the same programs and the same checks; only the drivers change. A line leads from the core to four places. One computer with Docker, released: keys in files, data on one disk, for trying and developing with test data only. Three boards or servers, in test: keys on a card in each board, data in one store with a copy on each, real keys planned. AWS Lambda, planned: keys in AWS KMS, data in DynamoDB. Kubernetes, planned: keys in AWS KMS, data in PostgreSQL. The order of the work is boards, then Lambda, then Kubernetes.</desc>
+  <style>
+    .sd{--sd-bg:#ffffff;--sd-ink:#0f2329;--sd-mute:#3f565b;--sd-line:#b9cdd0;--sd-water:#0a6670;--sd-soft:#dcefef;--sd-amber:#8f5a00;--sd-amber-soft:#f8efdc}
+    .sd text{font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;font-size:12.5px;fill:var(--sd-ink)}
+    .sd .sd-h{font-size:14px;font-weight:600}
+    .sd .sd-m{fill:var(--sd-mute)}
+    .sd .sd-b{font-size:12px;font-weight:600;text-anchor:middle}
+    .sd .sd-card{fill:var(--sd-bg);stroke:var(--sd-line)}
+    .sd .sd-plan{fill:var(--sd-bg);stroke:var(--sd-mute);stroke-dasharray:5 4}
+    .sd .sd-spine{fill:none;stroke:var(--sd-water);stroke-width:2;stroke-linecap:round}
+    .sd .sd-spine-plan{fill:none;stroke:var(--sd-mute);stroke-width:2;stroke-linecap:round;stroke-dasharray:2 5}
+  </style>
+
+  <rect x=".5" y=".5" width="359" height="523" rx="10" fill="var(--sd-bg)" stroke="var(--sd-line)"/>
+
+  <!-- the core: a lock in a ring, high water before the gate and low water behind it -->
+  <rect x="14" y="14" width="332" height="92" rx="8" fill="var(--sd-soft)"/>
+  <clipPath id="sd3-ring"><circle cx="54" cy="60" r="17"/></clipPath>
+  <g clip-path="url(#sd3-ring)">
+    <rect x="34" y="53" width="17" height="30" fill="var(--sd-water)"/>
+    <rect x="57" y="66" width="17" height="17" fill="var(--sd-water)"/>
+  </g>
+  <circle cx="54" cy="60" r="21" fill="none" stroke="var(--sd-water)" stroke-width="3"/>
+  <rect x="52" y="44" width="4" height="33" fill="var(--sd-ink)"/>
+  <text class="sd-h" x="92" y="48">One core</text>
+  <text x="92" y="68">The same programs and the same</text>
+  <text x="92" y="85">checks. Only the drivers change.</text>
+
+  <!-- the line from the core to each place -->
+  <path class="sd-spine" d="M28 106V264M28 163H44M28 264H44"/>
+  <path class="sd-spine-plan" d="M28 270V433M28 357H44M28 433H44"/>
+
+  <!-- 1 -->
+  <rect class="sd-card" x="44" y="124" width="302" height="78" rx="8"/>
+  <text class="sd-h" x="56" y="148">One computer with Docker</text>
+  <rect x="266" y="134" width="70" height="20" rx="10" fill="var(--sd-water)"/>
+  <text class="sd-b" x="301" y="148.5" fill="var(--sd-bg)" style="fill:var(--sd-bg)">released</text>
+  <text x="56" y="170">Keys in files. Data on one disk.</text>
+  <text class="sd-m" x="56" y="187">For trying and developing, test data only.</text>
+
+  <!-- 2 -->
+  <rect class="sd-card" x="44" y="216" width="302" height="96" rx="8"/>
+  <text class="sd-h" x="56" y="240">Three boards or servers</text>
+  <rect x="276" y="226" width="60" height="20" rx="10" fill="var(--sd-amber-soft)" stroke="var(--sd-amber)"/>
+  <text class="sd-b" x="306" y="240.5" style="fill:var(--sd-amber)">in test</text>
+  <text x="56" y="262">Keys on a card in each board.</text>
+  <text x="56" y="279">Data in one store, a copy on each.</text>
+  <text class="sd-m" x="56" y="296">Test keys only. Real keys: planned.</text>
+
+  <!-- 3 -->
+  <rect class="sd-plan" x="44" y="326" width="302" height="62" rx="8"/>
+  <text class="sd-h sd-m" x="56" y="350">AWS Lambda</text>
+  <rect class="sd-plan" x="270" y="336" width="66" height="20" rx="10"/>
+  <text class="sd-b sd-m" x="303" y="350.5">planned</text>
+  <text class="sd-m" x="56" y="372">Keys in AWS KMS. Data in DynamoDB.</text>
+
+  <!-- 4 -->
+  <rect class="sd-plan" x="44" y="402" width="302" height="62" rx="8"/>
+  <text class="sd-h sd-m" x="56" y="426">Kubernetes</text>
+  <rect class="sd-plan" x="270" y="412" width="66" height="20" rx="10"/>
+  <text class="sd-b sd-m" x="303" y="426.5">planned</text>
+  <text class="sd-m" x="56" y="448">Keys in AWS KMS. Data in PostgreSQL.</text>
+
+  <text class="sd-m" x="44" y="488">Order of the work: boards, then Lambda,</text>
+  <text class="sd-m" x="44" y="505">then Kubernetes.</text>
+</svg>

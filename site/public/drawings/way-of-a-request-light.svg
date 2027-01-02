@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="sd" viewBox="0 0 360 786" width="360" height="786" role="img" aria-labelledby="sd1-t sd1-d">
+  <title id="sd1-t">The way of a request through sluis</title>
+  <desc id="sd1-d">A canal lock, drawn from top to bottom. Above the first gate: who asks, a person in a browser, a program or a CI job (planned), an operator. Step 1, the door: entry takes every request and checks its form; it holds no key and no data; the internet has an entrance of its own. Step 2, who are you: a person signs in at the identity provider you already have, a program (planned) shows a proof of who it is; sluis keeps no passwords. Step 3, may you: one reviewed set of rules decides what this caller may get. Step 4, the key signs: the signing key stays in its place, on a card, in a key service or, for tests, in a file; only key@ uses it. Below the second gate, step 5: a short-lived token goes out, and your systems check it with the public keys of sluis. Step 6, written down: each program hands a record of what it did to the audit log, which is signed with a key of its own.</desc>
+  <style>
+    .sd{--sd-bg:#ffffff;--sd-ink:#0f2329;--sd-mute:#3f565b;--sd-line:#b9cdd0;--sd-water:#0a6670;--sd-soft:#dcefef;--sd-amber:#8f5a00;--sd-amber-soft:#f8efdc}
+    .sd text{font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;font-size:12.5px;fill:var(--sd-ink)}
+    .sd .sd-h{font-size:14px;font-weight:600}
+    .sd .sd-c{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-size:12px;fill:var(--sd-mute);text-anchor:end}
+    .sd .sd-l{font-size:12px;letter-spacing:.06em;fill:var(--sd-mute)}
+    .sd .sd-n{font-size:12px;font-weight:700;fill:var(--sd-bg);text-anchor:middle}
+    .sd .sd-chip{fill:var(--sd-bg);stroke:var(--sd-line)}
+    .sd .sd-wave{fill:none;stroke:var(--sd-water);stroke-width:1.5;stroke-linecap:round}
+  </style>
+
+  <rect x=".5" y=".5" width="359" height="785" rx="10" fill="var(--sd-bg)" stroke="var(--sd-line)"/>
+
+  <!-- high water: who asks -->
+  <text class="sd-l" x="44" y="30">WHO ASKS</text>
+  <rect x="14" y="40" width="332" height="112" fill="var(--sd-soft)"/>
+  <path class="sd-wave" d="M14 40q8-4 16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0l12 0"/>
+  <rect class="sd-chip" x="44" y="52" width="170" height="26" rx="13"/>
+  <text x="56" y="69.5">A person, in a browser</text>
+  <rect class="sd-chip" x="44" y="84" width="232" height="26" rx="13" stroke-dasharray="5 4"/>
+  <text x="56" y="101.5">A program or a CI job (planned)</text>
+  <rect class="sd-chip" x="44" y="116" width="98" height="26" rx="13"/>
+  <text x="56" y="133.5">An operator</text>
+
+  <!-- first gate -->
+  <rect x="14" y="152" width="162" height="8" fill="var(--sd-ink)"/>
+  <rect x="184" y="152" width="162" height="8" fill="var(--sd-ink)"/>
+
+  <!-- the chamber -->
+  <path d="M14.75 160V506M345.25 160V506" fill="none" stroke="var(--sd-line)" stroke-width="1.5"/>
+
+  <!-- second gate -->
+  <rect x="14" y="506" width="162" height="8" fill="var(--sd-ink)"/>
+  <rect x="184" y="506" width="162" height="8" fill="var(--sd-ink)"/>
+
+  <!-- low water: your systems -->
+  <rect x="14" y="592" width="332" height="70" fill="var(--sd-soft)"/>
+  <path class="sd-wave" d="M14 592q8-4 16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0l12 0"/>
+
+  <!-- the audit log -->
+  <rect x="10" y="676" width="340" height="96" rx="8" fill="var(--sd-amber-soft)" stroke="var(--sd-amber)"/>
+  <path d="M24 184V700" fill="none" stroke="var(--sd-amber)" stroke-width="1.5" stroke-dasharray="3 4"/>
+
+  <!-- 1 -->
+  <circle cx="24" cy="184" r="10" fill="var(--sd-water)"/>
+  <text class="sd-n" x="24" y="188.5">1</text>
+  <text class="sd-h" x="44" y="189">The door</text>
+  <text class="sd-c" x="344" y="189">entry</text>
+  <text x="44" y="207">entry takes every request and checks its</text>
+  <text x="44" y="224">form. It holds no key and no data.</text>
+  <text x="44" y="241">The internet has an entrance of its own.</text>
+
+  <!-- 2 -->
+  <circle cx="24" cy="272" r="10" fill="var(--sd-water)"/>
+  <text class="sd-n" x="24" y="276.5">2</text>
+  <text class="sd-h" x="44" y="277">Who are you?</text>
+  <text class="sd-c" x="344" y="277">signin, exchange</text>
+  <text x="44" y="295">A person signs in at the identity provider</text>
+  <text x="44" y="312">you already have. A program (planned)</text>
+  <text x="44" y="329">shows a proof. sluis keeps no passwords.</text>
+
+  <!-- 3 -->
+  <circle cx="24" cy="360" r="10" fill="var(--sd-water)"/>
+  <text class="sd-n" x="24" y="364.5">3</text>
+  <text class="sd-h" x="44" y="365">May you?</text>
+  <text class="sd-c" x="344" y="365">policy</text>
+  <text x="44" y="383">One reviewed set of rules decides what</text>
+  <text x="44" y="400">this caller may get.</text>
+
+  <!-- 4 -->
+  <circle cx="24" cy="431" r="10" fill="var(--sd-water)"/>
+  <text class="sd-n" x="24" y="435.5">4</text>
+  <text class="sd-h" x="44" y="436">The key signs</text>
+  <text class="sd-c" x="344" y="436">signer, key@</text>
+  <text x="44" y="454">The signing key stays in its place: on a</text>
+  <text x="44" y="471">card, in a key service or, for tests, in</text>
+  <text x="44" y="488">a file. Only key@ uses it.</text>
+
+  <!-- 5 -->
+  <circle cx="24" cy="538" r="10" fill="var(--sd-water)"/>
+  <text class="sd-n" x="24" y="542.5">5</text>
+  <text class="sd-h" x="44" y="543">Out: a short-lived token</text>
+  <text x="44" y="561">Your systems check it with the public keys</text>
+  <text x="44" y="578">of sluis. No secret is shared with them.</text>
+  <text class="sd-l" x="44" y="613">YOUR SYSTEMS</text>
+  <rect class="sd-chip" x="44" y="622" width="72" height="26" rx="13"/>
+  <text x="56" y="639.5">a cloud</text>
+  <rect class="sd-chip" x="122" y="622" width="84" height="26" rx="13"/>
+  <text x="134" y="639.5">a cluster</text>
+  <rect class="sd-chip" x="212" y="622" width="116" height="26" rx="13"/>
+  <text x="224" y="639.5">an application</text>
+
+  <!-- 6 -->
+  <circle cx="24" cy="700" r="10" fill="var(--sd-amber)"/>
+  <text class="sd-n" x="24" y="704.5">6</text>
+  <text class="sd-h" x="44" y="705">Written down</text>
+  <text x="44" y="723">Each program hands a record of what it</text>
+  <text x="44" y="740">did to the audit log. The log is signed</text>
+  <text x="44" y="757">with a key of its own.</text>
+</svg>

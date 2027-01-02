@@ -238,7 +238,7 @@ The log is not a full list of the holds. A hold is made even when its record can
 
 **When you cannot read the log at all,** hold each person whose passkey was stolen until you have compared their list with them.
 
-## Try it on the local installation
+## Rehearse it on the local installation
 
 `just local-restore-smoke` does the [steps](#steps) on the [local installation](/contributing/local-harness/), with the node's key kept: it **deletes the data of the local run's stores**, restores them from an archive it made and compares every item. The same steps by hand are `deploy/local/local.sh restore-window`, `restore plan`, `restore apply` and `restore-end`.
 

@@ -1,0 +1,32 @@
+---
+// /changelog/: CHANGELOG.md of the repository, unchanged, as a page of the site. Its links are relative to the
+// repository, so they are turned into the site's address for a page of docs/ and into GitHub's for every other file.
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import * as changelog from '../../../CHANGELOG.md';
+
+const toSite = (path: string) => {
+  const [file, anchor] = path.split('#');
+  const tail = anchor ? `#${anchor}` : '';
+  const page = /^docs\/(.+)\.mdx?$/.exec(file ?? '')?.[1];
+  if (page && !page.startsWith('requirements/') && !/README$/.test(page)) return `/${page.replace(/(^|\/)index$/, '')}/${tail}`;
+  return `https://github.com/opwerm/sluis/blob/main/${path}`;
+};
+// The page has the title already, so the file's own first heading is left out.
+const html = (await changelog.compiledContent()).replace(/<h1[^>]*>.*?<\/h1>/, '').replace(
+  /href="(?!https?:|#|\/|mailto:)([^"]+)"/g,
+  (_, path: string) => `href="${toSite(path)}"`,
+);
+const headings = changelog.getHeadings().filter((h) => h.depth === 2);
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'Changelog',
+    description: 'What changed in each release of sluis version 2, as CHANGELOG.md of the repository says it.',
+    status: 'page',
+    badge: false,
+  }}
+  headings={headings}
+>
+  <Fragment set:html={html} />
+</StarlightPage>

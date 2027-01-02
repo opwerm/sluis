@@ -41,7 +41,7 @@ sluis cannot tell who approved a change: configuration is not signed, and the pa
 
 - At each load a target is checked against the floor and the limits by the names of its permission groups.
 - The adapter then finds each name in Cloudflare's list of permission groups and checks that the group fits the resource. A name that is not found refuses that target only. When the list cannot be read, the target gives `UNAVAILABLE`.
-- Cloudflare can still refuse a combination. So when the rights of a target change, sluis makes one trial token with an end one minute later and deletes it. When Cloudflare refuses it, the target is refused, and the reason is in the log.
+- Cloudflare can still refuse a combination. So when the rights of a target change, sluis makes one test token with an end one minute later and deletes it. When Cloudflare refuses it, the target is refused, and the reason is in the log.
 
 ### Records and clean-up
 

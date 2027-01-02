@@ -1,10 +1,10 @@
 ---
 title: Roadmap
-description: What is being built now and what comes next in sluis v2, and what each milestone is done when.
+description: The order of the work on sluis v2, what comes next, and what each milestone is done when.
 status: page
 ---
 
-This page says what is being built now, what comes next, and what each milestone is done when. The reasoning is in [ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/) (the layers) and [ADR 0011](/decisions/0011-runtimes-and-installations/) (the installations). The work is tracked in the `Product milestone` field of the public [sluis v2 board](https://github.com/orgs/truvity/projects/9), and [Project status](/status/) shows how far each milestone has got.
+This page says the order of the work, what comes next, and what each milestone is done when. The reasoning is in [ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/) (the layers) and [ADR 0011](/decisions/0011-runtimes-and-installations/) (the installations). The work is tracked in the `Product milestone` field of the public [sluis v2 board](https://github.com/orgs/truvity/projects/9), and [Project status](/status/) shows how far each milestone has got.
 
 v1 keeps its own roadmap on the [sluis v1 board](https://github.com/orgs/truvity/projects/10), on `master`. New feature requests target v2 ([ADR 0001](/decisions/0001-v1-and-v2-lines/)).
 
@@ -18,22 +18,22 @@ The first goal is one real installation that runs on v2 instead of v1: a self-ho
 
 | Stage | What it brings | State |
 |---|---|---|
-| **1. Platform** | sluis installed, upgraded and rolled back on a board from packages, with one command | Done |
-| **2. Sign-in** | A person signs in through an upstream identity provider, with a passkey as the second way; confidential clients; the OpenID test plans | Done |
-| **3. Operator access** | Device login, the CLI, token exchange, `kubectl` and AWS, signing out of the browser | Done |
-| **4. Secrets and recovery** | The key-value store; backup and restore; the audit log copied off the board | Done |
-| **5. Web apps and MCP** | Sign-out started by an app, back-channel logout and a page of one's own sign-ins, which work; an operator who lists and ends them; agent sessions with consent, MCP clients | Built for a client that the configuration names. Open: an MCP client that nobody registered, known by its metadata document |
+| **1. Platform** | sluis installed, upgraded and rolled back on a board from packages, with one command | Released |
+| **2. Sign-in** | A person signs in through an upstream identity provider, with a passkey as the second way; confidential clients; the OpenID test plans | Released |
+| **3. Operator access** | Device login, the CLI, token exchange, `kubectl` and AWS, signing out of the browser | Released |
+| **4. Secrets and recovery** | The key-value store; backup and restore; the audit log copied off the board | Released |
+| **5. Web apps and MCP** | Sign-out started by an app, back-channel logout and a page of one's own sign-ins, which work; an operator who lists and ends them; agent sessions with consent, MCP clients | Released for a client that the configuration names. Planned: an MCP client that nobody registered, known by its metadata document |
 
 ### What comes next
 
 | Step | What it brings | State |
 |---|---|---|
-| **1. A trial** | A release that you can try on one computer with one command | Done: released in `v0.1.0-alpha.2`. Later releases have no trial file: a live demo of the console takes its place, and [the local installation](/runtimes/local/) runs sluis from a checkout |
-| **2. Three boards together** | Three boards run one installation with test keys, and a test cuts the power of all of them at once | Open. The deploy and the smoke test on three boards are built; the power test is not done |
-| **3. Release 0.1.0** | From this release on, every update works from the version before | Open |
-| **4. Real keys on the boards** | Real keys, after the loss of a board and a restore have been practised on the boards, and with the network between the boards closed | Open. Keys on a card, restore and the withdrawal of a stolen board are built. The practice on boards is not done, and the network is not closed yet |
-| **5. The move from v1** | Programs and people move from v1 to v2, one at a time, and v1 stops there. This needs the discovery document and the key set reachable from outside, sign-in with live accounts, live AWS roles and tokens for CI jobs | Open |
-| **6. Secrets and certificates** | The key-value store for secrets and the certificate authority take over from the tools used today. Both come before AWS Lambda | Built in part: people can use the key-value store, and the authority makes one certificate, for the token-signing key. Reading secrets from a cluster and issuing other certificates are not built |
+| **1. A first alpha** | A release that runs on one computer with one command | Released: in `v0.1.0-alpha.2`. Later releases have no such archive: a [live demo](https://sluis.id/demo/) shows the console, and [the local installation](/runtimes/local/) runs sluis from a checkout |
+| **2. Three boards together** | Three boards run one installation with test keys, and a test cuts the power of all of them at once | Three boards together: released, with test keys; the power-cut test is planned |
+| **3. Release 0.1.0** | From this release on, every update works from the version before | Release 0.1.0: planned |
+| **4. Real keys on the boards** | Real keys, after the loss of a board and a restore have been practised on the boards, and with the network between the boards closed | Planned. Released, with test keys: keys on a card, restore and the withdrawal of a stolen board. The practice on boards and the closing of the network between the boards are planned |
+| **5. The move from v1** | Programs and people move from v1 to v2, one at a time, and v1 stops there. This needs the discovery document and the key set reachable from outside, sign-in with live accounts, live AWS roles and tokens for CI jobs | Planned |
+| **6. Secrets and certificates** | The key-value store for secrets and the certificate authority take over from the tools used today. Both come before AWS Lambda | Released: people can use the key-value store, and the authority makes one certificate, for the token-signing key. Planned: reading secrets from a cluster and issuing other certificates |
 | **7. AWS Lambda** | The [Lambda installation](#the-core-is-done-when) | Planned |
 | **8. Kubernetes** | The [Kubernetes installation](#the-core-is-done-when) | Planned |
 
@@ -41,9 +41,9 @@ Three things have no fixed place beside these steps.
 
 | What | State |
 |---|---|
-| **Short-lived keys for Cloudflare R2** | Built, and in the next version. Not yet tried against a real bucket: only against a stand-in for Cloudflare |
-| **The rest of the console** | Open. The [small console](/decisions/0111-a-small-console-shows-the-people-and-ends-access/), which shows people and ends access, is built |
-| **Approvals by chat** | Open, not built |
+| **Short-lived keys for Cloudflare R2** | In the next release. Tried against a stand-in for Cloudflare only |
+| **The rest of the console** | Planned. Released: the [small console](/decisions/0111-a-small-console-shows-the-people-and-ends-access/), which shows people and ends access |
+| **Approvals by chat** | Planned |
 
 Older records speak of stage 7 of this page. That is step 4 now: the steps take the place of the earlier stages 6 to 9.
 
@@ -53,22 +53,7 @@ sluis is a **core** and **add-ons** ([ADR 0044](/decisions/0044-sluis-is-a-core-
 
 The ports, drivers and blocks that the core hosts are [atoom](https://github.com/opwerm/atoom)'s, and the audit log is [audit](https://github.com/truvity/audit)'s. Their plans are theirs: [atoom's plan](https://github.com/opwerm/atoom/blob/master/docs/plan.md) holds the blocks, the driver packages and the Lambda extension zips. [audit's records](https://github.com/truvity/audit/tree/master/docs/decisions) hold the log, the index and the writer.
 
-## What runs today
-
-The latest release of v2 is the alpha `v0.1.0-alpha.2` of 2027-01-01. The decision records, the requirements and the design pages are ahead of the code. Each line is a proof you can run: `devbox run -- just <recipe>`, described on [The local test harness](/contributing/local-harness/#recipes) and [Bare metal](/runtimes/bare-metal/#deploy-and-prove-on-three-boards).
-
-| Proof | State | Recipe |
-|---|---|---|
-| **The spine** | On the local installation, a client asks `policy` for a decision and `signer` for a token, the token verifies against the key set that `entry` serves, the run's records are in the audit log, and `audit verify` checks the log | `local-up`, then `local-smoke` |
-| **The boards** | On an additional, external testing area of three boards over one three-node rqlite cluster, the same spine runs against each board in turn, and each later board finds the earlier boards' signing key | `build-arm64`, `boards-deploy`, then `boards-smoke` |
-| **The person** | `signin` seals the facts of a sign-in session chain, `signin` and `exchange` alone open them ([ADR 0006](/decisions/0006-keys-and-sealing/#data-keys)), `sluis login` signs a person in through an upstream identity provider, and `sluis token` exchanges the token for an audience (RFC 8693) | `local-up`, then `local-person-smoke` |
-| **Passkeys** | A person adds a passkey and signs in with it, in a real headless Chromium with a virtual authenticator | `local-up`, then `local-passkey-smoke` |
-| **Packages and the release candidate** | `.deb` and `.rpm` packages build, a throwaway apt and dnf repository installs from them, and the `Candidate` workflow builds the release once, so the tag run publishes the candidate's bytes and builds nothing | `release-packages`, `release-repo-smoke` |
-| **The key-value store** | A person runs each command of `sluis kv` on a secret, across a new generation of the store's key | `local-up`, then `local-kv-smoke` |
-| **Backup and restore** | A run makes a backup, loses its data and restores it; in a second proof a new node takes the place of a lost one | `local-up`, then `local-restore-smoke`, `local-lost-node-smoke` |
-| **The console** | In a real browser an operator ends sign-ins, blocks a person and removes a passkey | `local-up`, then `local-console-smoke` |
-
-The deny matrix of the local installation also runs (`local-deny`): every caller against every socket, at the socket and at the guard. CI runs it and the smokes of the local installation on every push to `main` and before a release. There is no Lambda installation and no Kubernetes installation yet.
+What is released, what comes in the next release and what is planned: [What works](/what-works/).
 
 ## The milestones
 

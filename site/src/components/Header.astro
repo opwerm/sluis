@@ -1,0 +1,41 @@
+---
+// Starlight's header on the pages that have a side menu. A page without one (the front page, Why sluis, the 404 page)
+// gets the menu words in one row, and where the row does not fit a "Menu" button with the whole menu. The button is a
+// <details> element: no script.
+import Default from '@astrojs/starlight/components/Header.astro';
+import SidebarSublist from '@astrojs/starlight/components/SidebarSublist.astro';
+import Search from 'virtual:starlight/components/Search';
+import SiteTitle from 'virtual:starlight/components/SiteTitle';
+import SocialIcons from 'virtual:starlight/components/SocialIcons';
+import ThemeSelect from 'virtual:starlight/components/ThemeSelect';
+
+const { hasSidebar, sidebar } = Astro.locals.starlightRoute;
+const words = [
+  ['Live demo', '/demo/'],
+  ['Examples', '/examples/'],
+  ['Guides', '/runtimes/local/'],
+  ['How it works', '/how-it-works/'],
+  ['Reference', '/reference/'],
+  ['When not to use it', '/when-not-to-use-it/'],
+  ['Changelog', '/changelog/'],
+];
+---
+
+{hasSidebar ? (
+  <Default {...Astro.props} />
+) : (
+  <div class="front-header">
+    <SiteTitle />
+    <nav class="front-nav" aria-label="Main">
+      {words.map(([label, href]) => <a href={href}>{label}</a>)}
+    </nav>
+    <div class="front-tools">
+      <Search />
+      <div class="front-icons sl-flex"><SocialIcons /><ThemeSelect /></div>
+      <details class="front-menu">
+        <summary>Menu</summary>
+        <div class="front-menu-panel"><SidebarSublist sublist={sidebar} /></div>
+      </details>
+    </div>
+  </div>
+)}

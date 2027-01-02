@@ -6,21 +6,6 @@
    of the site. Every text and chip colour below is checked against the surface it sits on
    (4.5:1 for text, 3:1 for the borders that carry meaning). */
 
-:root {
-  --sl-color-bg: #0b171b;
-  --sl-color-bg-nav: #0e1d22;
-  --sl-color-accent-low: #0c3a40;
-  --sl-color-accent: #1a8a96;
-  --sl-color-accent-high: #8adce3;
-}
-:root[data-theme='light'] {
-  --sl-color-bg: #f5f8f8;
-  --sl-color-bg-nav: #ffffff;
-  --sl-color-accent-low: #cfe8ea;
-  --sl-color-accent: #0a6f7a;
-  --sl-color-accent-high: #064c54;
-}
-
 .home {
   --h-serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'URW Palladio L', P052, 'Book Antiqua', Georgia, serif;
   --h-ink: #e8f1f2;
@@ -48,17 +33,6 @@
   --h-haze-b: rgb(201 138 0 / 0.12);
 }
 
-/* ---- The page title: one line, in the serif, above the three pains ---- */
-html :is(h1#_top, .sluis-title h1) {
-  font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'URW Palladio L', P052, 'Book Antiqua', Georgia, serif;
-  font-size: clamp(1.35rem, 1rem + 1.3vw, 2rem);
-  font-weight: 600;
-  line-height: 1.15;
-  letter-spacing: -0.008em;
-  text-wrap: balance;
-}
-/* Starlight pads each content panel by 1.5rem; the pains come first, so the title sits
-   close to them. */
 .content-panel:not(:has(.home)) {
   padding-block: 1rem 0.5rem;
 }
@@ -183,53 +157,6 @@ html :is(h1#_top, .sluis-title h1) {
   color: var(--h-ink);
 }
 
-/* The first screen: what sluis is, and the call to action */
-.home .mission {
-  max-width: 64ch;
-  margin-top: 1.25rem;
-}
-.home .mission p {
-  margin: 0;
-}
-.home .mission-text {
-  font-family: var(--h-serif);
-  font-size: clamp(1.05rem, 0.95rem + 0.35vw, 1.2rem);
-  line-height: 1.4;
-  color: var(--h-ink);
-}
-.home .mission-name {
-  margin-top: 0.5rem !important;
-  font-size: 0.875rem;
-  line-height: 1.5;
-  color: var(--h-mute);
-}
-
-/* Two columns on a wide screen: what sluis is, and the two questions a visitor asks first. */
-.home .first {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.25rem clamp(1.5rem, 4vw, 3.5rem);
-  max-width: none;
-  margin-top: 0;
-}
-.home .first p + p {
-  margin-top: 0.75rem;
-}
-.home .first .first-state {
-  margin-bottom: 1.25rem;
-  padding: 0.6rem 0.9rem;
-  border-left: 4px solid var(--h-amber);
-  background: var(--h-surface);
-  font-size: 0.9375rem;
-  line-height: 1.5;
-}
-.home .first + .cta {
-  margin-bottom: clamp(2.5rem, 6vw, 4rem);
-}
-.home .band-more-link {
-  margin-top: 1.25rem;
-}
-
 /* The call to action, straight after the first screen */
 .home .cta {
   display: flex;
@@ -269,7 +196,7 @@ html :is(h1#_top, .sluis-title h1) {
 }
 
 @media (max-width: 60rem) {
-  .home :is(.band, .first) {
+  .home .band {
     grid-template-columns: minmax(0, 1fr);
     gap: 1.4rem;
   }
@@ -601,94 +528,6 @@ html :is(h1#_top, .sluis-title h1) {
   color: var(--h-amber);
 }
 
-/* ---- Status ---- */
-.home .verdict {
-  max-width: 28ch;
-  margin: 0.9rem 0 0;
-  font-family: var(--h-serif);
-  font-size: clamp(1.4rem, 1rem + 1.4vw, 2rem);
-  line-height: 1.2;
-  color: var(--h-ink);
-}
-.home .figures {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
-  gap: 1rem 0;
-  margin: 1.75rem 0 0;
-}
-.home .figures > div {
-  padding: 0 1rem;
-  border-left: 2px solid var(--h-line);
-}
-.home .figures dt {
-  font-size: 0.8125rem;
-  color: var(--h-mute);
-}
-.home .figures dd {
-  margin: 0.2rem 0 0;
-  font-family: var(--h-serif);
-  font-size: 1.5rem;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  color: var(--h-ink);
-  overflow-wrap: anywhere;
-}
-.home .status-note {
-  max-width: 72ch;
-  margin: 1rem 0 0;
-  font-size: 0.875rem;
-  color: var(--h-mute);
-}
-.home .status .answer-links {
-  margin-top: 1.25rem;
-}
-
-/* ---- The phase strip of the status block ---- */
-.home .phases ol {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
-  gap: 0.5rem;
-  margin: 1.5rem 0 0;
-  padding: 0;
-  list-style: none;
-}
-.home .phases li {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  padding: 0.6rem 0.85rem;
-  border: 1px solid var(--h-line);
-  border-radius: 0.6rem;
-  background: var(--h-card);
-}
-.home .phases li.now {
-  border-color: var(--h-amber);
-  border-width: 2px;
-}
-.home .phases a {
-  display: flex;
-  flex-direction: column;
-  color: var(--h-ink);
-  text-decoration: none;
-}
-.home .phases a:hover b {
-  text-decoration: underline;
-}
-.home .phases a span,
-.home .phases em {
-  font-size: 0.8125rem;
-  font-style: normal;
-  color: var(--h-mute);
-}
-.home .phases li.now em {
-  color: var(--h-amber);
-}
-.home .answer .status-line {
-  font-size: 0.9375rem;
-  color: var(--h-mute);
-}
-
 /* ---- Phones: the clouds become grids, the principles one column ---- */
 @media (max-width: 48rem) {
   .home .cloud {
@@ -728,5 +567,362 @@ html :is(h1#_top, .sluis-title h1) {
         stroke-dashoffset: 0;
       }
     }
+  }
+}
+
+/* ---- The front page ---- */
+.content-panel:has(.home) .sl-container {
+  max-width: 100rem;
+}
+/* The title panel of the front page is empty: the page writes its own (components/home/Home.astro). */
+.content-panel:has(+ .content-panel .home) {
+  display: none;
+}
+.home h1 {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-family: var(--h-serif);
+  font-size: clamp(1.75rem, 1rem + 2vw, 2.75rem);
+  font-weight: 600;
+  line-height: 1.12;
+  color: var(--h-ink);
+  text-wrap: balance;
+}
+.home .hero-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem clamp(1.5rem, 3vw, 3.5rem);
+}
+.home .hero-top p {
+  margin: 0;
+}
+.home .hero-text > p + p {
+  margin-top: 0.75rem;
+}
+.home .mission-text {
+  font-family: var(--h-serif);
+  font-size: clamp(1.05rem, 0.95rem + 0.35vw, 1.2rem);
+  line-height: 1.45;
+}
+.home .state {
+  padding: 0.9rem 1.1rem 1rem;
+  border-left: 4px solid var(--h-amber);
+  background: var(--h-surface);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.home .hero-top .state > * + * {
+  margin-top: 0.6rem;
+}
+.home .state-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.25rem 0.6rem;
+  border: 2px solid var(--h-water);
+  border-radius: 0.4rem;
+  background: var(--h-card);
+}
+.home .state-list li + li {
+  margin-top: 0.35rem;
+}
+.home .state-list em {
+  flex: none;
+  font-style: normal;
+  font-size: 0.8125rem;
+  color: var(--h-mute);
+}
+/* The three states: a solid line, a thin line, a dashed line. */
+.home .next {
+  border-width: 1px !important;
+}
+.home .planned {
+  border-style: dashed !important;
+  border-width: 1px !important;
+  border-color: var(--h-mute) !important;
+}
+
+/* ---- The drawing of the main way: a canal lock seen from above ---- */
+.home .lock {
+  margin: 2rem 0 0;
+}
+.home .lock h2 {
+  max-width: none;
+  font-size: clamp(1.35rem, 1rem + 1vw, 1.75rem);
+}
+.home .lock-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6.5rem minmax(0, 1.5fr) 6.5rem minmax(0, 1.25fr);
+  grid-template-areas:
+    'idp . . . .'
+    'who in chamber out systems';
+  align-items: stretch;
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+.home .lock p,
+.home .lock ul,
+.home .lock ol,
+.home .lock li {
+  margin: 0;
+}
+.home .lock h3 {
+  margin-bottom: 0.5rem;
+  font-size: 1.15rem;
+}
+.home .lock-idp {
+  grid-area: idp;
+  margin-bottom: 0.6rem !important;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--h-line);
+  border-radius: 0.5rem;
+  background: var(--h-surface);
+}
+.home .lock-who {
+  grid-area: who;
+}
+.home .lock-systems {
+  grid-area: systems;
+}
+.home .lock-who li,
+.home .lock-systems li {
+  padding: 0.4rem 0.7rem;
+  border: 2px solid var(--h-water);
+  border-radius: 0.5rem;
+  background: var(--h-card);
+}
+.home .lock :is(.lock-who, .lock-systems) li + li {
+  margin-top: 0.4rem;
+}
+@media (min-width: 75rem) {
+  .home .lock-systems ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem;
+  }
+  .home .lock .lock-systems li + li {
+    margin-top: 0;
+  }
+}
+.home .lock li em {
+  display: block;
+  font-style: italic;
+  font-size: 0.8125rem;
+  color: var(--h-mute);
+}
+.home .lock-flow {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 0.4rem;
+  text-align: center;
+  font-family: var(--h-serif);
+  font-style: italic;
+  color: var(--h-mute);
+}
+.home .lock-flow-in {
+  grid-area: in;
+}
+.home .lock-flow-out {
+  grid-area: out;
+}
+.home .lock-flow::after {
+  content: '\2192';
+  font-style: normal;
+  font-size: 1.75rem;
+  color: var(--h-water);
+}
+/* The walls of the chamber above and below, a gate on each side. */
+.home .lock-chamber {
+  grid-area: chamber;
+  position: relative;
+  padding: 0.75rem 1.25rem 1rem;
+  border-block: 8px solid var(--h-water);
+  background: var(--h-water-soft);
+}
+.home .lock-chamber::before,
+.home .lock-chamber::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  width: 0.9rem;
+  background: var(--h-water);
+  clip-path: polygon(0 0, 30% 0, 100% 50%, 30% 100%, 0 100%, 70% 50%);
+}
+.home .lock-chamber::before {
+  left: -0.25rem;
+}
+.home .lock-chamber::after {
+  right: -0.25rem;
+}
+.home .lock-chamber ol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  counter-reset: step;
+}
+.home .lock-chamber ol li {
+  padding: 0.5rem 0.6rem;
+  border-radius: 0.5rem;
+  background: var(--h-card);
+}
+.home .lock-chamber ol b {
+  display: block;
+}
+.home .lock-chamber ol b::before {
+  counter-increment: step;
+  content: counter(step) '. ';
+}
+.home .lock-chamber ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.home .lock-chamber ul li {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--h-water);
+  border-radius: 0.4rem;
+}
+.home .lock figcaption {
+  margin-top: 0.6rem;
+  font-size: 0.875rem;
+  color: var(--h-mute);
+}
+@media (max-width: 64rem) {
+  .home .lock-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'idp' 'who' 'in' 'chamber' 'out' 'systems';
+  }
+  .home .lock-flow {
+    padding: 0.4rem 0;
+  }
+  .home .lock-flow::after {
+    content: '\2193';
+    line-height: 1.2;
+  }
+  .home .lock-chamber {
+    padding-inline: 1.1rem;
+  }
+}
+@media (max-width: 40rem) {
+  .home .lock-chamber :is(ol, ul) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- Sections of the front page ---- */
+.home .pain {
+  margin-top: 2.25rem;
+}
+.home h2 {
+  max-width: none;
+  font-size: clamp(1.4rem, 1rem + 1.2vw, 2rem);
+}
+.home .problems .band {
+  margin-top: 1rem;
+}
+.home .problems .band h2,
+.home .problems .band-col h2 {
+  font-size: 1.25rem;
+}
+.home .band-more-link {
+  margin-top: 1rem;
+}
+.home .cols {
+  display: grid;
+  gap: 1.5rem clamp(1.5rem, 3vw, 3rem);
+  margin-top: 1rem;
+  align-items: start;
+}
+.home .cols.pain {
+  margin-top: 2.25rem;
+}
+.home .cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.home .cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.home .cols > * {
+  min-width: 0;
+  margin-top: 0;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+.home .cols > * > * + * {
+  margin-top: 0.6rem;
+}
+.home .cols > * p {
+  margin-bottom: 0;
+}
+.home .cols-3 > * {
+  padding-top: 0.75rem;
+  border-top: 4px solid var(--h-water);
+}
+.home .cols-3 > .no {
+  border-top-color: var(--h-amber);
+}
+.home .cols-3 > .asked {
+  border-top-color: var(--h-mute);
+}
+.home .mark-state em {
+  display: inline-block;
+  padding: 0 0.6rem;
+  border: 2px solid var(--h-water);
+  border-radius: 0.4rem;
+  font-style: normal;
+  font-size: 0.8125rem;
+}
+.home .and-not {
+  margin-top: 1rem;
+}
+.home ul.bullets {
+  list-style: disc;
+  padding-left: 1.1rem;
+}
+.home .bullets li + li {
+  margin-top: 0.3rem;
+}
+.home .family-list li {
+  padding: 0.3rem 0;
+  border-top: 1px solid var(--h-line);
+}
+.home pre {
+  overflow-x: auto;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--h-line);
+  border-radius: 0.5rem;
+  background: var(--h-card);
+  color: var(--h-ink);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+.home code {
+  overflow-wrap: anywhere;
+}
+.home pre code {
+  overflow-wrap: normal;
+}
+.home .low {
+  margin-top: 2.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--h-line);
+  font-size: 0.875rem;
+  color: var(--h-mute);
+}
+.home .low p {
+  margin: 0.4rem 0 0;
+}
+@media (max-width: 64rem) {
+  .home :is(.hero-top, .cols-3, .cols-2) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* On a phone the state comes first after the title. */
+  .home .hero-top .state {
+    grid-row: 2;
   }
 }

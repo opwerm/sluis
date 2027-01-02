@@ -6,7 +6,7 @@ sidebar:
   order: 5
 ---
 
-The pages on this site describe the **target state** of sluis v2: what it is meant to be, until it is built. A page is not a promise that the thing exists, so it says how far it has got. The [writing style](#writing-style) below holds for everything in the repository, commit messages included.
+The pages on this site describe the design of sluis v2: what it is meant to be. A page is not a promise that the thing is released: [What works](/what-works/) says what is. The [writing style](#writing-style) below holds for everything in the repository, commit messages included.
 
 ## Where a page lives
 
@@ -39,16 +39,15 @@ Pages have no "Edit page" link: the site publishes no link into the repository t
 
 ## Status
 
-Every page has a required `status` in its front matter, shown as a badge next to the title and checked in CI:
+Every page has a required `status` in its front matter, checked in CI:
 
-| Status | Badge | Meaning |
+| Status | Badge | Use it for |
 |---|---|---|
-| `target` | Target state | Describes the design; not built yet. |
-| `partial` | Partly built | Describes the design; part of it is built and part is not. |
-| `page` | Page complete | A page about the project itself. Complete; describes nothing that is built. |
-| `shipped` | Shipped | Describes what has been built and released. Nothing uses it until code ships. |
+| `target` | Version 2: in test | A page that describes the design, none of it released. |
+| `partial` | Version 2: in test | A page that describes the design, part of it released. |
+| `page` | none | A page about the project itself, or a page that says the state of each thing itself. |
 
-The status also starts the page in `llms.txt`. Change it in the pull request that builds the thing. When a page and a [decision record](/decisions/) disagree, the record is the reasoning and the page is fixed.
+`target` and `partial` show one badge and one sentence, because one wording is true on every such page: sluis version 2 is in test, it runs but not yet for work you depend on, and the page may describe more than is released. What is released, what comes in the next release and what is planned is said on one page only, [What works](/what-works/). The sentence also starts the page in `llms.txt`. When a page and a [decision record](/decisions/) disagree, the record is the reasoning and the page is fixed.
 
 ## Asides
 

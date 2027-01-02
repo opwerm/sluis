@@ -1,0 +1,130 @@
+---
+// The front page: one sentence, what sluis is and where it stands, the drawing of the main way, the problems
+// (PainBand.astro), three things to rely on, whether it is for you, one example and where sluis fits. What is released
+// is said in one place for the whole site: /what-works/.
+import { STATE_DATE, VERSION } from '../../home-state.mjs';
+import Lock from './Lock.astro';
+import PainBand from './PainBand.astro';
+
+// The date does not break across lines.
+const date = STATE_DATE.replaceAll(' ', '\u00a0');
+const src = `https://github.com/opwerm/sluis/blob/v${VERSION}/`;
+---
+
+<div class="hero-top">
+  <h1 id="_top" data-page-title>People sign in with the account they already have, and get short-lived access to your systems.</h1>
+  <div class="hero-text">
+    <p class="mission-text">sluis is an open-source identity and access broker. It stands between the identity provider you have and the systems you run: Kubernetes, AWS, your own applications. It checks one reviewed set of rules, gives out a token for one system that lasts a short time, and writes each step to a log in which a change shows.</p>
+    <p><b>For</b> a small organisation, a platform team or a self-hosted lab that today keeps the access settings of a dozen systems aligned by hand.</p>
+    <div class="cta">
+      <a class="btn btn-primary" href="/demo/">See the live demo</a>
+      <a class="btn" href="/examples/">Examples</a>
+      <a class="btn" href="/when-not-to-use-it/">When not to use it</a>
+      <a class="btn btn-quiet" href="https://github.com/opwerm/sluis">Source on GitHub</a>
+    </div>
+  </div>
+  <aside class="state" aria-label="Where it stands">
+    <p><b>Version {VERSION}, {date}. In test:</b> it runs, but not yet for work you depend on.</p>
+    <p><b>Use test data only.</b> Until release 0.1.0 an update may lose your data. <a href="/when-not-to-use-it/">When not to use it</a></p>
+    <ul class="state-list">
+      <li class="released"><span>People, and the AI agents they allow</span> <em>released</em></li>
+      <li class="next"><span>Short-lived keys for storage buckets</span> <em>in the next release</em></li>
+      <li class="planned"><span>Programs and CI jobs, with no stored secret</span> <em>planned</em></li>
+    </ul>
+    <p><a href="/what-works/">What works: every function, its state and what proves it</a></p>
+  </aside>
+</div>
+
+<Lock />
+
+<section class="pain problems" aria-labelledby="problems">
+  <h2 id="problems">The problems it is made for</h2>
+  <PainBand />
+</section>
+
+<section class="pain" aria-labelledby="rely">
+  <h2 id="rely">Three things you can rely on</h2>
+  <div class="cols cols-3">
+    <div>
+      <h3>sluis stores no password.</h3>
+      <p class="mark-state released"><em>released</em></p>
+      <p>Proof: the list of everything sluis stores has no kind for a password (<a href={`${src}docs/architecture/kinds.yaml`}><code>kinds.yaml</code></a>). The tests sign in at a real identity provider in a container, Keycloak, and never at an account in sluis.</p>
+    </div>
+    <div>
+      <h3>A person you hold is refused from then on.</h3>
+      <p class="mark-state released"><em>released</em></p>
+      <p>Proof: a test holds a test person. Their refresh and their new sign-in are then refused (<a href={`${src}tests/e2e/person/persons.go`}><code>persons.go</code></a>). It runs on one machine, in containers.</p>
+    </div>
+    <div>
+      <h3>A change in the audit log shows.</h3>
+      <p class="mark-state released"><em>released</em></p>
+      <p>Proof: a test changes the last byte of every entry bundle in a copy of the log. <code>sluis audit verify</code> must then end with exit code 3 and name the files (<a href={`${src}tests/e2e/spine/verifyrefusal.go`}><code>verifyrefusal.go</code></a>).</p>
+    </div>
+  </div>
+  <p class="and-not"><b>And not yet:</b> sluis has had no independent security review. Signed release files are planned; a release has checksums and a signed git tag. <a href="/when-not-to-use-it/">When not to use it</a></p>
+</section>
+
+<section class="pain" aria-labelledby="for-you">
+  <h2 id="for-you">Is it for you?</h2>
+  <div class="cols cols-3">
+    <div class="yes">
+      <h3>Yes, when</h3>
+      <ul class="bullets">
+        <li>You have an identity provider that speaks OpenID Connect. The tests use Keycloak.</li>
+        <li>People should reach Kubernetes, AWS and your own applications with short-lived tokens, not with stored keys.</li>
+        <li>You want the rules as files that you review like code.</li>
+        <li>You run Linux machines of your own: one computer for a test, or small boards.</li>
+        <li>You can work with test data now, and wait for release 0.1.0 before real use.</li>
+      </ul>
+    </div>
+    <div class="no">
+      <h3>No, when</h3>
+      <ul class="bullets">
+        <li>You need it for real users or real secrets now.</li>
+        <li>You need accounts and passwords: sluis has none. Take an identity provider.</li>
+        <li>Programs and CI jobs must get credentials now. That is planned.</li>
+        <li>You need only a login in front of web pages. Take session, or the filter of your gateway.</li>
+        <li>You need secrets made on demand, or encryption as a service. Take a secrets manager.</li>
+      </ul>
+      <p><a href="/when-not-to-use-it/">When not to use it, and what to take instead</a></p>
+    </div>
+    <div class="asked">
+      <h3>Two questions people ask first</h3>
+      <p><b>Is it an identity provider?</b> To your applications, yes: they sign people in through sluis with OpenID Connect. But sluis creates no accounts and stores no password. People come from the directory you already have. sluis keeps a record of each person who has signed in: an id, and the name and e-mail address from your directory, encrypted.</p>
+      <p><b>And a login in front of web pages?</b> sluis checks who somebody is and decides which systems they may use. A website still needs something that keeps the person signed in. <a href="https://truvity.github.io/session/">session</a> signs people in to the websites behind your gateway, at the OpenID Connect issuer you already have, and keeps their tokens on the server. session is a client of an OpenID Connect issuer that accepts <a href="/reference/contracts/#client-authentication"><code>private_key_jwt</code></a>; sluis can be one. Tested with version 1; not yet with version 2.</p>
+    </div>
+  </div>
+</section>
+
+<div class="cols cols-2 pain">
+  <section aria-labelledby="example">
+    <h2 id="example">One example: shut out a stolen account</h2>
+    <p>Somebody else can sign in as one of your people. Hold the person. sluis ends their sign-ins, and refuses their next sign-in and their next refresh.</p>
+    <pre><code>$ sluis persons hold --person up/bob --reason r
+the person is held
+ended: 2 browser sign-ins, 1 sessions of applications and devices, 0 agent sessions
+no session of this person ended at a program in the last 24 hours</code></pre>
+    <p><code>up/bob</code> names the person: the name you gave the identity provider, a slash, and the person's id at that provider. After the count, sluis lists the programs where a session of this person ended, and says whether each was told. Here there are none.</p>
+    <p>Next: <a href="/demo/">See the live demo</a> · <a href="/examples/">More examples</a> · <a href="/operations/stolen-account/">Shut out a stolen account, step by step</a> · <a href="/runtimes/local/">Install on one machine</a></p>
+  </section>
+
+  <section aria-labelledby="family">
+    <h2 id="family">Where it fits</h2>
+    <ul class="family-list">
+      <li><b>sluis</b>: sign-in, short-lived access, stored secrets, and keys for other programs.</li>
+      <li><a href="https://atoom.id">atoom</a>: the parts sluis is built on: building blocks for keys, encryption and storage.</li>
+      <li><a href="https://truvity.github.io/session/">session</a>: keeps people signed in on the websites behind your gateway. sluis can be its issuer.</li>
+      <li><a href="https://truvity.github.io/audit/">audit</a>: the signed log. sluis writes its records with audit's libraries.</li>
+      <li><a href="https://truvity.github.io/quota/">quota</a>: says yes or no before an action that has a limit. sluis checks no limit of a product; your product asks quota.</li>
+      <li><a href="https://ritueel.id">ritueel</a>: plans and records each use of a root key. A root must sign the certificate of each board once a year. ritueel is recommended for it; any certificate authority that follows the hand-off contract works.</li>
+    </ul>
+    <p>Keys for other programs belong to sluis: a program locks its data with a key that never leaves sluis. Root keys are not in sluis.</p>
+    <p>session, audit and quota are sibling projects developed at Truvity. <a href="https://hive.tsarev.id">The hive</a> is the place to test and use these projects together. <a href="https://atoom.id/together">How the projects fit together</a> · <a href="https://tsarev.id">Who maintains them</a></p>
+  </section>
+</div>
+
+<section class="low">
+  <p><b>Version 1</b> is in service and has <a href="/v1/">its own documentation</a>. It shares no code with version 2. This site describes version 2.</p>
+  <p><b>The name.</b> <i>sluis</i> is Dutch for a canal lock: a vessel passes between two water levels only through a chamber someone controls. Pronounced /slœy̯s/, roughly &ldquo;slouse&rdquo;. <a href="https://commons.wikimedia.org/wiki/File:Nl-sluis.ogg">Hear it</a></p>
+  <p>sluis is under the MIT licence: <a href="https://github.com/opwerm/sluis">opwerm/sluis</a>. A security problem: report it in private, as <a href="https://github.com/opwerm/sluis/blob/main/SECURITY.md">SECURITY.md</a> says, not in an issue.</p>
+</section>

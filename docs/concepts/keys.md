@@ -1,7 +1,7 @@
 ---
 title: Keys
 description: "How sluis holds keys: key@ hosts atoom's seal block; which keys a boundary and a tenant get, who may use which, the token certificate and compromise."
-status: target
+status: partial
 sidebar:
   order: 3
 ---
@@ -155,12 +155,7 @@ Each board has a card of its own, a YubiKey in PIV mode, and every key of the bo
 
 ### The card slot map
 
-The map that says which card slot serves which purpose is atoom's: the reference slot map and its check are on atoom's [slot plan](https://github.com/opwerm/atoom/blob/master/key/slotplan/docs/slot-plan.md) page. The purposes in it are sluis's, and sluis decides how the map is used ([ADR 0006](/decisions/0006-keys-and-sealing/#the-slot-plan)):
-
-- **One slot per purpose and per algorithm, and the map is pinned** (version 2). Every board of a version has the same layout, so enabling a purpose later never renumbers the keys of a live card. A slot is generated only when its purpose is enabled.
-- **Six slots are rotation spares,** and a purpose that the map does not hold is named in the `KeyPlan` with one of them.
-- **The `KeyPlan` holds each node's slot map,** a plain document that only owners write, so reviewed like any config. `sluis config check`, `sluis key request` and board initialisation refuse a collision and an enabled purpose with no slot.
-- **Built and planned.** The card driver serves the slots of the first ten rows of the map; the rest are planned with the boards work on the [roadmap](/roadmap/), and key@ refuses a `KeyPlan` that enables one of them on a card.
+The map that says which place on the card serves which purpose is atoom's: see atoom's [slot plan](https://github.com/opwerm/atoom/blob/master/key/slotplan/docs/slot-plan.md). The purposes are sluis's, and the generated [keys page](/reference/keys/) lists them. The map is pinned, so enabling a purpose later never renumbers the keys of a live card. The card driver serves a part of the purposes; the rest are planned with the boards work on the [roadmap](/roadmap/).
 
 ## The token-signing key
 

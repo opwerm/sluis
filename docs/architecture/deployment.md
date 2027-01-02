@@ -1,7 +1,7 @@
 ---
 title: Deployment and listeners
 description: "L3: how IAM, key policies, systemd, nftables, Landlock and pods hold each unit to the registries, what listens where, and the residual risk."
-status: target
+status: partial
 sidebar:
   order: 3
 ---
@@ -15,9 +15,9 @@ Two things are enforced, and they are enforced separately:
 
 ## Enforcement per runtime
 
-Every mechanism is generated from the registries; none is written by hand.
+Every mechanism is generated from the registries; none is written by hand. Released: the systemd units with their sandbox settings, and the deny-matrix tests of the local installation. Planned: the firewall rules for each uid, Landlock, and the rows of serverless and kubernetes.
 
-| Runtime | Identity of a unit | Who reaches storage and keys | systemd sandboxing | nftables per uid | Landlock |
+| Runtime | Identity of a unit | Who reaches storage and keys | systemd sandboxing | nftables per uid (planned) | Landlock (planned) |
 | ------- | ------------------ | ---------------------------- | ------------------ | ---------------- | -------- |
 | **bare-metal** (a board, a virtual machine, local Docker) | The peer uid on the unit's socket; `sluis-node` issues a workload token per actor from that uid | Only store@, key@ and exporter@, through drivers whose socket only the owner opens. key@ has the card to itself | Every unit (not in a container) | Default-deny egress with per-uid allow-lists, IMDS closed on a cloud VM, rqlite's Raft port between peers | Per actor where the kernel has it (5.13 or later) |
 | **serverless** (AWS Lambda) | The function's role, one per actor and per holder. Calls between functions are authorised by a resource policy | Only the roles of the holders' functions; a work function's role may invoke and hand records to audit's transport | The platform's sandbox | Not available. A VPC route can cut `policy` off entirely | Optional, in process |
@@ -109,7 +109,7 @@ The systemd floor is 252, which Ubuntu 26.04 LTS, Rocky Linux 10.x and Amazon Li
 
 ### nftables per uid
 
-The firewall is default-closed and keyed on the owner of the socket:
+Planned. The firewall is default-closed and keyed on the owner of the socket:
 
 - **IMDS** (`169.254.169.254` and its IPv6 address) is dropped for every uid but the node agent, so a compromised actor cannot reach the instance role.
 - **Egress** is an allow-list per uid (`meta skuid`) from the egress classes of the actor registry: an adapter reaches its vendor's hosts, store@ reaches its engine and its sources, key@ reaches a cloud key service where the installation has one. `entry`, `policy`, `signer` and every other actor with no egress class have no network at all.
@@ -121,7 +121,7 @@ The firewall sees packets and no Unix sockets. So a unit that has no network doe
 
 ### Landlock
 
-Each actor restricts itself with Landlock after start-up: it may read its own configuration and credentials directory and read and write its own runtime directory, and nothing else. This holds even if a bug lets code run inside the actor. It needs a kernel with Landlock (5.13 or later); where it is missing, `sluis doctor` warns and the other layers carry the load.
+Planned. Each actor restricts itself with Landlock after start-up: it may read its own configuration and credentials directory and read and write its own runtime directory, and nothing else. This holds even if a bug lets code run inside the actor. It needs a kernel with Landlock (5.13 or later); where it is missing, `sluis doctor` warns and the other layers carry the load.
 
 ### The deny matrix
 
@@ -149,7 +149,7 @@ An example of the socket directory on one board (illustrative):
 ```text
 /run/sluis/
   entry/prod.sock           entry's public API, every route; the forwarder's
-  entry/prod-outside.sock   with edge: cloudflare, the outside routes alone; cloudflared forwards here
+  entry/prod-outside.sock   the separate entrance for requests from the internet
   entry/prod-console.sock   the console's host: its pages and its API
   session/prod.sock         group: entry, console
   session/prod/admin.sock   root on the node alone
@@ -168,39 +168,7 @@ The socket, unit and user of `signin` still carry the executable's name, `sessio
 
 ### The edge connector reaches a Unix socket
 
-On bare-metal the edge connector is `cloudflared` running as a tunnel. It makes outbound connections only and forwards to a Unix socket of `entry` as a `unix:` origin, so the node accepts no inbound connection from the network. The `Boundary` declares `edge: cloudflare`, and `entry` then has a second socket for the connector, `<boundary>-outside.sock`. `cloudflared` runs as the user `sluis-edge-connector-<boundary>` (the registry's `edge-connector`), which the packages give a group and no unit. An example `config.yaml` (the tunnel id and the domain are placeholders):
-
-```yaml
-tunnel: <tunnel-id>
-credentials-file: /etc/cloudflared/<tunnel-id>.json
-
-ingress:
-  - hostname: sluis.example.com
-    service: unix:/run/sluis/entry/prod-outside.sock
-  - service: http_status:404
-```
-
-Each socket admits one peer, by the uid the kernel reports (`SO_PEERCRED`):
-
-| | `<boundary>.sock` | `<boundary>-outside.sock` |
-|-|-------------------|---------------------------|
-| Admits | `harness-forwarder` | `edge-connector` |
-| Serves | every route of the front | the outside routes alone |
-| Client address | the last `X-Forwarded-For` entry; `CF-Connecting-IP` is ignored | `CF-Connecting-IP`; `X-Forwarded-For` is ignored |
-
-- **The outside routes** are the discovery document (both well-known names), `/jwks`, `/authorize`, `/callback`, `/passkeys/signin`, `/token`, `/device_authorization`, `/device`, `/device/decision`, `/login/agent-consent`, `/userinfo`, `/revoke`, `/signout`, `/sessions` and `/end_session` ([REQ-SEC-056](/requirements/sec/#REQ-SEC-056)).
-- **Everything else is served at home only:** `/healthz`, `/credentials/<target>`, the KV service, the operator APIs of sessions and persons, the audit front and the console's host, and the two routes that add a passkey, `/passkeys/add` and `/passkeys/register`. Outside they are answered as a path that does not exist. A page of a sign-in from outside says that a passkey is added at home, and shows no link.
-- **Every route says which it is,** in the route table of `entry`: a route without that does not compile.
-- **A request outside needs the edge's address.** Without exactly one `CF-Connecting-IP` that holds one address, it is refused ([REQ-SEC-057](/requirements/sec/#REQ-SEC-057)).
-- **Each socket has its own limits per client,** and its own for the clients that are not declared. The limits by address and by user code are one set for both sockets ([REQ-SEC-058](/requirements/sec/#REQ-SEC-058)). Outside there are bounds of its own, which `entry` keeps in memory ([What the outside socket takes](/reference/contracts/#what-the-outside-socket-takes)).
-- **Records are shared outside.** What no limit admitted and was refused, what a limit refused, and the public documents have a record each for the first ten of a kind in a minute, and past them one record with their number. What a limit admitted, and every request that is answered with success on another route, has its own record. The rules of the forwarder's socket are as before.
-- **Connections outside are bounded.** At most 128 at once, and no more than a quarter of the files the process may open, read at its start, so that the rest stays for home. A connection carries one request over HTTP/1, has 10 seconds for its head and 60 seconds in all, and at most 32 KiB of head. Each socket is served independently; one that cannot be made is logged and tried again.
-- **The edge connector's socket serves development installations for now** ([REQ-DEPLOY-047](/requirements/deploy/#REQ-DEPLOY-047)). With another environment `entry` does not open it, says so in one log line and serves the forwarder's socket; `sluis config check` warns.
-- **The socket follows the `Boundary`.** `entry` reads `edge` and `environment` before it makes the socket, and about once a minute afterwards. A `Boundary` that no longer declares `edge: cloudflare` for development closes it: the connections end, the file is removed, the forwarder's socket stays. A change back opens it again. Neither needs a restart. While the `Boundary` cannot be read, an open socket stays open, a closed one stays closed, and one log line says so. [Incident response](/security/incident-response/#the-socket-of-the-edge-connector) says how to close it.
-
-The connector's credentials file is readable by the connector alone: mode `0400`, owned by `sluis-edge-connector-<boundary>`. `entry` is in the connector's group, so a file that the group can read is one that `entry` can read.
-
-The outside listener is public by design, and the actor each request is routed to authenticates it. `entry` holds nothing, routes only to sockets that no process outside the call graph can open, and has no network to reach out with.
+A bare-metal installation declares how it is reached: through a tunnel to Cloudflare (`edge: cloudflare`) or through a forwarder that the operator runs (`edge: forwarder`) ([0072](/decisions/0072-a-bare-metal-installation-declares-its-edge-may-be-private-and-may-publish-only-discovery-and-the-key-set/)). With a tunnel the connector makes outbound connections only, so a board accepts no inbound connection for sluis. Requests from the internet come in through a separate entrance of `entry`.
 
 ### Where `entry`'s listener is, per runtime
 

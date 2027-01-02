@@ -1,14 +1,10 @@
 ---
-// Starlight's two-column layout (content plus a right-hand table of contents)
-// replaced by a single column. The table of contents is not a column any more:
-// PageSidebar.astro renders it as the collapsible "On this page" bar at the top
-// of the content, so the content gets the whole width beside the left sidebar.
-// Upgrade note: the default component also positions the right column and
-// narrows the main pane for it; none of that applies to one column.
+// Starlight's two-column layout replaced: one column, with "On this page" beside it only on a very wide screen
+// (PageSidebar.astro, src/styles/layout.css).
 ---
 
 <div class="sluis-main">
-  {Astro.locals.starlightRoute.toc && <slot name="right-sidebar" />}
+  {Astro.locals.starlightRoute.toc && <div class="sluis-toc print:hidden"><slot name="right-sidebar" /></div>}
   <div class="main-pane"><slot /></div>
 </div>
 

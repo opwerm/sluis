@@ -1,7 +1,7 @@
 ---
 title: Components and units
 description: "L2 and L3: actors and their three families, layers, naming, call graph, one writer per kind, fusion, units per installation and source layout."
-status: target
+status: partial
 sidebar:
   order: 2
 ---

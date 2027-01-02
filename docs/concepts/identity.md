@@ -1,7 +1,7 @@
 ---
 title: Identity
 description: "How sluis names people and machines: opaque subjects, sign-in, SPIFFE IDs, proofs and the exchange, cloud access, host enrolment and trust bundles."
-status: target
+status: partial
 sidebar:
   order: 5
 ---

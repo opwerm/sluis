@@ -1,10 +1,12 @@
 ---
 title: Runtimes
-description: The three runtimes sluis runs on, what each provides, which drivers sluis runs on which, and the four tested installations (local, boards, lambda, kubernetes).
-status: target
+description: The three kinds of place sluis is designed for, what each provides and which drivers fit which. The design in full behind Where it runs.
+status: partial
 sidebar:
   order: 0
 ---
+
+**Where can you run sluis?** Read [Where it runs](/where-it-runs/): four places, one table and the state of each. This page is the design in full behind it.
 
 A **runtime** is the kind of place sluis runs: how processes are started and what they can rely on. There are three ([0011](/decisions/0011-runtimes-and-installations/#runtime-kinds)). The word "environment" keeps its usual meaning: development, staging or production.
 
@@ -31,15 +33,15 @@ The steps of a request and the checks on it are the same on all three ([principl
 
 ## What each runtime provides
 
-| Capability | bare-metal | kubernetes | serverless |
+| Capability | bare-metal | serverless | kubernetes |
 |---|---|---|---|
-| Long-running processes | Yes | Yes | No (runs per event) |
-| Persistent local disk | Yes | Only with a per-pod volume | No |
-| Same-host Unix sockets | Yes, on the node | Yes, within a pod | Yes, within one function (extensions) |
-| Inbound connections between processes | Yes (between nodes, only the engine's Raft port) | Yes (Service) | No (only triggers or a gateway) |
-| Hardware devices | Yes | Partly (a pod pinned to its node) | No |
-| Nodes | 1 or N | 1 or N | Elastic (no node identity) |
-| Supervisor | systemd, or a container runtime for local Docker | kubelet | The platform |
+| Long-running processes | Yes | No (runs per event) | Yes |
+| Persistent local disk | Yes | No | Only with a per-pod volume |
+| Same-host Unix sockets | Yes, on the node | Yes, within one function (extensions) | Yes, within a pod |
+| Inbound connections between processes | Yes (between nodes, only the engine's Raft port) | No (only triggers or a gateway) | Yes (Service) |
+| Hardware devices | Yes | No | Partly (a pod pinned to its node) |
+| Nodes | 1 or N | Elastic (no node identity) | 1 or N |
+| Supervisor | systemd, or a container runtime for local Docker | The platform | kubelet |
 
 Serverless always comes with a provider, AWS Lambda today, so for serverless the provider is part of the runtime.
 
@@ -58,7 +60,7 @@ A job that must run once at a time takes a lease, which is a temp kind of the st
 
 ## Which drivers fit which runtime
 
-The drivers are [atoom's](https://github.com/opwerm/atoom#status): sluis runs them and writes none. atoom's [driver table](https://github.com/opwerm/atoom/blob/master/docs/packages.md) lists every driver with its package and its Lambda form, and says which has none. This table is what sluis runs where, narrowed on Kubernetes by [0011](/decisions/0011-runtimes-and-installations/#kubernetes). A tick means the driver fits, a cross means `sluis config check` refuses it, and a note is the condition.
+atoom's [driver table](https://github.com/opwerm/atoom/blob/master/docs/packages.md) lists every driver with its package and its Lambda form, and says which has none. This table is what sluis runs where, narrowed on Kubernetes by [0011](/decisions/0011-runtimes-and-installations/#kubernetes). A tick means the driver fits, a cross means `sluis config check` refuses it, and a note is the condition.
 
 | Role | Driver (atoom's) | Bare-metal, 1 node | Bare-metal, cluster | Serverless | Kubernetes |
 |---|---|---|---|---|---|
@@ -82,7 +84,7 @@ Every installation offers the `file` source driver: it needs nothing, and on Lam
 
 Which documents may come from which source is [0004](/decisions/0004-the-data-model/#storage-classes): config is read-only and plain, and the path it is read by is the trust ([0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)). The loading mechanics are [atoom's](https://github.com/opwerm/atoom/blob/master/docs/decisions/0008-blocks.md); the rules and the test vectors are on [Config documents](/reference/signed-config/).
 
-## The four tested installations
+## The four installations
 
 The tested installations choose the default drivers of their runtime. Pick by the failure you have to survive and the key custody you accept; the order in which they are built is on the [Roadmap](/roadmap/).
 
@@ -97,35 +99,17 @@ Lambda and Kubernetes installations sit behind the Cloudflare edge; a boards ins
 
 An installation serves one [boundary](/concepts/boundaries/) at L4, or the front of a federation with the boundaries below L4 inside it. A test installation serves no real user, trusts nothing, and lives outside the sluis host names. An installation runs in one region of one cloud provider, or on one set of boards; a second region is a second installation ([0011](/decisions/0011-runtimes-and-installations/#installations)).
 
-```mermaid
-flowchart TD
-  start["What do you need?"] --> dev{"Developing or<br/>testing sluis?"}
-  dev -- yes --> local["local"]
-  dev -- no --> cloud{"Run on AWS?"}
-  cloud -- no --> boards["boards"]
-  cloud -- yes --> k8s{"Already run<br/>Kubernetes?"}
-  k8s -- yes --> kube["kubernetes"]
-  k8s -- no --> lam["lambda"]
-```
+The four places side by side, with the state of each, are on [Where it runs](/where-it-runs/).
 
-Anything else is a possible installation: start from the nearest tested one and change drivers within the rules.
+Anything else is a possible installation: start from the nearest of the four and change drivers within the rules.
 
-**The reference installations** that the design is checked against are three: a three-board installation, which is the self-hosted one ([boards](#boards)); an internal installation for a company's own staff, on serverless ([lambda](#lambda)); and a Kubernetes installation on AWS (EKS) ([kubernetes](#kubernetes)). The [local](#local) installation is for development and serves no real user ([0011](/decisions/0011-runtimes-and-installations/#installations)).
+**Three of the four are for real use, and the design is checked against them:** a three-board installation, which is the self-hosted one ([boards](#boards)); an internal installation for a company's own staff, on serverless ([lambda](#lambda)); and a Kubernetes installation on AWS (EKS) ([kubernetes](#kubernetes)). The [local](#local) installation is for development and serves no real user ([0011](/decisions/0011-runtimes-and-installations/#installations)).
 
-The state of each: local is built, and its smoke tests run in CI on every push to `main` and before a release. The boards installation has its deploy and smoke test built, and its hardening and rehearsals planned. Lambda and kubernetes are planned: no deploy code exists yet ([0011](/decisions/0011-runtimes-and-installations/#installations)).
+The state of each: local is released, and its smoke tests run on every push to `main` and before a release. The boards installation is in test: its deploy and its smoke test are built, and real keys on the boards are planned. Lambda and kubernetes are planned: no deploy code exists yet ([0011](/decisions/0011-runtimes-and-installations/#installations)).
 
 ## The edge and the engines of each installation
 
 Each production installation has its own way in. Lambda and Kubernetes sit behind the Cloudflare edge. A boards installation declares `cloudflare` or `forwarder`, may be private, and a private one may publish the discovery document and the key set alone ([0072](/decisions/0072-a-bare-metal-installation-declares-its-edge-may-be-private-and-may-publish-only-discovery-and-the-key-set/)). sluis's own deploy code sets its side of the way in, and each installation's infrastructure code applies the Cloudflare records, rules and rate limits; sluis holds no Cloudflare credential in the core ([0011](/decisions/0011-runtimes-and-installations/#the-cloudflare-edge)). The key set and the discovery document are cacheable for less than the key pre-publish time.
-
-```mermaid
-flowchart LR
-  cf["Cloudflare edge"]
-  cf -->|"tunnel"| cfd["cloudflared"] --> eb["entry<br/>boards"]
-  fw["operator's<br/>forwarder"] -->|"or"| eb
-  cf -->|"proxied,<br/>mutual TLS"| gw["API Gateway<br/>custom domain"] --> lwa["Web Adapter"] --> el["entry<br/>Lambda"]
-  cf -->|"cluster's tunnel<br/>and gateway"| rel["edge relay"] --> ek["entry<br/>Kubernetes"]
-```
 
 The local installation has no Cloudflare: its forwarder ends TLS for a developer or a test harness. On Lambda the API's default `execute-api` endpoint is disabled, so the custom domain is the only way in. On Kubernetes a `cloudflared` sidecar in `entry`'s pod is an option for a cluster without its own tunnel.
 

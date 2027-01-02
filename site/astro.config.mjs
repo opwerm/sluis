@@ -9,6 +9,7 @@ import cloudflareWorkerMain from './src/cloudflare-worker-main.mjs';
 import { satteri } from '@astrojs/markdown-satteri';
 import { statusPlugin } from './src/remark-status.mjs';
 import { coveragePlugin } from './src/remark-coverage.mjs';
+import { sidebar } from './src/sidebar.mjs';
 
 // Starlight's default (prefetch every link on hover), stated here so the Vite
 // plugin below fills in the same values Astro's prefetch script is configured with.
@@ -161,9 +162,12 @@ export default defineConfig({
     '/reference/vocabulary/': '/reference/policy/#the-grant-vocabulary',
     '/runtimes/installations/': '/runtimes/',
     '/distribution/': '/distribution/packages/',
-    // The two pages of the trial, a release file that later releases do not have.
-    '/runtimes/trial/': '/runtimes/',
-    '/runtimes/trial-own-account/': '/runtimes/',
+    // The two pages of the trial, a release file that later releases do not have: the live demo takes its place.
+    '/runtimes/trial/': '/demo/',
+    '/runtimes/trial-own-account/': '/demo/',
+    // Folders with no page of their own.
+    '/security/': '/security/threat-model/',
+    '/operations/': '/operations/stolen-account/',
     ...decisionRedirects,
     ...problemRedirects,
   },
@@ -192,7 +196,7 @@ export default defineConfig({
     starlight({
       title: 'sluis',
       description:
-        'sluis is an open-source identity and access broker: one sign-in for people, programs and AI agents.',
+        'sluis is an open-source identity and access broker: sign-in and short-lived access to your systems.',
       favicon: '/favicon.svg',
       // A canal lock in a ring, high water before the gate and low water behind it, and the name with water in the u.
       // The letters are outlines of IBM Plex Mono SemiBold (OFL), so no font is loaded.
@@ -217,6 +221,12 @@ export default defineConfig({
         },
         { tag: 'meta', attrs: { property: 'og:site_name', content: 'sluis' } },
         { tag: 'meta', attrs: { property: 'og:type', content: 'website' } },
+        // The picture of a shared link (public/og.png).
+        { tag: 'meta', attrs: { property: 'og:image', content: 'https://sluis.id/og.png' } },
+        { tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
+        { tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
+        { tag: 'meta', attrs: { property: 'og:image:alt', content: 'sluis: sign-in and short-lived access to your systems' } },
+        { tag: 'meta', attrs: { name: 'twitter:image', content: 'https://sluis.id/og.png' } },
         {
           tag: 'script',
           attrs: { type: 'application/ld+json' },
@@ -224,7 +234,7 @@ export default defineConfig({
             '@context': 'https://schema.org',
             '@type': 'SoftwareSourceCode',
             name: 'sluis',
-            description: 'An identity and access broker: one sign-in for people, programs and AI agents.',
+            description: 'An identity and access broker: sign-in and short-lived access to your systems.',
             url: 'https://sluis.id/',
             codeRepository: 'https://github.com/opwerm/sluis',
             license: 'https://opensource.org/license/mit',
@@ -234,57 +244,19 @@ export default defineConfig({
       // The status badge beside each page title, its colours and the rule that
       // hides the status paragraph on the page (it stays in llms.txt). Footer
       // is the default one plus who maintains sluis and the diagram Expand script. TwoColumnContent and
-      // PageSidebar drop the right-hand "On this page" column for the dropdown
-      // at the top of the content (src/styles/layout.css sets the wide column).
+      // PageSidebar show "On this page" as a column on a very wide screen and as the
+      // dropdown at the top of the content below it (src/styles/layout.css).
       components: {
         PageTitle: './src/components/PageTitle.astro',
-        // The link to /about/ in the header and in the phone's menu.
-        SiteTitle: './src/components/SiteTitle.astro',
-        SocialIcons: './src/components/SocialIcons.astro',
+        // The front pages have no side menu: their header holds the menu words and a "Menu" button.
+        Header: './src/components/Header.astro',
         Footer: './src/components/Footer.astro',
         TwoColumnContent: './src/components/TwoColumnContent.astro',
         PageSidebar: './src/components/PageSidebar.astro',
       },
       customCss: ['./src/styles/layout.css', './src/styles/status.css', './src/styles/mermaid.css'],
       routeMiddleware: './src/route-middleware.ts',
-      sidebar: [
-        { label: 'Overview', slug: 'overview' },
-        { label: 'Why sluis', slug: 'why' },
-        { label: 'Live demo', link: '/demo/' },
-        { label: 'Design principles', slug: 'principles' },
-        { label: 'Concepts', items: [{ autogenerate: { directory: 'concepts' } }] },
-        { label: 'Architecture', items: [{ autogenerate: { directory: 'architecture' } }] },
-        { label: 'Reference', items: [{ autogenerate: { directory: 'reference' } }] },
-        { label: 'Security', items: [{ autogenerate: { directory: 'security' } }] },
-        { label: 'Runtimes', items: [{ autogenerate: { directory: 'runtimes' } }] },
-        { label: 'Operations', items: [{ autogenerate: { directory: 'operations' } }] },
-        { label: 'Integrations', items: [{ autogenerate: { directory: 'integrations' } }] },
-        {
-          label: 'Install and release',
-          items: [{ autogenerate: { directory: 'distribution' } }],
-        },
-        { label: 'Standards and conformance', items: [{ autogenerate: { directory: 'standards' } }] },
-        {
-          label: 'Project',
-          items: [
-            { label: 'About', slug: 'about' },
-            { label: 'Roadmap', slug: 'roadmap' },
-            // Built from the project board and the repository (src/pages/status.astro).
-            { label: 'Project status', link: '/status/' },
-            { label: 'v1 parity checklist', slug: 'features' },
-            { label: 'Decisions', link: '/decisions/' },
-            // Generated from docs/requirements/*.yaml (src/pages/requirements/).
-            { label: 'Requirements', link: '/requirements/' },
-            { label: 'Requirements matrix', link: '/requirements/matrix/' },
-            { label: 'Requirements coverage', link: '/requirements/coverage/' },
-          ],
-        },
-        {
-          label: 'Contributing',
-          items: [{ label: 'Overview', slug: 'contributing' }, { autogenerate: { directory: 'contributing' } }],
-        },
-        { label: 'v1 documentation', link: '/v1/' },
-      ],
+      sidebar,
       plugins: [
         // Fails the build on a broken internal link or anchor.
         starlightLinksValidator({
@@ -296,16 +268,16 @@ export default defineConfig({
           // The requirements pages are generated in src/pages from the catalogue
           // (custom pages the validator cannot see); lychee checks links to them.
           // So are the status page and /data/repo.json. The home page and /why/ are MDX too, so a link to
-          // them fails the same way.
+          // them fails the same way. /demo/ is the console's bundle, which `just site-build` puts into the built site.
           exclude: [
-            '/', '/why/', '/v1/', '/v1/**', '/decisions/', '/decisions/**', '/architecture/identity-explorer/',
+            '/', '/why/', '/demo/', '/changelog/', '/v1/', '/v1/**', '/decisions/', '/decisions/**', '/architecture/identity-explorer/',
             '/requirements/', '/requirements/**', '/status/', '/data/**',
           ],
         }),
         starlightLlmsTxt({
           projectName: 'sluis',
           description:
-            'sluis is an identity and access broker: one sign-in for people, programs and AI agents. Version 1 is in service and documented at /v1/. These pages describe version 2, which is in test. Each page starts with its status: target state, partly built, page complete (a page about the project itself) or shipped.',
+            'sluis is an identity and access broker: sign-in and short-lived access to your systems. Version 1 is in service and documented at /v1/. These pages describe version 2, which is in test and may describe more than is released: /what-works/ lists each function as released, in the next release or planned.',
           // Keep the Proposed asides (notes) in llms-small.txt as well.
           minify: { note: false },
         }),

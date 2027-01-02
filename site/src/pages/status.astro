@@ -32,6 +32,7 @@ const ADR = '/decisions/0014-the-site-is-static-on-cloudflare-workers/';
 >
   <div class="ps" data-project={board.available ? 'available' : 'unavailable'} data-options={board.available ? board.options.length : 0}>
     <p class="ps-design"><strong>{line}</strong></p>
+    <p>What is released, what comes in the next release and what is planned: <a href="/what-works/">What works</a>.</p>
     <p>
       The work on sluis v2, grouped by the <code>{FIELD}</code> field of the <a href={boardUrl}>project board</a>, in the field's
       order. Each requirement sits under the milestone it names, or, while it names none, under the milestone of the issues that deliver it (marked inferred), and each decision record under the milestone of

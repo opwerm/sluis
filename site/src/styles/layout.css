@@ -1,6 +1,64 @@
-/* Page layout: one wide column beside the left sidebar. Starlight's right-hand
-   "On this page" column is replaced by its dropdown at the top of the content
-   (src/components/TwoColumnContent.astro, PageSidebar.astro). */
+/* Look and layout of every page. The quiet water colours and the serif titles of the front page (home.css) are the
+   accents of the inner pages too. Dark is Starlight's default and light is its [data-theme='light'] override; every
+   text colour is checked against the surface it sits on (4.5:1).
+
+   Layout: one wide column beside the left sidebar. "On this page" is a column at the right edge in a window from about
+   1500 px, and Starlight's dropdown at the top of the content below that (components/TwoColumnContent.astro,
+   PageSidebar.astro). */
+:root {
+  --sl-color-bg: #0b171b;
+  --sl-color-bg-nav: #0e1d22;
+  --sl-color-bg-sidebar: #0e1d22;
+  --sl-color-accent-low: #0c3a40;
+  --sl-color-accent: #1a8a96;
+  --sl-color-accent-high: #8adce3;
+  /* No stock blue: notes and default badges are water too. */
+  --sl-color-blue-low: #0c3a40;
+  --sl-color-blue: #3aa7b3;
+  --sl-color-blue-high: #a6e6ec;
+  --sluis-serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'URW Palladio L', P052, 'Book Antiqua', Georgia, serif;
+}
+:root[data-theme='light'] {
+  --sl-color-bg: #f5f8f8;
+  --sl-color-bg-nav: #ffffff;
+  --sl-color-bg-sidebar: #ffffff;
+  --sl-color-accent-low: #cfe8ea;
+  --sl-color-accent: #0a6f7a;
+  --sl-color-accent-high: #064c54;
+  --sl-color-blue-low: #cfe8ea;
+  --sl-color-blue: #0a6f7a;
+  --sl-color-blue-high: #064c54;
+}
+html :is(.sluis-title h1, .sl-markdown-content :is(h2, h3), h1#_top) {
+  font-family: var(--sluis-serif);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  text-wrap: balance;
+}
+html .sluis-title h1 {
+  font-size: clamp(1.6rem, 1rem + 1.4vw, 2.25rem);
+  line-height: 1.15;
+}
+.sl-markdown-content h2 {
+  color: var(--sl-color-text-accent);
+}
+.content-panel:not(:has(.home)) {
+  padding-block: 1rem 0.5rem;
+}
+.content-panel:has(.home) {
+  padding-top: 0.75rem;
+}
+/* The marks of the menu: quiet. */
+.sidebar-content .sl-badge {
+  border-color: var(--sl-color-gray-4);
+  background: transparent;
+  color: var(--sl-color-gray-2);
+  font-weight: 400;
+}
+.sidebar-content [aria-current='page'] .sl-badge {
+  border-color: currentColor;
+  color: inherit;
+}
 
 :root {
   /* The content column. Starlight's default is 45rem, which wraps a wide table
@@ -15,14 +73,61 @@
   --__toc-width: 0rem;
 }
 
-/* Starlight drops the dropdown's height from the layout at 72rem, where it has
-   the right-hand column instead. The dropdown is now there at every width, so
-   the content starts below it and anchors scroll clear of it. */
-:root[data-has-toc] {
-  --sl-mobile-toc-height: 3rem;
+/* Below the width of the right column the dropdown is the table of contents. Starlight drops its height from the
+   layout at 72rem, so it is set again here: the content starts below it and anchors scroll clear of it. */
+.sluis-toc-side {
+  display: none;
 }
-html:root[data-has-toc] {
-  scroll-padding-top: calc(1.5rem + var(--sl-nav-height) + var(--sl-mobile-toc-height));
+@media (max-width: 93.74rem) {
+  :root[data-has-toc] {
+    --sl-mobile-toc-height: 3rem;
+  }
+  html:root[data-has-toc] {
+    scroll-padding-top: calc(1.5rem + var(--sl-nav-height) + var(--sl-mobile-toc-height));
+  }
+}
+/* A very wide window: "On this page" at the right edge, wider text, no dropdown. */
+@media (min-width: 93.75rem) {
+  :root {
+    --sluis-prose-width: 56rem !important;
+    --sluis-toc-width: 17rem;
+  }
+  :root[data-has-toc] {
+    --sl-mobile-toc-height: 0rem;
+  }
+  .sluis-toc-bar {
+    display: none;
+  }
+  .sluis-main:has(> .sluis-toc) {
+    padding-inline-end: var(--sluis-toc-width);
+  }
+  .sluis-toc-side {
+    display: block;
+    position: fixed;
+    inset-block: var(--sl-nav-height) 0;
+    inset-inline-end: 0;
+    width: var(--sluis-toc-width);
+    overflow-y: auto;
+    padding: 1.5rem 1rem;
+    border-inline-start: 1px solid var(--sl-color-hairline);
+  }
+  .sluis-toc-side h2 {
+    margin-bottom: 0.5rem;
+    color: var(--sl-color-white);
+    font-size: var(--sl-text-h5);
+    font-weight: 600;
+  }
+  .sluis-toc-side a {
+    display: block;
+    font-size: var(--sl-text-xs);
+    text-decoration: none;
+    color: var(--sl-color-gray-2);
+    overflow-wrap: anywhere;
+  }
+  .sluis-toc-side a:hover,
+  .sluis-toc-side a[aria-current='true'] {
+    color: var(--sl-color-text-accent);
+  }
 }
 
 /* Line the dropdown button and its panel up with the content column's left edge
@@ -65,42 +170,146 @@ mobile-starlight-toc .dropdown {
   height: 1.75rem;
 }
 
-/* The link to the About page: beside the icons of the header and of the phone's menu, and beside the title on a phone. */
-.sluis-about {
-  color: var(--sl-color-text);
-  font-size: var(--sl-text-sm);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.sluis-about:hover {
-  color: var(--sl-color-white);
-  text-decoration: underline;
-}
-.title-wrapper {
-  align-items: center;
-  gap: 1rem;
-}
-.title-wrapper .site-title {
-  flex-shrink: 0;
-}
-/* Room for the logo, the link, the search and the menu on the narrowest phones. */
-@media (max-width: 22rem) {
-  .title-wrapper {
-    gap: 0.6rem;
-  }
-  .title-wrapper .site-title img {
-    height: 1.35rem;
-  }
-}
-@media (min-width: 50rem) {
-  .sluis-about-phone {
-    display: none;
-  }
-}
-
 /* The last line of every page: who maintains sluis. */
 .sluis-maintained {
   margin-top: 1.5rem;
   color: var(--sl-color-gray-3);
   font-size: var(--sl-text-sm);
+}
+
+/* The header of a page without a side menu (components/Header.astro): the menu words in one row, and where the row
+   does not fit a "Menu" button with the whole menu. It never wraps. */
+.front-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+  height: 100%;
+  white-space: nowrap;
+}
+.front-nav {
+  display: none;
+  gap: 1.1rem;
+  margin-inline-end: auto;
+  font-size: var(--sl-text-sm);
+}
+.front-nav a {
+  color: var(--sl-color-text);
+  text-decoration: none;
+}
+.front-nav a:hover {
+  text-decoration: underline;
+}
+.front-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.front-icons {
+  display: none;
+  align-items: center;
+  gap: 1rem;
+}
+.front-menu summary {
+  list-style: none;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--sl-color-gray-4);
+  border-radius: 2rem;
+  font-size: var(--sl-text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.front-menu summary::-webkit-details-marker {
+  display: none;
+}
+.front-menu-panel {
+  position: fixed;
+  inset-block: var(--sl-nav-height) 0;
+  inset-inline: 0;
+  overflow-y: auto;
+  padding: 1rem 1.25rem 3rem;
+  background: var(--sl-color-bg);
+  white-space: normal;
+}
+@media (min-width: 40rem) {
+  .front-menu-panel {
+    inset-inline-start: auto;
+    width: 24rem;
+    border-inline-start: 1px solid var(--sl-color-hairline);
+  }
+  .front-icons {
+    display: flex;
+  }
+}
+@media (min-width: 75rem) {
+  .front-nav {
+    display: flex;
+  }
+  .front-menu {
+    display: none;
+  }
+}
+.sluis-project {
+  margin-top: 1.5rem;
+  font-size: var(--sl-text-sm);
+}
+.sluis-project a,
+.sluis-maintained a {
+  color: var(--sl-color-text-accent);
+}
+/* The menu button of the other pages says "Menu". */
+@media (max-width: 49.99rem) {
+  .sidebar .sl-menu-button {
+    width: auto;
+    border-radius: 2rem;
+    padding-inline: 0.75rem;
+    font-size: var(--sl-text-sm);
+    font-weight: 600;
+  }
+  .sidebar .sl-menu-button svg {
+    display: none;
+  }
+  .sidebar .sl-menu-button::after {
+    content: 'Menu';
+  }
+  [data-has-sidebar] .page > .header {
+    padding-inline-end: calc(var(--sl-nav-gap) + var(--sl-nav-pad-x) + 4.5rem);
+  }
+}
+
+/* A tall drawing stands beside its text on a wide screen and takes the width on a phone (how-it-works.md,
+   where-it-runs.md). There is a light and a dark file of each; Starlight's classes pick one. */
+.drawing-beside .drawing img {
+  width: 100%;
+  max-width: 360px;
+  height: auto;
+}
+.sl-markdown-content .drawing-beside .beside > :first-child {
+  margin-top: 0;
+}
+.drawing-beside .beside {
+  min-width: 0;
+  margin-top: 1rem;
+}
+/* On a phone the words that introduce a page come before its drawing. */
+@media (max-width: 71.99rem) {
+  .drawing-beside.text-first {
+    display: flex;
+    flex-direction: column;
+  }
+  .drawing-beside.text-first .beside {
+    order: -1;
+    margin: 0 0 1rem;
+  }
+}
+@media (min-width: 72rem) {
+  .drawing-beside {
+    display: grid;
+    grid-template-columns: 360px minmax(0, 1fr);
+    gap: 2rem;
+    align-items: start;
+  }
+  .drawing-beside .beside {
+    margin-top: 0;
+  }
 }
