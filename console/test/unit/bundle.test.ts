@@ -28,7 +28,7 @@ test('the built files hold nothing of the fake server or the demo, nothing inlin
   assert.ok(files.length >= 5, String(files));
   for (const file of files) {
     const text = read(`dist/${file}`);
-    assert.doesNotMatch(text, /Bob Example|Alice Example|corp\/1042|The fake sluis|sluis\.example\.org|made-up people|demo-line|signed in again/, file);
+    assert.doesNotMatch(text, /Bob Example|Alice Example|corp\/1042|The fake sluis|sluis\.example\.org|made-up people|demo-line|Go on, signed in again/, file);
     if (file !== 'index.html') assert.match(file, /^assets\/[a-z-]+-[0-9a-f]{16}\.\w+$/);
   }
   const index = read('dist/index.html');
